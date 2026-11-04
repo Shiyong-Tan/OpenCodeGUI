@@ -514,6 +514,7 @@ export class OpenCodeClient {
     private sessionUndoEnabled = new Map<string, boolean>();
     private assistantTextLengths = new Map<string, number>();
     private assistantTextLengthsByPart = new Map<string, number>();
+    private nativeTextDeltaLengthsByPart = new Map<string, number>();
     private assistantTextById = new Map<string, string>();
     private assistantHasDelta = new Set<string>();
     private assistantStatusCleared = new Set<string>();
@@ -710,6 +711,7 @@ export class OpenCodeClient {
         const retainedAssistantMessageIds = new Set<string>();
         const retainedAssistantTextLengths = new Map<string, number>();
         const retainedAssistantTextLengthsByPart = new Map<string, number>();
+        const retainedNativeTextDeltaLengthsByPart = new Map<string, number>();
         const retainedAssistantTextById = new Map<string, string>();
         const retainedAssistantHasDelta = new Set<string>();
         const retainedAssistantStatusCleared = new Set<string>();
@@ -812,6 +814,9 @@ export class OpenCodeClient {
                 }
             }
         }
+        for (const [key, length] of this.nativeTextDeltaLengthsByPart) {
+            if (retainedAssistantMessageIds.has(key.slice(0, key.indexOf(':')))) retainedNativeTextDeltaLengthsByPart.set(key, length);
+        }
         const subagentMapCount = this.subagentToParentSessionMap.size;
         const stablePulseRootCount = this.stablePulseRootSessionBySubagent.size;
         if (subagentMapCount > 0 || stablePulseRootCount > 0) {
@@ -833,6 +838,7 @@ export class OpenCodeClient {
         this.sessionUndoEnabled.clear();
         this.assistantTextLengths.clear();
         this.assistantTextLengthsByPart.clear();
+        this.nativeTextDeltaLengthsByPart = retainedNativeTextDeltaLengthsByPart;
         this.assistantTextById.clear();
         this.assistantHasDelta.clear();
         this.assistantStatusCleared.clear();
@@ -5138,6 +5144,9 @@ export class OpenCodeClient {
             indexMap.clear();
             order.forEach((id, index) => indexMap.set(id, index));
         }
+        for (const key of this.nativeTextDeltaLengthsByPart.keys()) {
+            if (key.startsWith(messageId + ':')) this.nativeTextDeltaLengthsByPart.delete(key);
+        }
         this.assistantTextLengths.delete(messageId);
         this.assistantTextLengthsByPart.delete(messageId);
         for (const key of Array.from(this.assistantTextLengthsByPart.keys())) {
@@ -5358,6 +5367,7 @@ export class OpenCodeClient {
     private invalidateBackend(): void {
         this.protocolOwner?.invalidate(); this.protocolBinding = undefined; this.nativeEvents = undefined;
         this.nativeTools?.clear();
+        this.nativeTextDeltaLengthsByPart?.clear();
     }
     private async bindBackend(): Promise<void> {
         const directory = this.workspaceRoot, connection = await this.getServerConn();
@@ -5392,7 +5402,15 @@ export class OpenCodeClient {
             messageID: messageId, type: 'text', ...(event.type.endsWith('.delta') ? { delta: event.payload.delta } : { text: event.payload.text }) };
         if (typeof part.delta === 'string') {
             const key = this.getAssistantTextLengthPartKey(messageId, part);
-            this.assistantTextLengthsByPart.set(key, (this.assistantTextLengthsByPart.get(key) || 0) + part.delta.length);
+            const received = this.nativeTextDeltaLengthsByPart.get(key) || 0;
+            const shown = this.assistantTextLengthsByPart.get(key) || 0;
+            const next = received + part.delta.length;
+            this.nativeTextDeltaLengthsByPart.set(key, next);
+            this.assistantTextLengthsByPart.set(key, Math.max(shown, next));
+            // A transcript read may be ahead of queued live deltas. Its full value
+            // and these increments address the same part, not additional text.
+            part.delta = part.delta.slice(Math.max(0, shown - received));
+            if (!part.delta) return;
         }
         this.handleClassifiedServerEvent('message.part.updated', { part }, 'sse', 0);
     }

@@ -1,5 +1,11 @@
 # OpenCode GUI modularization architecture
 
+Native text tracks received delta offsets separately from projected part lengths.
+Transcript reads may lead the live event queue; only the uncovered delta suffix
+is forwarded through the existing text mapper. Offsets belong to message/part
+identity, survive active selection, and clear on message removal or service change.
+No text-equality deduplication is used across distinct parts.
+
 OpenCodeClient retains complete assistant stream text per message without the former
 4,000-character cutoff. The same text owner supplies finalization and snapshots;
 canonical final reads still replace accumulated text after identity validation.

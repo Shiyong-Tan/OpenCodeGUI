@@ -237,6 +237,30 @@ test('native session reads/creation and interrupt route independently of the vis
     expect(native.history).toHaveBeenCalledWith('ses_background');
     expect(native.sessions.interrupt).toHaveBeenCalledWith('ses_background'); expect(client.requestJson).not.toHaveBeenCalled();
 });
+test('history ahead of live deltas does not duplicate text or swallow new suffixes after switching', () => {
+    const { client } = harness();
+    client.startTurn('ses_A', 'local');
+    client.setCurrentTurnUserMsgId('ses_A', 'msg_user');
+    client.acceptNativeStep(decodeV2Event({ id: 'evt_step', type: 'session.step.started',
+        data: { sessionID: 'ses_A', assistantMessageID: 'msg_answer', started: Date.now() } }));
+    const replay = (text: string) => client.handleClassifiedServerEvent('message.part.updated', {
+        part: { id: 'msg_answer_0', type: 'text', sessionID: 'ses_A', messageID: 'msg_answer', text },
+    }, 'sse', 0);
+    const delta = (id: string, text: string, ordinal = 0) => client.acceptNativeText(decodeV2Event({ id,
+        type: 'session.text.delta', data: { sessionID: 'ses_A', assistantMessageID: 'msg_answer', ordinal, delta: text } }));
+    replay('Thank you.');
+    delta('evt_first', 'Thank ');
+    client.resetSessionState({ preserveInFlightSessionIds: new Set(['ses_A']) });
+    delta('evt_rest', 'you. More');
+    expect(client.getAssistantText('msg_answer')).toBe('Thank you. More');
+    replay('Thank you. More');
+    delta('evt_tail', ' text');
+    expect(client.getAssistantText('msg_answer')).toBe('Thank you. More text');
+    // Equal words in a distinct native ordinal are legitimate content.
+    delta('evt_second_part', 'Thank you.', 1);
+    expect(client.getAssistantText('msg_answer')).toBe('Thank you. More textThank you.');
+});
+
 test('native text delta followed by full ended text cannot append a duplicate answer', () => {
     const { client } = harness(); client.handleClassifiedServerEvent = jest.fn();
     const raw = (id: string, type: string, data: Record<string, unknown>) => decodeV2Event({ id, type, data: {
