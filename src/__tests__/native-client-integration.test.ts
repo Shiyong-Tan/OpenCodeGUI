@@ -321,6 +321,21 @@ test.each(['settled', 'queue', 'permission', 'form', 'active', 'shutdown', 'stal
     });
 
 
+test('long streamed text remains complete across chunks and session switches', () => {
+    const { client } = harness();
+    client.startTurn('ses_A', 'local-long');
+    client.turnStateBySession.get('ses_A').assistantMsgId = 'msg_long';
+    const chunks = ['???'.repeat(2000), '???'.repeat(5000), '???????'];
+    client.appendAssistantText('msg_long', chunks[0]);
+    client.appendAssistantText('msg_other', 'Other session');
+    client.resetSessionState({ preserveInFlightSessionIds: new Set(['ses_A']) });
+    client.appendAssistantText('msg_long', chunks[1]);
+    client.appendAssistantText('msg_long', chunks[2]);
+    expect(client.getAssistantText('msg_long')).toBe(chunks.join(''));
+    expect(client.assistantTextLengths.get('msg_long')).toBe(chunks.join('').length);
+    expect(client.getAssistantText('msg_long').endsWith('???????')).toBe(true);
+});
+
 test('final text reads the exact canonical record and replaces the bounded preview without clipping', async () => {
     const { client, native } = harness();
     const text = 'Final answer '.repeat(600);

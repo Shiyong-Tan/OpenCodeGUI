@@ -1,5 +1,9 @@
 # OpenCode GUI modularization architecture
 
+OpenCodeClient retains complete assistant stream text per message without the former
+4,000-character cutoff. The same text owner supplies finalization and snapshots;
+canonical final reads still replace accumulated text after identity validation.
+
 Windows service identity remains owned by the native Job adapter. If the named
 Job is absent and opening the root PID is denied, a bounded read-only WMI query
 may prove PID reuse through a creation-time mismatch exceeding timestamp precision.
@@ -36,7 +40,7 @@ bounded reason codes, not provider response bodies, enter quota diagnostics.
 
 Finalization reads the explicit canonical assistant record once before chatDone.
 OpenCodeClient verifies session/message/turn/service ownership and replaces its
-bounded streaming preview with the full final text. The coordinator sends that
+accumulated streaming text with the full final text. The coordinator sends that
 same text with the final ID; Webview applies it only after accepting that final,
 clearing stale presentation segments. Incremental snapshots read the same owner.
 A failed exact read does not promote a temporary preview to authoritative text;

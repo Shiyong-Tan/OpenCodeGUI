@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## 6.2.0 - 2026-11-04
 
+- Remove the 4,000-character assistant stream cache cutoff so long replies remain complete during finalization, session switches and snapshot persistence.
+
 - Recover Windows service startup when an exited service PID is reused by an inaccessible system process: require both missing Job and verified creation-time mismatch before allowing replacement.
 
 - Preserve active send completion callbacks and native turn identity across session switches, so background finalization resumes the original send and unlocks its composer.

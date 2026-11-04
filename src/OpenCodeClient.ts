@@ -686,7 +686,6 @@ export class OpenCodeClient {
     private readonly autoResumeStallMs = 100000;
     private readonly autoResumeWarnMs = 180000;
     private readonly toolRunningAutoResumeMs = 180000;
-    private readonly assistantTextCacheMax = 4000;
     private serverStatus: ServerStatus = 'connected';
     private serverStatusHandler?: (status: ServerStatus, reason?: string) => void;
     private eventStreamFailureInFlight = false;
@@ -5170,8 +5169,8 @@ export class OpenCodeClient {
                 || !Array.isArray(detail.parts)) return undefined;
             const text = detail.parts.filter(part => part?.type === 'text' && typeof part.text === 'string')
                 .map(part => part.text as string).join('');
-            // The normal stream cache is a bounded preview. A verified final record
-            // replaces it in full so snapshot persistence uses the exact same text.
+            // Replace accumulated stream text with the verified final record so
+            // display and snapshot persistence use the same canonical text.
             this.assistantTextById.set(messageId, text);
             return text;
         } catch {
@@ -5183,8 +5182,7 @@ export class OpenCodeClient {
     private appendAssistantText(msgId: string, chunk: string): void {
         if (!msgId || !chunk) return;
         const existing = this.assistantTextById.get(msgId) || '';
-        if (existing.length >= this.assistantTextCacheMax) return;
-        const next = (existing + chunk).slice(0, this.assistantTextCacheMax);
+        const next = existing + chunk;
         this.assistantTextById.set(msgId, next);
         this.assistantTextLengths.set(
             msgId,
