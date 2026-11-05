@@ -44,7 +44,7 @@ test('parent view displays all child requests, keeps original IDs for decisions,
     expect(row.children[4].children[0].disabled).toBe(true);
     x.panel.receive({ type: 'permissionResultAck', sessionId: 'ses_child', permissionId: 'per_a' });
     expect(x.rows.children).toHaveLength(2); x.respond([card('ses_child', 'per_b'), card('ses_sibling', 'per_c')]);
-    x.rows.children[0].children[4].children[1].click();
+    x.rows.children[0].children[4].children[2].click();
     expect(x.send).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: 'ses_child', requestId: 'per_b', response: 'reject' }));
     x.panel.dispose();
 });
@@ -107,8 +107,30 @@ test('a fresh view recovers only server-pending child requests and replaces chan
     expect(x.rows.children).toHaveLength(1); expect(x.rows.children[0]).toBe(row);
     expect(row.children[2].children[1].textContent).toContain('new.txt');
     expect(row.children[2].children[1].textContent).not.toContain('fixture.txt');
-    row.children[4].children[1].click();
+    row.children[4].children[2].click();
     expect(x.send).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: 'ses_sibling', requestId: 'per_b', reviewToken: 'new-token', response: 'reject' }));
     x.panel.receive({ type: 'permissionResultAck', sessionId: 'ses_sibling', permissionId: 'per_b' });
     x.respond([]); expect(x.root.hidden).toBe(true); expect(x.rows.children).toHaveLength(0); x.panel.dispose();
+});
+
+
+test.each(['once', 'always', 'reject'])('explicit %s decision preserves child ownership and blocks duplicate or stale clicks', response => {
+    const x = setup(); x.panel.select('ses_parent'); x.respond([card(), card('ses_sibling', 'per_b')]);
+    const row = x.rows.children[0], buttons = row.children[4].children;
+    expect(buttons.map(b => b.textContent)).toEqual(['Approve once', 'Always approve', 'Reject']);
+    expect(x.send).toHaveBeenCalledTimes(1);
+    const button = buttons[['once', 'always', 'reject'].indexOf(response)];
+    button.click();
+    expect(x.send).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'permissionResult',
+        scopeSessionId: 'ses_parent', sessionId: 'ses_child', permissionId: 'per_a', requestId: 'per_a',
+        reviewToken: 'per_a-review', response }));
+    expect(buttons.every(b => b.disabled)).toBe(true);
+    const submitted = x.send.mock.calls.length;
+    buttons.forEach(b => b.click());
+    expect(x.send).toHaveBeenCalledTimes(submitted);
+    x.panel.select('ses_other');
+    const switched = x.send.mock.calls.length;
+    button.click();
+    expect(x.send).toHaveBeenCalledTimes(switched);
+    x.panel.dispose();
 });

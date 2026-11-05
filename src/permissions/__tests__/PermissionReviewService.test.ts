@@ -43,13 +43,13 @@ test('parent scope finds concurrent child requests, preserves owners, excludes a
     expect((await x.service.snapshot('ses_child')).requests).toHaveLength(2);
 });
 
-test('exact reviewed request is replied once in its original session; no inferred first request or automatic allowance', async () => {
-    const x = setup(), input = await x.input();
+test.each(['once', 'always', 'reject'] as const)('exact reviewed request receives %s once in its original session; no automatic allowance', async response => {
+    const x = setup(), input = { ...await x.input(), response };
     await expect(x.service.respond({ ...input, sessionId: 'ses_sibling' })).rejects.toThrow(/expired|belongs/);
     await expect(x.service.respond({ ...input, requestId: 'per_b' })).rejects.toThrow(/expired|belongs/);
     expect(x.reply).not.toHaveBeenCalled();
     await x.service.respond(input);
-    expect(x.reply).toHaveBeenCalledWith('/permission/per_a/reply', { reply: 'once' });
+    expect(x.reply).toHaveBeenCalledWith('/permission/per_a/reply', { reply: response });
     await expect(x.service.respond(input)).rejects.toThrow(/already submitted/);
     expect(x.reply).toHaveBeenCalledTimes(1);
     expect((await x.service.snapshot('ses_parent')).requests.map(r => r.requestId)).toEqual(['per_b', 'per_c']);

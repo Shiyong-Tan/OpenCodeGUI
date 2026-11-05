@@ -2,7 +2,7 @@ import type { PermissionCard } from '../../src/permissions/PermissionReviewServi
 
 type Message = Record<string, unknown>;
 type Row = { root: HTMLElement; name: HTMLElement; scope: HTMLElement; detail: HTMLElement; reason: HTMLElement;
-    allow: HTMLButtonElement; reject: HTMLButtonElement; card: PermissionCard };
+    allow: HTMLButtonElement; always: HTMLButtonElement; reject: HTMLButtonElement; card: PermissionCard };
 export function createPermissionReview(options: {
     document: Document; postMessage(message: unknown): void; onPendingChanged(cards: PermissionCard[], scopeSessionId: string): void;
 }) {
@@ -35,7 +35,7 @@ export function createPermissionReview(options: {
         for (const [id, row] of rows) {
             row.root.setAttribute('data-state', row.card.state);
             row.root.hidden = row.card !== current;
-            row.allow.disabled = row.reject.disabled = stale || row.card.state !== 'pending' || sending.has(id);
+            row.allow.disabled = row.always.disabled = row.reject.disabled = stale || row.card.state !== 'pending' || sending.has(id);
             row.reason.textContent = errors.get(id) || (sending.has(id) ? 'Submitting decision…' : row.card.reason);
         }
         // Timing/blocker state is a projection of verified requests, never inferred from a parent being visible.
@@ -48,7 +48,7 @@ export function createPermissionReview(options: {
         waitingAt = Date.now(); refreshId = `${++counter}`;
         postMessage({ type: 'permissionRefresh', scopeSessionId, refreshId });
     };
-    const decide = (row: Row, response: 'once' | 'reject') => {
+    const decide = (row: Row, response: 'once' | 'always' | 'reject') => {
         const card = row.card, id = key(card);
         if (rows.get(id) !== row || row.root.hidden || stale || card.state !== 'pending' || !card.reviewToken || sending.has(id)) return;
         sending.add(id); errors.delete(id); update();
@@ -64,15 +64,17 @@ export function createPermissionReview(options: {
                 const article = document.createElement('article'), name = document.createElement('h4'), scope = document.createElement('p');
                 const details = document.createElement('details'), summary = document.createElement('summary'), detail = document.createElement('pre');
                 summary.textContent = 'Request details'; details.append(summary, detail);
-                const reason = document.createElement('p'), allow = document.createElement('button'), reject = document.createElement('button');
-                allow.type = reject.type = 'button'; allow.textContent = 'Approve once'; reject.textContent = 'Reject';
+                const reason = document.createElement('p'), allow = document.createElement('button'), always = document.createElement('button'), reject = document.createElement('button');
+                allow.type = always.type = reject.type = 'button'; allow.textContent = 'Approve once'; always.textContent = 'Always approve'; reject.textContent = 'Reject';
                 name.className = 'question-card-question'; scope.className = 'question-card-question'; reason.className = 'conflict-card-meta';
-                allow.className = reject.className = 'conflict-card-btn question-card-btn';
+                allow.className = always.className = reject.className = 'conflict-card-btn question-card-btn';
                 const actions = document.createElement('div'); actions.className = 'question-card-actions permission-card-actions';
-                actions.append(allow, reject);
+                actions.append(allow, always, reject);
                 article.append(name, scope, details, reason, actions); body.append(article);
-                row = { root: article, name, scope, detail, reason, allow, reject, card }; rows.set(id, row);
-                const target = row; allow.addEventListener('click', () => decide(target, 'once')); reject.addEventListener('click', () => decide(target, 'reject'));
+                row = { root: article, name, scope, detail, reason, allow, always, reject, card }; rows.set(id, row);
+                const target = row; allow.addEventListener('click', () => decide(target, 'once'));
+                always.addEventListener('click', () => decide(target, 'always'));
+                reject.addEventListener('click', () => decide(target, 'reject'));
             }
             row.card = card;
             row.name.textContent = `${card.agent || 'Agent'} · ${card.title || 'Untitled session'}`;

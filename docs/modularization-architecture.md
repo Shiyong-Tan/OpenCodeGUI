@@ -1,5 +1,9 @@
 # OpenCode GUI modularization architecture
 
+Permission cards expose once, always and reject through the same explicit-click
+review-token guard. Every action retains the original request/session identity and
+shares stale, pending and in-flight disabling; no default or automatic reply is added.
+
 Native text tracks received delta offsets separately from projected part lengths.
 Transcript reads may lead the live event queue; only the uncovered delta suffix
 is forwarded through the existing text mapper. Offsets belong to message/part

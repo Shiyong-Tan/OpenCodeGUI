@@ -28,10 +28,10 @@ test('V2 permissions preserve action/resources and exact child owner', async () 
     await expect(f.interactions.permissions('ses_A')).rejects.toMatchObject({ reason: 'invalid_response' });
 });
 
-test('permission reply uses original owner and request, never parent/current session', async () => {
+test.each(['once', 'always', 'reject'] as const)('permission %s reply uses original owner and request, never parent/current session', async decision => {
     const f = harness(); f.fetcher.mockResolvedValueOnce(empty());
-    await f.interactions.replyPermission('ses_child', 'per_request', 'once');
-    expect(call(f)).toMatchObject({ method: 'POST', path: '/api/session/ses_child/permission/per_request/reply', body: { decision: 'once' } });
+    await f.interactions.replyPermission('ses_child', 'per_request', decision);
+    expect(call(f)).toMatchObject({ method: 'POST', path: '/api/session/ses_child/permission/per_request/reply', body: { decision } });
     expect(f.fetcher).toHaveBeenCalledTimes(1);
 });
 
