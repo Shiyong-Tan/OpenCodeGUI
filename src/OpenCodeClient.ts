@@ -1177,10 +1177,25 @@ export class OpenCodeClient {
         return this.supervisorIntegration?.knownNotification(sessionId, messageId);
     }
 
+    private readonly supervisorReadDiagnostics = new Map<string, string>();
+    private reportSupervisorRead(sessionId: string, result: string, reason: string, started: number): void {
+        const state = this.normalSupervisor?.status() ?? 'isolated';
+        const stage = this.normalSupervisor?.diagnostic() ?? 'isolated';
+        const key = `${result}:${state}:${stage}:${reason}`;
+        if (this.supervisorReadDiagnostics.get(sessionId) === key) return;
+        if (this.supervisorReadDiagnostics.size >= 128) this.supervisorReadDiagnostics.clear();
+        this.supervisorReadDiagnostics.set(sessionId, key);
+        this.logUiDebug(`EXT: supervisor.observation | sessionId=${sessionId} | result=${result} | connection=${state} | stage=${stage} | reason=${reason} | elapsedMs=${Date.now() - started}`);
+    }
     public async readSupervisorState(sessionId: string) {
-        if (this.supervisorClassificationBlocked.has(sessionId) || this.supervisorRoundUnresolved.has(sessionId)) return { status: 'unavailable' as const, reason: 'read_failed' as const };
+        const started = Date.now();
+        if (this.supervisorClassificationBlocked.has(sessionId) || this.supervisorRoundUnresolved.has(sessionId)) {
+            this.reportSupervisorRead(sessionId, 'unavailable', this.supervisorClassificationBlocked.has(sessionId) ? 'classification_blocked' : 'round_unresolved', started);
+            return { status: 'unavailable' as const, reason: 'read_failed' as const };
+        }
         const workspace = this.workspaceRoot;
         const result = await (this.supervisorIntegration?.read(sessionId) ?? { status: 'unavailable' as const, reason: 'read_failed' as const });
+        this.reportSupervisorRead(sessionId, result.status, result.status === 'observed' ? 'none' : result.reason, started);
         if (result.status !== 'observed' || !result.view.tasks.some(t => !t.title && t.childSessionId)) return result;
         const connection = await this.getServerConn();
         if (workspace !== this.workspaceRoot) return { status: 'unavailable' as const, reason: 'read_failed' as const };

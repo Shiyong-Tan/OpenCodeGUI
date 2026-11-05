@@ -1,5 +1,4 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
 import { join } from 'path';
 import { NormalSupervisorIntegration } from '../NormalSupervisorIntegration';
 import { connectionProof, serviceAuthenticationProof, signConnectionLease, type ConnectionLease } from '../normal-connection-protocol';
@@ -11,8 +10,9 @@ import type { NotificationIdentity } from '../notification-identity-protocol';
 describe('normal supervisor enable and durable classification boundary', () => {
     let root = '';
     afterEach(async () => { jest.useRealTimers(); if (root) await rm(root, { recursive: true, force: true }); });
-    async function setup() {
-        root = await realpath(await mkdtemp(join(tmpdir(), 'gui-normal-supervisor-')));
+    async function setup(now: () => number = () => 1000) {
+        const lab = join(process.cwd(), '.lab'); await mkdir(lab, { recursive: true });
+        root = await realpath(await mkdtemp(join(lab, 'gui-normal-supervisor-')));
         await mkdir(join(root, 'identities'));
         const binding = { integrationId: '11'.repeat(32), serviceId: '22'.repeat(32), workspace: 'd:/trial', serviceOrigin: 'http://127.0.0.1:42001' };
         const authHeader = `Basic ${Buffer.from('opencode:test-only').toString('base64')}`;
@@ -36,9 +36,116 @@ describe('normal supervisor enable and durable classification boundary', () => {
                 parentSessionId: parsed.searchParams.get('parentSessionId'), tasks: [], executions: [], notifications: [], notificationIdentities: [] }));
         });
         const store = { forConnection: jest.fn(async () => launch) };
-        const owner = new NormalSupervisorIntegration(store, async () => service, fetcher as typeof fetch, () => 1000);
-        return { owner, store, fetcher, launch };
+        const owner = new NormalSupervisorIntegration(store, async () => service, fetcher as typeof fetch, now);
+        return { owner, store, fetcher, launch, lease };
     }
+
+    test('healthy polls reuse authentication while validating each persisted lease and refreshing periodically', async () => {
+        let now = 1000;
+        const { owner, fetcher } = await setup(() => now);
+        owner.setEnabled(true);
+        for (let i = 0; i < 4; i++) expect((await owner.read('ses_A')).status).toBe('observed');
+        const count = (path: string) => fetcher.mock.calls.filter(([url]) => new URL(url).pathname === path).length;
+        expect(count('/global/health')).toBe(1);
+        expect(count('/v1/identity')).toBe(1);
+        expect(count('/v1/snapshot')).toBe(4);
+        now = 12000;
+        expect((await owner.read('ses_A')).status).toBe('observed');
+        expect(count('/v1/identity')).toBe(2);
+        owner.dispose();
+    });
+
+    test('an expired or tampered local lease cannot use cached authentication', async () => {
+        let now = 1000;
+        const { owner, fetcher, launch } = await setup(() => now);
+        owner.setEnabled(true);
+        expect((await owner.read('ses_A')).status).toBe('observed');
+        now = 62000;
+        const calls = fetcher.mock.calls.length;
+        expect((await owner.read('ses_A')).status).toBe('unavailable');
+        expect(fetcher).toHaveBeenCalledTimes(calls);
+        expect(owner.diagnostic()).toBe('plugin_lease_validation');
+        now = 1000;
+        await writeFile(join(root, `${launch.binding.serviceId}.json`), JSON.stringify({ invalid: true }));
+        expect((await owner.read('ses_A')).status).toBe('unavailable');
+        expect(fetcher).toHaveBeenCalledTimes(calls);
+        owner.dispose();
+    });
+
+    test('a transient snapshot failure reauthenticates and recovers without restarting a service', async () => {
+        let now = 1000;
+        const { owner, fetcher } = await setup(() => now);
+        const original = fetcher.getMockImplementation()!;
+        let fail = true;
+        fetcher.mockImplementation(async (url: string) => {
+            if (new URL(url).pathname === '/v1/snapshot' && fail) { fail = false; return new Response('', { status: 503 }); }
+            return original(url);
+        });
+        owner.setEnabled(true);
+        expect((await owner.read('ses_A')).status).toBe('unavailable');
+        now = 2001;
+        expect((await owner.read('ses_A')).status).toBe('observed');
+        expect(owner.status()).toBe('connected');
+        expect(fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/v1/identity')).toHaveLength(2);
+        owner.dispose();
+    });
+
+    test('a changed plugin instance in persisted discovery forces a new proof before observation', async () => {
+        const { owner, fetcher, launch, lease } = await setup();
+        owner.setEnabled(true);
+        expect((await owner.read('ses_A')).status).toBe('observed');
+        const next = { ...lease, instanceId: '77'.repeat(32) };
+        await writeFile(join(root, `${launch.binding.serviceId}.json`), JSON.stringify(signConnectionLease(next, launch.launchKey)));
+        // The old bridge still answers, but its proof must not pass for the new instance.
+        expect((await owner.read('ses_A')).status).toBe('unavailable');
+        expect(fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/v1/identity')).toHaveLength(2);
+        expect(fetcher.mock.calls.filter(([url]) => new URL(url).pathname === '/v1/snapshot')).toHaveLength(1);
+        owner.dispose();
+    });
+
+    test('an overlapping reader is busy without declaring the authenticated connection disconnected', async () => {
+        const { owner, fetcher } = await setup();
+        const original = fetcher.getMockImplementation()!;
+        let started!: () => void, release!: (response: Response) => void;
+        const reading = new Promise<void>(resolve => { started = resolve; });
+        fetcher.mockImplementation(async (url: string) => {
+            if (new URL(url).pathname !== '/v1/snapshot') return original(url);
+            started(); return new Promise<Response>(resolve => { release = resolve; });
+        });
+        owner.setEnabled(true);
+        const pending = owner.read('ses_A'); await reading;
+        expect(await owner.read('ses_A')).toEqual({ status: 'unavailable', reason: 'busy' });
+        expect(owner.status()).toBe('connected');
+        release(await original('http://127.0.0.1:54321/v1/snapshot?parentSessionId=ses_A'));
+        expect((await pending).status).toBe('observed');
+        owner.dispose();
+    });
+
+    test('instance replacement during a snapshot rejects the old response and reconnects to fresh evidence', async () => {
+        const { owner, fetcher, launch, lease } = await setup();
+        owner.setEnabled(true);
+        expect((await owner.read('ses_A')).status).toBe('observed');
+        const original = fetcher.getMockImplementation()!;
+        const next = { ...lease, instanceId: '88'.repeat(32) };
+        const signed = signConnectionLease(next, launch.launchKey);
+        fetcher.mockImplementation(async (url: string) => {
+            if (new URL(url).pathname === '/v1/snapshot') await writeFile(join(root, `${launch.binding.serviceId}.json`), JSON.stringify(signed));
+            return original(url);
+        });
+        expect((await owner.read('ses_A')).status).toBe('unavailable');
+        expect(owner.diagnostic()).toBe('launch_recheck_failed');
+        fetcher.mockImplementation(async (url: string) => {
+            const parsed = new URL(url);
+            if (parsed.pathname === '/v1/identity') return Response.json({ lease: signed,
+                proof: connectionProof(launch.launchKey, next, parsed.searchParams.get('challenge')!) });
+            const response = await original(url);
+            if (parsed.pathname !== '/v1/snapshot') return response;
+            return Response.json({ ...await response.json(), instanceId: next.instanceId });
+        });
+        expect((await owner.read('ses_A')).status).toBe('observed');
+        expect(owner.status()).toBe('connected');
+        owner.dispose();
+    });
 
     test('a successful handshake with invalid snapshot reports the snapshot failure stage', async () => {
         const { owner, fetcher } = await setup();

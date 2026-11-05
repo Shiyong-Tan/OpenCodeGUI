@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## 6.2.0 - 2026-11-04
 
+- Reduce Supervisor polling overhead by reusing authenticated bridge connections for bounded intervals while validating signed discovery before and after snapshots. Reauthenticate after read failures, recover instance changes, avoid reporting reader contention as disconnection, and log redacted failure/recovery stages.
+
 - Add an explicit Always approve action to permission cards using the existing reviewed request and original-session reply route.
 
 - Prevent native transcript recovery and queued live text deltas from appending the same text twice; preserve new suffixes and intentional repeated text in distinct parts.

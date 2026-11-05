@@ -1,5 +1,13 @@
 # OpenCode GUI modularization architecture
 
+Normal Supervisor polling revalidates the authenticated launch and signed discovery
+lease on every read, including after each snapshot. Network health/challenge proofs
+are reused for at most ten seconds only for the same service, instance, endpoint
+and protocol versions. Expiry, signature failure or identity replacement fails
+closed; failed snapshot reads force reauthentication. Busy/backoff results remain
+unavailable observations without declaring a healthy bridge disconnected. Only
+changed, redacted per-session failure/recovery classifications enter diagnostics.
+
 Permission cards expose once, always and reject through the same explicit-click
 review-token guard. Every action retains the original request/session identity and
 shares stale, pending and in-flight disabling; no default or automatic reply is added.

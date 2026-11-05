@@ -1,7 +1,7 @@
 import { join } from 'path';
 import type { ServerConnection } from '../transport/OpenCodeHttpClient';
 import { NormalSupervisorLaunchStore } from './NormalSupervisorLaunchStore';
-import { connectNormalSupervisor, NormalConnectionError } from './NormalSupervisorConnection';
+import { connectNormalSupervisor, readNormalSupervisorLease, NormalConnectionError } from './NormalSupervisorConnection';
 import { SupervisorNotificationCatalog } from './SupervisorNotificationCatalog';
 import { SupervisorReader, type SupervisorReadResult } from './SupervisorReader';
 import { normalIdentityCodec } from './normal-identity-protocol';
@@ -21,6 +21,7 @@ export class NormalSupervisorIntegration {
     private state: NormalSupervisorStatus = 'disabled';
     private reader?: SupervisorReader;
     private connectionKey = '';
+    private handshakeUntil = 0;
     private pending?: Promise<SupervisorReader | undefined>;
     private controller?: AbortController;
     private catalog?: SupervisorNotificationCatalog;
@@ -78,17 +79,27 @@ export class NormalSupervisorIntegration {
             this.failureStage = 'launch_binding';
             const launch = await this.load(service);
             if (!launch) { this.failureStage = 'launch_binding_missing'; throw new NormalConnectionError('unavailable'); }
+            const report = (stage: string) => {
+                if (generation === this.generation && !this.disposed) this.failureStage = stage;
+            };
+            const lease = await readNormalSupervisorLease(launch, service, controller.signal, this.now, report);
+            if (controller.signal.aborted || this.disposed || generation !== this.generation || !this.enabled) return undefined;
+            if (this.reader && this.connectionKey === `${launch.binding.serviceId}:${lease.instanceId}:${lease.bridgeOrigin}:${lease.opencodeVersion}:${lease.pluginVersion}` && this.now() < this.handshakeUntil) {
+                this.failureStage = 'connected';
+                return this.reader;
+            }
             const connection = await connectNormalSupervisor(launch, service, controller.signal, this.fetcher, this.now, stage => {
                 if (generation === this.generation && !this.disposed) this.failureStage = stage;
             });
             if (controller.signal.aborted || this.disposed || generation !== this.generation || !this.enabled) return undefined;
-            const key = `${launch.binding.serviceId}:${connection.instanceId}`;
+            const key = `${launch.binding.serviceId}:${connection.instanceId}:${connection.bridgeEndpoint}:${connection.openCodeVersion}:${connection.pluginVersion}`;
             if (this.connectionKey !== key) {
                 this.reader?.dispose();
                 this.reader = new SupervisorReader(connection, this.fetcher, this.now,
                     value => parseNormalView(value, launch.binding.integrationId, launch.binding.serviceId));
                 this.connectionKey = key;
             }
+            this.handshakeUntil = this.now() + 10000;
             this.state = 'connected'; this.failureStage = 'connected';
             return this.reader;
         })();
@@ -123,28 +134,37 @@ export class NormalSupervisorIntegration {
         if (!reader || generation !== this.generation || !this.enabled || this.disposed) return { status: 'unavailable', reason: 'read_failed' };
         const key = this.connectionKey;
         const result = await reader.read(sessionId);
-        if (generation !== this.generation || !this.enabled || this.disposed) return { status: 'unavailable', reason: 'disposed' };
+        if (generation !== this.generation || !this.enabled || this.disposed || reader !== this.reader) return { status: 'unavailable', reason: 'disposed' };
         // Another window may have restarted the service during this request.
         // Re-check the persisted launch generation before publishing its projection.
         let timer: ReturnType<typeof setTimeout> | undefined;
-        let current: NormalLaunch | undefined;
+        let currentKey: string | undefined;
+        const recheck = new AbortController();
         try {
-            current = await Promise.race([
-                this.getConnection().then(service => this.store.forConnection(service)),
+            currentKey = await Promise.race([
+                this.getConnection().then(async service => {
+                    const launch = await this.store.forConnection(service);
+                    if (!launch || recheck.signal.aborted) return undefined;
+                    const lease = await readNormalSupervisorLease(launch, service, recheck.signal, this.now);
+                    return `${launch.binding.serviceId}:${lease.instanceId}:${lease.bridgeOrigin}:${lease.opencodeVersion}:${lease.pluginVersion}`;
+                }),
                 new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 1000); }),
             ]);
         } catch { /* Missing identity makes this observation unknown. */ }
-        finally { if (timer) clearTimeout(timer); }
-        if (!current || !key.startsWith(current.binding.serviceId + ':')) {
+        finally { recheck.abort(); if (timer) clearTimeout(timer); }
+        if (generation !== this.generation || !this.enabled || this.disposed || reader !== this.reader) return { status: 'unavailable', reason: 'disposed' };
+        if (!currentKey || key !== currentKey) {
             if (generation === this.generation && this.enabled && !this.disposed) {
                 this.reader?.dispose(); this.reader = undefined; this.connectionKey = ''; this.state = 'disconnected';
+                this.failureStage = 'launch_recheck_failed';
             }
             return { status: 'unavailable', reason: 'read_failed' };
         }
         if (generation !== this.generation || !this.enabled || this.disposed) return { status: 'unavailable', reason: 'disposed' };
         if (result.status === 'observed') { this.state = 'connected'; this.failureStage = 'connected'; }
         else {
-            this.state = 'disconnected';
+            if (result.reason === 'read_failed') this.handshakeUntil = 0;
+            if (result.reason !== 'busy' && result.reason !== 'backoff') this.state = 'disconnected';
             this.failureStage = result.reason === 'read_failed' ? 'plugin_snapshot_read' : `plugin_snapshot_${result.reason}`;
         }
         return result;

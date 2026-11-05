@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { open, realpath } from 'fs/promises';
 import { join } from 'path';
-import { bridgeBearer, serviceAuthenticationProof, verifyConnectionLease, verifyConnectionProof } from './normal-connection-protocol';
+import { type ConnectionLease, bridgeBearer, serviceAuthenticationProof, verifyConnectionLease, verifyConnectionProof } from './normal-connection-protocol';
 import type { NormalLaunch } from './normal-launch-protocol';
 import type { ServerConnection } from '../transport/OpenCodeHttpClient';
 import type { IsolatedSupervisorConnection } from './IsolatedSupervisorConnection';
@@ -30,9 +30,9 @@ async function boundedJson(response: Response, signal: AbortSignal): Promise<unk
     } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }
 
-/** Authenticates only the normal transport's exact selected service; never scans. */
-export async function connectNormalSupervisor(launch: NormalLaunch, service: ServerConnection, signal: AbortSignal,
-    fetcher: typeof fetch = fetch, now: () => number = Date.now, report: (stage: string) => void = () => {}): Promise<IsolatedSupervisorConnection> {
+/** Revalidate the exact persisted launch/lease without a network handshake. */
+export async function readNormalSupervisorLease(launch: NormalLaunch, service: ServerConnection, signal: AbortSignal,
+    now: () => number = Date.now, report: (stage: string) => void = () => {}): Promise<ConnectionLease> {
     report('service_binding');
     if (service.baseUrl !== launch.binding.serviceOrigin) throw new NormalConnectionError('unavailable');
     if (serviceAuthenticationProof(launch.launchKey, launch.binding, service.authHeader) !== launch.authenticationProof) {
@@ -57,7 +57,13 @@ export async function connectNormalSupervisor(launch: NormalLaunch, service: Ser
         raw = JSON.parse(buffer.subarray(0, size).toString('utf8')) as unknown;
     } finally { await file.close(); }
     report('plugin_lease_validation');
-    const lease = verifyConnectionLease(raw, launch.binding, launch.launchKey, now());
+    return verifyConnectionLease(raw, launch.binding, launch.launchKey, now());
+}
+
+/** Authenticates only the normal transport's exact selected service; never scans. */
+export async function connectNormalSupervisor(launch: NormalLaunch, service: ServerConnection, signal: AbortSignal,
+    fetcher: typeof fetch = fetch, now: () => number = Date.now, report: (stage: string) => void = () => {}): Promise<IsolatedSupervisorConnection> {
+    const lease = await readNormalSupervisorLease(launch, service, signal, now, report);
     report('opencode_health');
     let health;
     try {
