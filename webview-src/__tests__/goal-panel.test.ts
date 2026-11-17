@@ -190,3 +190,20 @@ test('an inline editor cannot replace a different Goal received after it opened'
     expect(editor.children[4].textContent).toContain('Goal changed');
     f.mounted.dispose();
 });
+
+
+test('compact Goal entry stays filled through pause and unavailable reads until completion or clear', () => {
+    const f = fixture(); const button = f.body.children.find(e => e.id === 'goal-enable')!;
+    expect(button.textContent).toBe('Goal');
+    f.answer({ goal: null }); expect(button.dataset.active).toBe('false');
+    jest.advanceTimersByTime(6000); f.answer(); expect(button.dataset.active).toBe('true');
+    jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'paused' } });
+    expect(button.dataset.active).toBe('true');
+    jest.advanceTimersByTime(6000); f.answer({ error: 'Service unavailable' });
+    expect(button.dataset.active).toBe('true');
+    jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'complete' } });
+    expect(button.dataset.active).toBe('false');
+    jest.advanceTimersByTime(6000); f.answer(); expect(button.dataset.active).toBe('true');
+    jest.advanceTimersByTime(6000); f.answer({ goal: null }); expect(button.dataset.active).toBe('false');
+    f.mounted.dispose();
+});

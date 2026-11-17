@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Shrink the Goal toolbar icon, show its label when space allows, and keep its center filled while an unfinished Goal exists, including pauses.
+
 - Add comfortable spacing to the inline Goal editor and replace bulky native textarea scroll controls with slim themed scrollbars.
 
 - Consolidate Goal user messages into one card using the user bubble color, show progress only in assistant replies, and embed Goal creation/editing in the composer while preserving ordinary drafts and attachments.

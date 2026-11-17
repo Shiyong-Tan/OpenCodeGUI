@@ -1,6 +1,9 @@
 # Native session Goal
 
-The icon next to Supervisor opens an objective/acceptance editor inside the existing
+The compact icon next to Supervisor shows a Goal label above 420px Webview width.
+Its center stays filled for an active or paused Goal and returns to hollow on
+native completion or clear. Opening the editor alone does not create a Goal.
+The icon opens an objective/acceptance editor inside the existing
 composer, replacing its visible text area until Start or Cancel. The original draft
 and attachments remain untouched; changing sessions closes the editor. Combined input
 is passed to native `/goal` (4,000 characters), so criteria survive server storage

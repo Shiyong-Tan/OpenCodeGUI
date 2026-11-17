@@ -11,11 +11,13 @@ interface GoalUiStorage { read(): Record<string, string>; write(anchors: Record<
 export function mountGoal(document: Document, host: GoalUiHost, send: (value: unknown) => void,
     receive: (handler: (value: unknown) => void) => void, storage: GoalUiStorage) {
     const button = document.createElement('button'); button.id = 'goal-enable'; button.type = 'button';
-    button.textContent = '\u25ce'; button.title = 'Set a Goal'; button.setAttribute('aria-label', 'Set a Goal');
+    button.textContent = 'Goal'; button.title = 'Set a Goal'; button.setAttribute('aria-label', 'Set a Goal');
     const anchor = document.querySelector('#supervisor-enable') || document.querySelector('.variant-wrapper');
     anchor?.parentNode?.insertBefore(button, anchor.nextSibling);
     const style = document.createElement('style'); style.textContent = `
-#goal-enable{background:transparent;border:1px solid transparent;color:var(--vscode-descriptionForeground);font:inherit;font-size:20px;border-radius:6px;padding:2px 7px;cursor:pointer}
+#goal-enable{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;background:transparent;border:1px solid transparent;color:var(--vscode-descriptionForeground);font:11px var(--vscode-font-family);border-radius:6px;padding:3px 5px;cursor:pointer}
+#goal-enable::before{content:"\u25ce";font-size:16px;line-height:1}#goal-enable[data-active=true]::before{content:"\u25c9"}
+@media(max-width:420px){#goal-enable{font-size:0;gap:0;padding:3px}}
 #goal-enable:hover,#goal-enable[data-active=true]{color:var(--vscode-textLink-foreground);background:var(--vscode-toolbar-hoverBackground)}
 .oc-goal{font:inherit;color:var(--vscode-foreground);border:1px solid var(--vscode-widget-border);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--vscode-editorWidget-background);line-height:1.5;white-space:normal}
 .oc-goal header{display:flex;gap:8px;align-items:center;font-weight:600}.oc-goal p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.oc-goal small{color:var(--vscode-descriptionForeground)}
@@ -83,7 +85,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     };
     const render = () => {
         if (goal) live.update(goal, runtime, error);
-        button.dataset.active = String(goal?.status === 'active');
+        button.dataset.active = String(!!goal && goal.status !== 'complete');
         button.disabled = pending || !!error || !available || (!goal && host.busy());
         button.title = error || (!available ? 'Goal is unavailable in this OpenCode service' : goal ? goalProgressLabel(goal, runtime, !!error) : 'Set a Goal');
         const signature = JSON.stringify([goal, error, pending, host.busy()]);
