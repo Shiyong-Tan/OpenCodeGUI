@@ -150,3 +150,11 @@ renderer and Goal bridge to verify role/model, recent text, parallel command/fil
 rows, Show more/less across refresh, stable button focus during age ticks and an
 unchanged finalized parent. Child detail reads retain scope/ancestry checks and
 exclude reasoning and unrelated environment input values. GUI version remains 6.2.0.
+
+
+Streaming seam correction (2026-11-17): the join fill used the same ::before layer
+as the animated streaming-border mask, leaving the gap hollow while the resumed
+reply was running. The fill now uses ::after; the ring keeps its own mask and
+animation, with its internal top edge clipped. Windows Edge reproduces the dark
+strip before the fix and verifies a solid join afterward. The 27 relevant resume/
+Goal tests, Webview checks and deterministic build pass. Version remains 6.2.0.
