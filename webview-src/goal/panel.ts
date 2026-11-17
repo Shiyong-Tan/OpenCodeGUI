@@ -23,11 +23,17 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
 .oc-goal button:hover{background:var(--vscode-button-secondaryHoverBackground)}.oc-goal button:disabled{opacity:.5;cursor:default}
 .message.user .message-content:has(>.oc-goal)>.message-user-text{display:none}
 .message.user .oc-goal{background:transparent;color:inherit;border:0;padding:0;margin:0}.message.user .oc-goal small{color:inherit;opacity:.8}
-.oc-goal-editor{background:transparent;border:0;padding:0;margin:0;max-height:55vh;overflow:auto}
+.oc-goal-editor{box-sizing:border-box;min-width:0;background:transparent;border:0;padding:14px 16px 10px;margin:0;max-height:55vh;overflow:auto}
 .input-container:has(>.oc-goal-editor)>.composer-input-layer,.input-container:has(>.oc-goal-editor)>.attachment-list,.input-container:has(>.oc-goal-editor)>.input-token-list,.input-container:has(>.oc-goal-editor) #send-btn{display:none}
-.oc-goal-editor label{display:block;margin-top:8px}.oc-goal-editor .oc-goal-actions{justify-content:flex-end}
+.oc-goal-editor header{margin-bottom:12px}.oc-goal-editor label{display:block;margin-top:12px}.oc-goal-editor .oc-goal-actions{justify-content:flex-end}
 .oc-goal-editor .oc-goal-primary{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
 .oc-goal textarea{display:block;box-sizing:border-box;width:100%;min-height:78px;resize:vertical;margin:6px 0 12px;padding:8px;font:inherit;color:var(--vscode-input-foreground);background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,transparent);border-radius:5px}
+.oc-goal-editor textarea{resize:none;padding:10px 12px;line-height:1.5}.oc-goal-editor textarea:focus-visible{border-color:var(--vscode-focusBorder)}
+.oc-goal-editor::-webkit-scrollbar,.oc-goal-editor textarea::-webkit-scrollbar{width:6px;height:6px}
+.oc-goal-editor::-webkit-scrollbar-track,.oc-goal-editor textarea::-webkit-scrollbar-track,.oc-goal-editor::-webkit-scrollbar-corner,.oc-goal-editor textarea::-webkit-scrollbar-corner{background:transparent}
+.oc-goal-editor::-webkit-scrollbar-thumb,.oc-goal-editor textarea::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background,#8885);border-radius:6px}
+.oc-goal-editor::-webkit-scrollbar-thumb:hover,.oc-goal-editor textarea::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,#8888)}
+.oc-goal-editor::-webkit-scrollbar-button,.oc-goal-editor textarea::-webkit-scrollbar-button{display:none;width:0;height:0}
 .oc-goal-progress,.oc-goal-live{display:block;border-left:2px solid var(--vscode-textLink-foreground);padding:8px 10px;margin-top:10px;white-space:normal;font:inherit;line-height:1.5}.oc-goal-progress small,.oc-goal-live small{display:block;color:var(--vscode-descriptionForeground)}.oc-goal-task{padding-left:10px;margin-top:6px;overflow-wrap:anywhere}.oc-goal-progress[data-tone=complete],.oc-goal-live[data-tone=complete]{border-color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=complete]>strong,.oc-goal-live[data-tone=complete]>strong{color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=attention],.oc-goal-live[data-tone=attention],.oc-goal-progress[data-tone=paused],.oc-goal-live[data-tone=paused]{border-color:var(--vscode-editorWarning-foreground,#cca700)}.oc-goal-live p{margin:6px 0;white-space:pre-wrap}.oc-goal [role=alert]{color:var(--vscode-errorForeground)}
 `; document.head.append(style);
     const card = document.createElement('section'); card.className = 'oc-goal'; card.setAttribute('aria-label', 'Session Goal');
