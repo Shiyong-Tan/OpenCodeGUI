@@ -5,10 +5,11 @@ class Element {
     onclick?: () => void; onkeydown?: (event: unknown) => void;
     get parentNode() { return this.parentElement; }
     get nextSibling() { return null; }
+    get firstChild() { return this.children[0] || null; }
     setAttribute() {} focus() {} scrollIntoView() {}
     append(...nodes: Element[]) { nodes.forEach(n => this.appendChild(n)); }
     appendChild(node: Element) { node.remove(); node.parentElement = this; this.children.push(node); }
-    insertBefore(node: Element) { this.append(node); }
+    insertBefore(node: Element, before: Element | null = null) { node.remove(); const i = before ? this.children.indexOf(before) : -1; node.parentElement = this; this.children.splice(i < 0 ? this.children.length : i, 0, node); }
     remove() { const p = this.parentElement; if (p) p.children.splice(p.children.indexOf(this), 1); this.parentElement = null; }
     replaceChildren() { for (const c of this.children) c.parentElement = null; this.children = []; }
     querySelector() { return null; }
@@ -55,18 +56,18 @@ test('hidden or unmounted original message does not move Goal to another message
 });
 test('Pause carries original Goal and session IDs; unavailable state disables decisions', () => {
     const f = fixture({ 'ses_A:goal_A': 'local-A' }); f.answer();
-    const card = f.bubble.children[0], pause = card.children[3].children[0]; pause.onclick!();
+    const card = f.bubble.children[0], pause = card.children[2].children[0]; pause.onclick!();
     expect(f.send).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'goalCommand', sessionId: 'ses_A', expectedGoalId: 'goal_A', action: { kind: 'pause' } }));
     f.answer({ error: 'Service unavailable' });
-    expect(card.children[0].textContent).toContain('Observation unavailable');
-    expect(card.children[3].children.every(b => b.disabled)).toBe(true); f.mounted.dispose();
+    expect(card.children[0].textContent).toBe('\u25ce Goal');
+    expect(card.children[2].children.every(b => b.disabled)).toBe(true); f.mounted.dispose();
 });
 
 
 test('editor starts through the normal turn host and anchors the acknowledged goal; controls cannot silently replace another goal', () => {
     const f = fixture(); f.answer({ goal: null });
     f.body.children.find(e => e.id === 'goal-enable')!.onclick!();
-    const editor = f.body.children.at(-1)!;
+    const editor = f.composer.children[0];
     editor.children[1].children[0].value = 'Finish tests'; editor.children[2].children[0].value = 'All pass';
     editor.children.at(-1)!.children[0].onclick!();
     expect(f.start).toHaveBeenCalledWith({ kind: 'set', objective: 'Finish tests', criteria: 'All pass', expectedGoalId: null });
@@ -104,8 +105,8 @@ test('reload creates a new request generation and rejects an old Webview respons
 test('editing restores objective and criteria separately rather than duplicating old acceptance criteria', () => {
     const f = fixture({ 'ses_A:goal_A': 'msg_A' });
     f.answer({ goal: { ...goal, objective: 'Finish tests\n\nAcceptance criteria:\nOld criteria' } });
-    f.bubble.children[0].children[3].children[1].onclick!();
-    const editor = f.body.children.at(-1)!;
+    f.bubble.children[0].children[2].children[1].onclick!();
+    const editor = f.composer.children[0];
     expect(editor.children[1].children[0].value).toBe('Finish tests');
     expect(editor.children[2].children[0].value).toBe('Old criteria');
     editor.children[2].children[0].value = 'New criteria'; editor.children.at(-1)!.children[0].onclick!();
@@ -143,4 +144,49 @@ test('completed Goal footer stays with its owning reply rather than tagging late
         { id: 'msg_final', role: 'assistant', meta: { clientId: '' } }, { id: 'msg_later', role: 'assistant', meta: { clientId: '' } }]);
     jest.advanceTimersByTime(1000);
     expect(final.children[0]).toBe(footer); expect(later.children).toHaveLength(0); f.mounted.dispose();
+});
+
+
+test('user Goal card contains the objective once and no progress projection, rounds or review reason', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' });
+    f.answer({ goal: { ...goal, reason: 'A review detail' } });
+    const card = f.bubble.children[0];
+    expect(card.children).toHaveLength(4);
+    expect(card.children[0].textContent).toBe('\u25ce Goal');
+    expect(card.children.filter(c => c.textContent === goal.objective)).toHaveLength(1);
+    expect(card.children.some(c => /oc-goal-(live|progress)/.test(c.className))).toBe(false);
+    expect(card.children.some(c => c.textContent.includes('A review detail'))).toBe(false);
+    f.mounted.dispose();
+});
+
+test('Goal editor is inline in the composer and cancel/switch removes it without starting a task', () => {
+    const f = fixture(); f.answer({ goal: null });
+    f.body.children.find(e => e.id === 'goal-enable')!.onclick!();
+    const editor = f.composer.children[0];
+    expect(editor.className).toBe('oc-goal oc-goal-editor');
+    expect(f.body.children.includes(editor)).toBe(false);
+    editor.children.at(-1)!.children[1].onclick!();
+    expect(f.composer.children).toHaveLength(0);
+    f.body.children.find(e => e.id === 'goal-enable')!.onclick!();
+    const stale = f.composer.children[0];
+    stale.children[1].children[0].value = 'Do not start in another session';
+    f.select('ses_B');
+    stale.children.at(-1)!.children[0].onclick!();
+    expect(f.start).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1000);
+    expect(f.composer.children).toHaveLength(0);
+    f.mounted.dispose();
+});
+
+
+test('an inline editor cannot replace a different Goal received after it opened', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }); f.answer();
+    f.bubble.children[0].children[2].children[1].onclick!();
+    const editor = f.composer.children[0];
+    editor.children[1].children[0].value = 'Stale replacement';
+    jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, id: 'goal_B' } });
+    editor.children.at(-1)!.children[0].onclick!();
+    expect(f.start).not.toHaveBeenCalled();
+    expect(editor.children[4].textContent).toContain('Goal changed');
+    f.mounted.dispose();
 });

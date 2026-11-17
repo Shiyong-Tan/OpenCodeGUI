@@ -1,6 +1,8 @@
 # Native session Goal
 
-The icon next to Supervisor opens an objective/acceptance editor. Combined input
+The icon next to Supervisor opens an objective/acceptance editor inside the existing
+composer, replacing its visible text area until Start or Cancel. The original draft
+and attachments remain untouched; changing sessions closes the editor. Combined input
 is passed to native `/goal` (4,000 characters), so criteria survive server storage
 and compaction. One active goal belongs to one session; children/forks do not
 inherit it. Only services exposing the native goal RPC enable the feature.
@@ -8,8 +10,11 @@ No OpenCode version allowlist is used. Existing 1.x and earlier 2.x chat stays u
 
 Start/resume are ordinary GUI-owned turns, using the selected agent/model and the
 existing event/finalization pipeline. The original draft and attachments are kept.
-The corresponding user bubble contains a compact card: objective, native status,
-review reason/rounds, Pause/Continue/Edit/End. Native completion, not assistant text,
+The corresponding user bubble displays a single card in the normal user color:
+objective, acceptance criteria and Pause/Continue/Edit/End. The duplicate plain-text
+projection is hidden only while its anchored card is mounted; canonical text and
+appended messages remain intact. Progress, status and review details appear only
+in the owning assistant bubble. Native completion, not assistant text,
 marks it complete. Pause/End disable automatic continuation; running work can remain.
 Use the normal Stop control to interrupt an execution. Append adds requirements;
 Steer changes input delivery. Neither silently rewrites the goal's objective.
@@ -88,9 +93,8 @@ and activity timestamps. It rechecks active membership and the Goal revision bef
 publishing. Failed observations are explicitly unavailable; no worker is declared
 complete from an old outcome, a completed tool or an idle parent.
 
-The original Goal card keeps live progress. A compact progress footer is also
-attached inside the latest post-kickoff assistant bubble when the chat turn is
-finished. It shows running child identities/tools, observation and activity ages,
+Live progress appears only in a compact footer attached inside the latest
+post-kickoff assistant bubble when the chat turn is finished. It shows running child identities/tools, observation and activity ages,
 waiting/paused/unknown state, and explicit native Goal completion. It neither
 reopens finalized messages nor changes their snapshots. Completed children drop
 from fresh observations. Monitoring does not call a model, send a reminder, poll
@@ -106,3 +110,11 @@ production Goal found native status complete; no production mutation or model
 request was sent. Settled footers keep their observed message identity or a native
 creation-time boundary, so subsequent unrelated replies do not inherit an old
 Goal completion label. The local test package remains 6.2.0.
+
+
+Layout consolidation validation (2026-11-17): 251 suites / 2,029 tests pass;
+compile, Webview budgets and deterministic builds pass. Windows Edge verifies the
+single user-colored card, assistant-only progress, visible appended requirements,
+inline editing and ordinary draft/attachment restoration. Editor tests also reject
+submission after session selection or replacement of the original Goal. Version
+remains 6.2.0; this changes presentation only, not the native Goal scheduler.

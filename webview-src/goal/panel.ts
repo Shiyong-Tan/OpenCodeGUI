@@ -21,12 +21,17 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
 .oc-goal header{display:flex;gap:8px;align-items:center;font-weight:600}.oc-goal p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.oc-goal small{color:var(--vscode-descriptionForeground)}
 .oc-goal-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.oc-goal button{font:inherit;border:1px solid var(--vscode-button-border,transparent);border-radius:5px;padding:4px 10px;cursor:pointer;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}
 .oc-goal button:hover{background:var(--vscode-button-secondaryHoverBackground)}.oc-goal button:disabled{opacity:.5;cursor:default}
-.oc-goal-editor{position:fixed;inset:15% 8% auto;z-index:10000;max-height:70vh;overflow:auto;box-shadow:0 8px 28px #0005}
+.message.user .message-content:has(>.oc-goal)>.message-user-text{display:none}
+.message.user .oc-goal{background:transparent;color:inherit;border:0;padding:0;margin:0}.message.user .oc-goal small{color:inherit;opacity:.8}
+.oc-goal-editor{background:transparent;border:0;padding:0;margin:0;max-height:55vh;overflow:auto}
+.input-container:has(>.oc-goal-editor)>.composer-input-layer,.input-container:has(>.oc-goal-editor)>.attachment-list,.input-container:has(>.oc-goal-editor)>.input-token-list,.input-container:has(>.oc-goal-editor) #send-btn{display:none}
+.oc-goal-editor label{display:block;margin-top:8px}.oc-goal-editor .oc-goal-actions{justify-content:flex-end}
+.oc-goal-editor .oc-goal-primary{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
 .oc-goal textarea{display:block;box-sizing:border-box;width:100%;min-height:78px;resize:vertical;margin:6px 0 12px;padding:8px;font:inherit;color:var(--vscode-input-foreground);background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,transparent);border-radius:5px}
 .oc-goal-progress,.oc-goal-live{display:block;border-left:2px solid var(--vscode-textLink-foreground);padding:8px 10px;margin-top:10px;white-space:normal;font:inherit;line-height:1.5}.oc-goal-progress small,.oc-goal-live small{display:block;color:var(--vscode-descriptionForeground)}.oc-goal-task{padding-left:10px;margin-top:6px;overflow-wrap:anywhere}.oc-goal-progress[data-tone=complete],.oc-goal-live[data-tone=complete]{border-color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=complete]>strong,.oc-goal-live[data-tone=complete]>strong{color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=attention],.oc-goal-live[data-tone=attention],.oc-goal-progress[data-tone=paused],.oc-goal-live[data-tone=paused]{border-color:var(--vscode-editorWarning-foreground,#cca700)}.oc-goal-live p{margin:6px 0;white-space:pre-wrap}.oc-goal [role=alert]{color:var(--vscode-errorForeground)}
 `; document.head.append(style);
     const card = document.createElement('section'); card.className = 'oc-goal'; card.setAttribute('aria-label', 'Session Goal');
-    const progress = new GoalProgress(document), live = new GoalProgress(document, true);
+    const live = new GoalProgress(document, true);
     let runtime: GoalRuntime | undefined;
     let footerMessageId = '', footerGoalId = '';
     const anchors = storage.read();
@@ -44,7 +49,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         if (!goal || !sessionId || sessionId !== host.sessionId()) { card.remove(); live.element.remove(); return; }
         const id = anchors[sessionId + ':' + goal.id];
         const messages = host.messages();
-        const message = messages.find(m => m.id === id || m.meta?.clientId === id);
+        const message = messages.find(m => m.role === 'user' && (m.id === id || m.meta?.clientId === id));
         const node = message && Array.from(document.querySelectorAll<HTMLElement>('#chat .message[data-message-id]'))
             .find(el => el.dataset.messageId === message.id);
         if (message?.id.startsWith('msg_') && message.id !== id) {
@@ -53,7 +58,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         // Known hidden/virtualized anchors must not jump to an unrelated bubble.
         if (id && !node) card.remove();
         const parent = node?.querySelector('.message-content') || node || document.getElementById('chat');
-        if (parent && (!id || node) && card.parentElement !== parent) parent.appendChild(card);
+        if (parent && (!id || node) && card.parentElement !== parent) parent.insertBefore(card, parent.firstChild);
         if (footerGoalId !== goal.id) { footerGoalId = goal.id; footerMessageId = ''; }
         const boundGoal = goal;
         const anchorIndex = message ? messages.indexOf(message) : -1;
@@ -71,7 +76,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         b.onclick = () => command(action); return b;
     };
     const render = () => {
-        if (goal) { progress.update(goal, runtime, error); live.update(goal, runtime, error); }
+        if (goal) live.update(goal, runtime, error);
         button.dataset.active = String(goal?.status === 'active');
         button.disabled = pending || !!error || !available || (!goal && host.busy());
         button.title = error || (!available ? 'Goal is unavailable in this OpenCode service' : goal ? goalProgressLabel(goal, runtime, !!error) : 'Set a Goal');
@@ -79,16 +84,15 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         if (signature === rendered) { locate(); return; }
         rendered = signature; card.replaceChildren();
         if (!goal) { card.remove(); live.element.remove(); return; }
-        const title = document.createElement('header'); title.textContent = `\u25ce Goal \u00b7 ${error ? 'Observation unavailable' : goal.status === 'complete' ? 'Completed' : goal.status === 'paused' ? 'Paused' : 'Active'}`;
+        const title = document.createElement('header'); title.textContent = '\u25ce Goal';
         const objective = document.createElement('p'); objective.textContent = goal.objective;
-        const detail = document.createElement('small'); detail.textContent = error || (goal.reason ? 'Last review: ' + goal.reason : '') || `Round ${goal.rounds} / ${goal.maxRounds}`;
         const actions = document.createElement('div'); actions.className = 'oc-goal-actions';
         if (goal.status === 'active') actions.append(actionButton('Pause', { kind: 'pause' }));
         if (goal.status === 'paused') actions.append(actionButton('Continue', { kind: 'resume' }));
         const edit = document.createElement('button'); edit.textContent = 'Edit goal'; edit.disabled = pending || host.busy() || !!error; edit.onclick = () => openEditor();
         actions.append(edit, actionButton('End goal', { kind: 'clear' }));
         const hint = document.createElement('small'); hint.textContent = 'Pause / End stops automatic continuation; running tools and processes may continue.';
-        card.append(title, objective, detail, actions, hint, progress.element); locate();
+        card.append(title, objective, actions, hint); locate();
     };
     const command = (action: GoalAction) => {
         if (pending || !available) return;
@@ -103,10 +107,12 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     };
     const openEditor = () => {
         if (!available || pending || host.busy()) return;
-        const target = sessionId;
+        const target = sessionId, editingGoalId = goal?.id ?? null;
+        const composer = document.querySelector('.input-container');
+        if (!composer) return;
         editor?.remove(); editor = document.createElement('section'); editor.className = 'oc-goal oc-goal-editor';
-        editor.setAttribute('role', 'dialog'); editor.setAttribute('aria-modal', 'true'); editor.setAttribute('aria-label', 'Set session Goal');
-        const heading = document.createElement('header'); heading.textContent = 'Session Goal';
+        editor.setAttribute('role', 'group'); editor.setAttribute('aria-label', 'Set session Goal');
+        const heading = document.createElement('header'); heading.textContent = goal ? 'Edit Goal' : 'New Goal';
         const saved = goal?.objective || '', marker = '\n\nAcceptance criteria:\n', split = saved.lastIndexOf(marker);
         const label = document.createElement('label'); label.textContent = 'Objective';
         const objective = document.createElement('textarea'); objective.maxLength = 4000; objective.value = split < 0 ? saved : saved.slice(0, split); label.append(objective);
@@ -115,16 +121,17 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const note = document.createElement('small'); note.textContent = 'OpenCode reviews progress and continues automatically. Reviews and continuations use model tokens. Combined limit: 4,000 characters.';
         const feedback = document.createElement('p'); feedback.setAttribute('role', 'alert');
         const actions = document.createElement('div'); actions.className = 'oc-goal-actions';
-        const start = document.createElement('button'); start.textContent = goal ? 'Replace and start' : 'Start goal';
+        const start = document.createElement('button'); start.type = 'button'; start.className = 'oc-goal-primary'; start.textContent = goal ? 'Replace and start' : 'Start goal';
         start.onclick = () => {
-            if (target !== sessionId || host.busy()) { feedback.textContent = 'Wait until this conversation is idle.'; return; }
+            if (target !== sessionId || target !== host.sessionId() || host.busy()) { feedback.textContent = 'Wait until this conversation is idle.'; return; }
+            if (editingGoalId !== (goal?.id ?? null)) { feedback.textContent = 'Goal changed. Close and reopen the editor.'; return; }
             const action: GoalAction = { kind: 'set', objective: objective.value, criteria: criteria.value };
             try { goalCommand(action); } catch (cause) { feedback.textContent = cause instanceof Error ? cause.message : 'Invalid goal'; return; }
             command(action);
         };
         const cancel = document.createElement('button'); cancel.textContent = 'Cancel'; cancel.onclick = () => { editor?.remove(); editor = undefined; button.focus(); };
         editor.onkeydown = event => { if (event.key === 'Escape') cancel.click(); };
-        actions.append(start, cancel); editor.append(heading, label, criteriaLabel, note, feedback, actions); document.body.append(editor); objective.focus();
+        actions.append(start, cancel); editor.append(heading, label, criteriaLabel, note, feedback, actions); composer.insertBefore(editor, composer.firstChild); objective.focus();
     };
     button.onclick = () => {
         if (!goal) openEditor(); else {

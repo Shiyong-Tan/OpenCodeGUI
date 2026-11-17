@@ -18,7 +18,12 @@ Known hidden or virtualized anchors cannot attach to another bubble. Controls
 fail closed on unavailable observations, and a timed-out command is not retried.
 Pause/clear stop automatic continuation; neither claims that tools or external
 processes stopped. The normal Stop, Append, Steer and interaction owners remain
-in force. Editor start preserves the existing composer draft and attachments.
+in force. The inline Goal editor lives inside the composer, temporarily replacing
+its visible fields without changing the underlying draft or attachments. Selection
+closes it; submission rejects stale session ownership even before the next poll.
+The user Goal card inherits the user bubble color and replaces only the duplicate
+plain-text projection while mounted. Canonical message text, append blocks and
+snapshots are unchanged.
 
 
 Goal progress is independent of the chat turn's terminal lifecycle. A native parent
@@ -28,8 +33,8 @@ and activity timestamps, and fences results against the same native Goal identit
 and revision. Previous `outcome` values do not hide a currently active session.
 A second active read removes finished children. No monitoring read calls a model,
 registers a child, reopens a finalized chat turn, or writes chat snapshots.
-The Goal card and a compact footer inside the owning post-kickoff assistant bubble
-show this projection even after chat final, with explicit completed/paused/unknown
+Only a compact footer inside the owning post-kickoff assistant bubble
+shows this projection even after chat final, with explicit completed/paused/unknown
 states. No-active-workers never implies Goal complete. Only native Goal state does.
 The Goal bundle budget is 16 KiB / 6 KiB gzip for these validated progress rows;
 other bundle budgets remain unchanged.

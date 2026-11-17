@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Consolidate Goal user messages into one card using the user bubble color, show progress only in assistant replies, and embed Goal creation/editing in the composer while preserving ordinary drafts and attachments.
+
 - Keep live Goal progress visible after a parent reply finishes while native background subagents continue. Show active child tools, activity/observation ages and an explicit native Goal completion footer without reopening finalized chat turns.
 
 - Mount the Goal entry after composer initialization so its icon appears beside Supervisor during normal Webview startup.
