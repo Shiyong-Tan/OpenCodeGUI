@@ -65,3 +65,15 @@ matrices, with the reviewed signature/hash updated for this intentional extensio
 The 6.2.0 local VSIX includes the Goal bundle and extension adapters, with source,
 local configuration and `.lab` artifacts excluded. No version bump or plugin
 publication is part of this change.
+
+Startup correction: the Goal bundle waits for DOMContentLoaded when loaded by the
+parser. main.js registers its composer bridge in the earlier DOM-ready callback.
+Reading the bridge eagerly skipped mounting permanently. Regression tests now
+exercise that real listener order, late scripts and a missing bridge. A Windows
+Edge parser-time fixture reproduces the missing icon before the fix and verifies
+its presence after rebuilding; unsupported Goal capability still leaves a visible
+disabled entry.
+
+Startup correction validation: 250 suites / 2,016 tests pass; compile, Webview
+checks and deterministic builds pass. Edge reports the parser-time Goal icon
+absent before the correction and mounted after it. GUI version remains 6.2.0.

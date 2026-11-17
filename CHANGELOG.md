@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Mount the Goal entry after composer initialization so its icon appears beside Supervisor during normal Webview startup.
+
 - Add native Goal controls beside Supervisor with an objective/acceptance editor and message-attached status card. Restore server-owned status after switching or reconnecting, preserve normal Append/Steer and permission handling, and keep OpenCode compatibility capability-based.
 
 ## 6.2.0 - 2026-11-04
