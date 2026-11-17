@@ -12,8 +12,8 @@ Unknown synthetic controls keep their previous behavior.
 
 `webview-src/goal` owns only a five-second, single-flight read projection and its
 message-attached card. Selection/request IDs reject late results. Native state
-is reread after switching/reload/reconnect; only bounded Goal/message anchors
-are saved in Webview state, never execution status or actionable permissions.
+is reread after switching/reload/reconnect; only bounded Goal/message identities
+and presentation clock accounting are saved in Webview state, never actionable permissions.
 Known hidden or virtualized anchors cannot attach to another bubble. Controls
 fail closed on unavailable observations, and a timed-out command is not retried.
 Pause/clear stop automatic continuation; neither claims that tools or external
@@ -27,16 +27,26 @@ snapshots are unchanged.
 
 Goal Continue still creates a separately owned native execution through the normal
 turn pipeline. `goal/resume-presentation.ts` stores bounded, explicit control and
-assistant identity links in Webview state. The existing render candidate owner
-suppresses only those GUI-created resume control records. Adjacent mounted assistant
-rows share a continuous bubble style; their canonical IDs, content, terminal states,
-copy controls, measurement roots and changelist positions remain separate. Selection,
-reversion, unmount or an intervening row breaks the join. Ordinary user messages
+assistant identity links in Webview state. A Goal reply projection selects the latest
+assistant among proven Goal-root/resume/Append descendants. The existing render
+candidate owner suppresses earlier Goal replies and GUI-created resume controls;
+new temporary content replaces old progress, and the final reply replaces temporary
+content. Canonical IDs, text, finality, undo ranges and changelist ownership remain
+unchanged. Missing successors never hide the existing reply, and reverted successors
+never resurrect prior progress. Ordinary user messages
 (including a manually typed /goal resume) never acquire an implicit link. Aliases
 advance only through session-owned mappings or the exact current control owner.
 The Goal card offers the existing Append composer for the current execution root.
 A resume control with actual appended requirements remains visible with only its
 internal command text suppressed; queued/Steer behavior stays with the Append owner.
+
+`goal/clock.ts` accounts for the entire Goal, including background waiting and
+excluding confirmed paused intervals. Continue never resets it; native completion
+freezes it. Its GUI-start timestamp and observed transitions survive reload and
+selection in bounded presentation state. Older Goals without a recorded start show
+time unavailable rather than inventing elapsed time from the latest reply. Pauses
+that occur and end while the GUI is entirely closed cannot be reconstructed from
+the native current-state-only API. The timer never reopens a finalized chat turn.
 
 
 Goal progress is independent of the chat turn's terminal lifecycle. A native parent
@@ -49,7 +59,7 @@ registers a child, reopens a finalized chat turn, or writes chat snapshots.
 Only a compact footer inside the owning post-kickoff assistant bubble
 shows this projection even after chat final, with explicit completed/paused/unknown
 states. No-active-workers never implies Goal complete. Only native Goal state does.
-The Goal bundle budget is 22 KiB / 8 KiB gzip for progress, resume and child details;
+The Goal bundle budget is 25 KiB / 8.5 KiB gzip for progress, reply projection, timing and child details;
 other bundle budgets remain unchanged.
 
 Goal child observations include bounded recent plain text, actual model identity

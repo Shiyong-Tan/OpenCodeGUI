@@ -1,17 +1,17 @@
-import { GoalResumePresentation, type ResumeHost, type ResumeLink } from './resume-presentation';
+import { GoalResumePresentation, type ResumeHost, type ResumeLink, type GoalReplyView } from './resume-presentation';
 import { GoalProgress, goalProgressLabel } from './progress';
 import { parseGoal, parseGoalRuntime, goalCommand, type GoalState, type GoalAction, type GoalRuntime, type GoalActivity } from '../../src/goal/GoalProtocol';
 export interface GoalUiHost extends ResumeHost {
     sessionId(): string; busy(): boolean;
-    messages(): Array<{ id: string; role?: string; meta?: { clientId?: string; timeCreated?: number } }>;
+    messages(): ReturnType<ResumeHost['messages']>;
     start(action: GoalAction): string | false;
     reveal?(messageId: string): void;
     canAppend?(controlId: string): boolean;
     append?(controlId: string): void;
     renderSubagents?(container: HTMLElement, goalId: string, sessionId: string, rows: GoalActivity[]): boolean;
 }
-interface GoalUiStorage { read(): Record<string, string>; write(anchors: Record<string, string>): void; readResumes?(): unknown; writeResumes?(links: ResumeLink[]): void }
-/** Native state is never persisted here. Only the message anchor survives reload. */
+interface GoalUiStorage { read(): Record<string, string>; write(anchors: Record<string, string>): void; readResumes?(): unknown; writeResumes?(links: ResumeLink[]): void; readViews?(): unknown; writeViews?(views: GoalReplyView[]): void }
+/** Native state is reread; persisted identity projections and clock accounting cannot command execution. */
 export function mountGoal(document: Document, host: GoalUiHost, send: (value: unknown) => void,
     receive: (handler: (value: unknown) => void) => void, storage: GoalUiStorage) {
     const button = document.createElement('button'); button.id = 'goal-enable'; button.type = 'button';
@@ -41,11 +41,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
 .oc-goal-editor::-webkit-scrollbar-thumb:hover,.oc-goal-editor textarea::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,#8888)}
 .oc-goal-editor::-webkit-scrollbar-button,.oc-goal-editor textarea::-webkit-scrollbar-button{display:none;width:0;height:0}
 .oc-goal-resume-control>.message-content>.message-user-text{display:none}
-.oc-goal-join-before>.message.bot,.oc-goal-join-after>.message.bot{box-sizing:border-box;width:85%;box-shadow:none}
-.oc-goal-join-before>.message.bot{border-top-color:transparent;border-top-left-radius:0;border-top-right-radius:0}
-.oc-goal-join-after>.message.bot{border-bottom-color:transparent;border-bottom-left-radius:0;border-bottom-right-radius:0}
-.oc-goal-join-before>.message.streaming::before{clip-path:inset(1px 0 0)}
-.oc-goal-join-before>.message.bot::after{content:'';position:absolute;left:-1px;right:-1px;top:calc(-1 * var(--oc-goal-gap) - 2px);height:calc(var(--oc-goal-gap) + 4px);background:inherit;border-left:inherit;border-right:inherit;pointer-events:none}
+.oc-goal-view-row>.message-processing-time{display:none}.oc-goal-time{align-self:flex-end;flex:0 0 auto;margin:0 0 2px 7px;font-size:.75em;line-height:1.2;color:var(--vscode-descriptionForeground);opacity:.7;white-space:nowrap;user-select:none}
 .oc-goal-progress,.oc-goal-live{display:block;border-left:2px solid var(--vscode-textLink-foreground);padding:8px 10px;margin-top:10px;white-space:normal;font:inherit;line-height:1.5}.oc-goal-progress small,.oc-goal-live small{display:block;color:var(--vscode-descriptionForeground)}.oc-goal-task{padding-left:10px;margin-top:6px;overflow-wrap:anywhere}.oc-goal-progress[data-tone=complete],.oc-goal-live[data-tone=complete]{border-color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=complete]>strong,.oc-goal-live[data-tone=complete]>strong{color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=attention],.oc-goal-live[data-tone=attention],.oc-goal-progress[data-tone=paused],.oc-goal-live[data-tone=paused]{border-color:var(--vscode-editorWarning-foreground,#cca700)}.oc-goal-live>p{margin:6px 0;white-space:pre-wrap}.oc-goal [role=alert]{color:var(--vscode-errorForeground)}
 `; document.head.append(style);
     const card = document.createElement('section'); card.className = 'oc-goal'; card.setAttribute('aria-label', 'Session Goal');
@@ -54,10 +50,11 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     let runtime: GoalRuntime | undefined;
     let footerMessageId = '', footerGoalId = '';
     const anchors = storage.read();
-    const resumes = new GoalResumePresentation(document, host, storage.readResumes?.(), links => storage.writeResumes?.(links));
+    const resumes = new GoalResumePresentation(document, host, storage.readResumes?.(), links => storage.writeResumes?.(links), storage.readViews?.(), views => storage.writeViews?.(views));
     let sessionId = '__unselected__', goal: GoalState | null = null, available = false, error = '', request = '', serial = 0;
     let pending = false, deadline = 0, editor: HTMLElement | undefined, pendingAnchor = '', starting = false;
     let lastRead = 0, disposed = false, startDeadline = 0, rendered = '';
+    let pendingGoalStart: number | undefined;
     const generation = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     const nextRequest = () => request = `goal-${generation}-${++serial}`;
     const read = () => {
@@ -80,10 +77,8 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const parent = node?.querySelector('.message-content') || node || document.getElementById('chat');
         if (parent && (!id || node) && card.parentElement !== parent) parent.insertBefore(card, parent.firstChild);
         if (footerGoalId !== goal.id) { footerGoalId = goal.id; footerMessageId = ''; }
-        const boundGoal = goal;
-        const anchorIndex = message ? messages.indexOf(message) : -1;
-        const assistant = anchorIndex < 0 ? undefined : messages.slice(anchorIndex + 1).reverse().find(m => m.role === 'assistant' && (boundGoal.status === 'active' || m.id === footerMessageId ||
-            typeof m.meta?.timeCreated === 'number' && m.meta.timeCreated <= boundGoal.updatedAt));
+        const displayId = resumes.display(goal.id);
+        const assistant = displayId ? messages.find(m => m.id === displayId || m.meta?.clientId === displayId) : undefined;
         const bubble = assistant && Array.from(document.querySelectorAll<HTMLElement>('#chat .message[data-message-id]')).find(el => el.dataset.messageId === assistant.id);
         const target = bubble?.querySelector('.message-content') || bubble;
         if (target && !host.busy()) {
@@ -126,12 +121,16 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         if (pending || !available) return;
         if (action.kind === 'set' || action.kind === 'resume') {
             if (host.busy()) return;
+            const requestedAt = Date.now();
+            if (action.kind === 'resume' && goal) resumes.request(goal.id, 'resume', requestedAt);
             const previous = action.kind === 'resume' && goal ? resumes.target(anchors[sessionId + ':' + goal.id]) || (footerGoalId === goal.id ? footerMessageId : undefined) : undefined;
             const localId = host.start({ ...action, expectedGoalId: goal?.id ?? null }); if (!localId) return;
+            if (action.kind === 'set') pendingGoalStart = requestedAt;
             if (action.kind === 'resume' && goal) resumes.add(goal.id, localId, previous);
             pendingAnchor = localId; starting = true; pending = true; startDeadline = Date.now() + 20000; lastRead = 0;
             editor?.remove(); editor = undefined; render(); return;
         }
+        if (action.kind === 'pause' && goal) resumes.request(goal.id, 'pause');
         pending = true; deadline = Date.now() + 20000;
         send({ type: 'goalCommand', sessionId, requestId: nextRequest(), action, expectedGoalId: goal?.id }); render();
     };
@@ -175,7 +174,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const id = host.sessionId(); if (id === sessionId) return;
         const retainStart = sessionId === '' && starting;
         sessionId = id; request = ''; goal = null; runtime = undefined; error = ''; available = false;
-        if (!retainStart) { pending = false; starting = false; pendingAnchor = ''; }
+        if (!retainStart) { pending = false; starting = false; pendingAnchor = ''; pendingGoalStart = undefined; }
         editor?.remove(); editor = undefined; card.remove(); render(); read();
     };
     receive(value => {
@@ -187,9 +186,14 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         try {
             const next = parseGoal(m.goal);
             if (goal && next?.id === goal.id && next.updatedAt < goal.updatedAt) { read(); return; }
-            if (pendingAnchor && next && (!goal || next.id !== goal.id || next.updatedAt > goal.updatedAt)) {
+            const acknowledgedStart = !!(pendingAnchor && next && (pendingGoalStart !== undefined
+                ? !goal || next.id !== goal.id
+                : next.status !== 'paused' && (!goal || next.id !== goal.id || next.updatedAt > goal.updatedAt)));
+            if (acknowledgedStart && next) {
                 anchors[sessionId + ':' + next.id] ??= pendingAnchor; storage.write(anchors); pendingAnchor = ''; starting = false;
             }
+            resumes.observe(next, next ? anchors[sessionId + ':' + next.id] : undefined, acknowledgedStart ? pendingGoalStart : undefined);
+            if (acknowledgedStart) pendingGoalStart = undefined;
             runtime = next ? parseGoalRuntime(m.runtime, next.id, sessionId) : undefined;
             goal = next; available = m.supported === true; error = ''; if (!starting) pending = false; render();
         } catch { error = 'Invalid Goal state. Refresh to recover.'; pending = false; render(); }

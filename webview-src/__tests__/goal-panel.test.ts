@@ -15,7 +15,7 @@ class Element {
     querySelector() { return null; }
 }
 const goal = { id: 'goal_A', objective: '<script> must remain text', status: 'active', rounds: 1, maxRounds: 50, updatedAt: 10 };
-function fixture(saved: Record<string, string> = {}, renderSubagents?: GoalUiHost['renderSubagents']) {
+function fixture(saved: Record<string, string> = {}, renderSubagents?: GoalUiHost['renderSubagents'], savedResumes: unknown = []) {
     const body = new Element(), head = new Element(), composer = new Element(), chat = new Element(), bubble = new Element();
     body.append(composer, chat); bubble.dataset.messageId = 'msg_A'; chat.append(bubble);
     let sessionId = 'ses_A', busy = false, appendAllowed = false;
@@ -25,10 +25,10 @@ function fixture(saved: Record<string, string> = {}, renderSubagents?: GoalUiHos
     let receive!: (value: unknown) => void;
     const append = jest.fn(), send = jest.fn(), write = jest.fn(), writeResumes = jest.fn(), start = jest.fn(() => 'local-A');
     const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, currentAssistantId: () => 'tmp:new', canAppend: () => appendAllowed, append, renderSubagents, start }, send,
-        handler => receive = handler, { read: () => ({ ...saved }), write, writeResumes });
+        handler => receive = handler, { read: () => ({ ...saved }), write, writeResumes, readResumes: () => savedResumes });
     const answer = (fields: Record<string, unknown> = {}) => receive({ ...send.mock.calls.at(-1)![0], goal, supported: true, ...fields, type: 'goalState' });
     return { body, composer, chat, bubble, element: () => new Element(), send, write, writeResumes, start, append, allowAppend(value: boolean) { appendAllowed = value; }, mounted, answer, receive,
-        select(id: string) { sessionId = id; }, busy(value: boolean) { busy = value; }, messages(value: typeof messages) { messages = value; } };
+        select(id: string) { sessionId = id; }, busy(value: boolean) { busy = value; }, messages(value: typeof messages) { messages = value.map(m => m.role === 'assistant' && !m.parentId && !m.parentID && !m.meta?.parentID ? { ...m, meta: { ...m.meta, parentID: 'msg_A' } } : m); } };
 }
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
@@ -142,7 +142,7 @@ test('completed Goal footer stays with its owning reply rather than tagging late
     f.answer(); const footer = final.children[0];
     jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'complete', updatedAt: 11 } });
     f.messages([{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } },
-        { id: 'msg_final', role: 'assistant', meta: { clientId: '' } }, { id: 'msg_later', role: 'assistant', meta: { clientId: '' } }]);
+        { id: 'msg_final', role: 'assistant', meta: { clientId: '' } }, { id: 'msg_later', role: 'assistant', meta: { clientId: '', parentID: 'msg_other' } }]);
     jest.advanceTimersByTime(1000);
     expect(final.children[0]).toBe(footer); expect(later.children).toHaveLength(0); f.mounted.dispose();
 });
@@ -210,8 +210,8 @@ test('compact Goal entry stays filled through pause and unavailable reads until 
 });
 
 
-test('Continue after reload can use the explicitly Goal-bound footer after an older visible resume record', () => {
-    const f = fixture({ 'ses_A:goal_A': 'msg_A' });
+test('Continue after reload uses persisted Goal provenance for an older resume record', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }, undefined, [{ sessionId: 'ses_A', goalId: 'goal_A', controlId: 'msg_legacy_resume', previousId: 'msg_before_legacy', assistantId: 'msg_legacy_final' }]);
     const final = f.element(); final.dataset.messageId = 'msg_legacy_final'; f.chat.append(final);
     f.messages([{ id: 'msg_A', role: 'user' }, { id: 'msg_legacy_resume', role: 'user' },
         { id: 'msg_legacy_final', role: 'assistant', meta: { timeCreated: 5 } }]);
@@ -219,7 +219,7 @@ test('Continue after reload can use the explicitly Goal-bound footer after an ol
     f.start.mockReturnValue('local-resume');
     f.bubble.children[0].children[2].children[0].onclick!();
     expect(f.start).toHaveBeenCalledWith({ kind: 'resume', expectedGoalId: 'goal_A' });
-    expect(f.writeResumes.mock.calls.at(-1)![0][0]).toMatchObject({ sessionId: 'ses_A', goalId: 'goal_A',
+    expect(f.writeResumes.mock.calls.at(-1)![0].at(-1)).toMatchObject({ sessionId: 'ses_A', goalId: 'goal_A',
         controlId: 'local-resume', previousId: 'msg_legacy_final', assistantId: 'tmp:new' });
     f.mounted.dispose();
 });

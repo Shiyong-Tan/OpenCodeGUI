@@ -75,6 +75,9 @@ Native Goal progress is a separate read-only projection of the session objective
 not a chat/subagent lifecycle writer. Native background subagents may outlive the
 parent's current reply. Goal-active monitoring can display them after chat final
 without reviving finalized messages, registering children or changing snapshots.
+Goal reply replacement is keyed by session, Goal and explicit message ancestry;
+it only filters presentation candidates. Clock accounting follows the Goal across
+its turns, excludes observed pauses and never borrows another session's reply time.
 
 ### 2.5 Existing feature compatibility
 

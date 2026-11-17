@@ -7096,7 +7096,7 @@ window.addEventListener('beforeunload', () => clearInterval(assistantProcessingT
                 continue;
             }
             if (session.hiddenSet instanceof Set && session.hiddenSet.has(id)) continue;
-            if (msg.role === 'user' && window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
+            if (window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
             if (isAppendChildTopLevelUser(session, msg, id, appendChildPresentationIndex)) continue;
             if (isAppendChainTopLevelAssistantHidden(session, msg, id, appendChildPresentationIndex)) continue;
             if (shouldHideDcpUiMessage(msg)) continue;
@@ -7298,7 +7298,7 @@ window.addEventListener('beforeunload', () => clearInterval(assistantProcessingT
             const msg = session.messagesById?.get?.(id);
             if (!msg) continue;
             if (session.hiddenSet instanceof Set && session.hiddenSet.has(id)) continue;
-            if (msg.role === 'user' && window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
+            if (window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
             if (isAppendChildTopLevelUser(session, msg, id, appendChildPresentationIndex)) continue;
             if (isAppendChainTopLevelAssistantHidden(session, msg, id, appendChildPresentationIndex)) continue;
             if (shouldHideDcpUiMessage(msg)) continue;
@@ -8788,7 +8788,7 @@ function shouldHideDcpUiMessage(message) {
                 key: id,
                 kind: segment ? 'segment' : (message.meta?.kind === 'changeList' ? 'change-list' : 'message'),
                 value: segment ? { segment } : { message, hasPriorUser: hasVisibleUser },
-                hidden: !segment && (session.hiddenSet.has(id) || emptyChangeList || (message.role === 'user' && window.__ocGoalResumeHidden?.(activeSessionId, id, message.meta?.clientId))),
+                hidden: !segment && (session.hiddenSet.has(id) || emptyChangeList || window.__ocGoalResumeHidden?.(activeSessionId, id, message.meta?.clientId)),
                 appendChildHidden: !segment && isAppendChildTopLevelUser(session, message, id, appendChildPresentationIndex),
                 appendAssistantHidden: !segment && isAppendChainTopLevelAssistantHidden(session, message, id, appendChildPresentationIndex),
                 dcpHidden: !segment && shouldHideDcpUiMessage(message),
@@ -13032,7 +13032,7 @@ function shouldHideDcpUiMessage(message) {
                 renderStats.hidden += 1;
                 continue;
             }
-            if (msg.role === 'user' && window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
+            if (window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
             if (isAppendChildTopLevelUser(session, msg, id, appendChildPresentationIndex)) {
                 renderStats.appendChildHidden += 1;
                 trackSkipped(id, msg?.role, 'append-child-top-level');
@@ -14344,6 +14344,7 @@ function appendMessageImages(parentEl, message) {
             if (!s?.lastTurnUserId || canonical(sessionId, s.lastTurnUserId) !== canonical(sessionId, controlId)) return;
             return s.currentTurnAssistantMsgId || s.currentTurnAssistantKey || s.thinkingId || s.lastTurnAssistantId || undefined;
         },
+        hasMessage: (sessionId, id) => getSessionState(sessionId, false)?.messagesById?.has(id) === true,
         setResumeHidden: (lookup) => { window.__ocGoalResumeHidden = lookup; return () => { if (window.__ocGoalResumeHidden === lookup) delete window.__ocGoalResumeHidden; }; },
         refresh: () => window.__oc?.renderFromState?.('goal-resume-presentation'),
         hasControlAppend: (sessionId, id) => {
