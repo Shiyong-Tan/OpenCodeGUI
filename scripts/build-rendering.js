@@ -53,15 +53,18 @@ const supervisorOptions = {
   outfile: path.join(root, 'media', 'supervisor.bundle.js'),
 };
 
+const goalOptions = { ...options, entryPoints: [path.join(root, 'webview-src', 'goal', 'index.ts')], outfile: path.join(root, 'media', 'goal.bundle.js') };
+
 async function run() {
   if (watch) {
-    const [renderingContext, featureContext, undoContext, continuationContext, completionContext, supervisorContext] = await Promise.all([
+    const [renderingContext, featureContext, undoContext, continuationContext, completionContext, supervisorContext, goalContext] = await Promise.all([
       esbuild.context(options),
       esbuild.context(featureOptions),
       esbuild.context(undoOptions),
       esbuild.context(continuationOptions),
       esbuild.context(completionOptions),
       esbuild.context(supervisorOptions),
+      esbuild.context(goalOptions),
     ]);
     await Promise.all([
       renderingContext.watch(),
@@ -70,6 +73,7 @@ async function run() {
       continuationContext.watch(),
       completionContext.watch(),
       supervisorContext.watch(),
+      goalContext.watch(),
     ]);
     console.log('Watching webview rendering, feature, word-completion, undo, and continuation seams...');
     return;
@@ -81,6 +85,7 @@ async function run() {
     fs.rmSync(`${continuationOptions.outfile}.map`, { force: true });
     fs.rmSync(`${completionOptions.outfile}.map`, { force: true });
     fs.rmSync(`${supervisorOptions.outfile}.map`, { force: true });
+    fs.rmSync(`${goalOptions.outfile}.map`, { force: true });
   }
   await Promise.all([
     esbuild.build(options),
@@ -89,6 +94,7 @@ async function run() {
     esbuild.build(continuationOptions),
     esbuild.build(completionOptions),
     esbuild.build(supervisorOptions),
+    esbuild.build(goalOptions),
   ]);
   if (!development) require('./compact-webview').compactProductionBundles(root);
 }

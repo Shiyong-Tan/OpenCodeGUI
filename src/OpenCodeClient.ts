@@ -1,3 +1,5 @@
+import { V2GoalAdapter } from './goal/V2GoalAdapter';
+import type { GoalAction, GoalSnapshot } from './goal/GoalProtocol';
 import { discoverNativeRequests } from './permissions/NativeRequestDiscovery';
 import { reviewChildCards } from './events/ChildCardReview';
 import { LinuxServiceOwner } from './transport/LinuxServiceOwner';
@@ -5484,16 +5486,37 @@ export class OpenCodeClient {
     private async acceptNativeDelivered(sessionId: string, messageId: string): Promise<void> {
         const binding = this.protocolBinding, turn = this.turnStateBySession.get(sessionId);
         const childParent = this.subagentToParentSessionMap.get(sessionId);
-        const messages = await this.readMessages(sessionId);
-        if (binding !== this.protocolBinding || turn !== this.turnStateBySession.get(sessionId)) return;
+        const record = await binding?.native?.sessions.message(sessionId, messageId);
+        if (!record || binding !== this.protocolBinding || turn !== this.turnStateBySession.get(sessionId)) return;
         if (childParent !== this.subagentToParentSessionMap.get(sessionId)) return;
-        const item = messages.find(message => message.info.id === messageId);
+        const goalSynthetic = record.kind === 'synthetic' && (record.native.metadata as Record<string, unknown> | undefined)?.source === 'goal';
+        if (goalSynthetic && this.currentTurnUserMsgIdBySession.has(sessionId)) {
+            // Hidden Goal continuations belong to the existing visible turn root.
+            // They must not become a new user bubble or orphan its final.
+            return;
+        }
+        const item = record.kind === 'user' || goalSynthetic ? {
+            info: { id: messageId, sessionID: sessionId, role: 'user', time: { created: record.createdAt } },
+        } : undefined;
         if (item?.info.role === 'user') {
             this.handleClassifiedServerEvent('message.updated', { info: item.info }, 'sse', 0);
             // V1 append acknowledgement retains the root anchor. Native delivery
             // proves which input owns the next step, including a steered append.
             this.setCurrentTurnUserMsgId(sessionId, messageId, 'native-inbox-delivered');
         }
+    }
+    public async readGoal(sessionId: string): Promise<GoalSnapshot> {
+        const binding = this.protocolBinding;
+        if (!binding) throw new Error('OpenCode service is not connected.');
+        if (!binding.native) return { supported: false, goal: null };
+        const result = await new V2GoalAdapter(binding.native.transport).read(sessionId);
+        if (this.protocolBinding !== binding || !binding.isCurrent()) throw new Error('OpenCode service changed; refresh Goal.');
+        return result;
+    }
+    public async commandGoal(sessionId: string, action: GoalAction, expectedGoalId?: string): Promise<void> {
+        const binding = this.protocolBinding;
+        if (!binding?.native || !binding.isCurrent()) throw new Error('Goal requires a connected native OpenCode service.');
+        await new V2GoalAdapter(binding.native.transport).command(sessionId, action, expectedGoalId);
     }
     public async reviewDisplayedChildCards(parent: string, ids: string[]) {
         const binding = this.protocolBinding;
@@ -7000,7 +7023,7 @@ export class OpenCodeClient {
 
     public async chat(
         message: string,
-        options: { model?: string; variant?: string; sessionId: string; continueSession?: boolean; files?: ChatFilePart[]; mode?: string },
+        options: { model?: string; variant?: string; sessionId: string; continueSession?: boolean; files?: ChatFilePart[]; mode?: string; nativeGoal?: GoalAction },
         onEvent?: (event: ChatEvent) => void
     ): Promise<void> {
         await this.ensureServer();
@@ -7011,6 +7034,8 @@ export class OpenCodeClient {
         const listener = onEvent ? (event: ChatEvent) => onEvent(event) : undefined;
 
         if (this.manualCompactions?.has(sessionId)) throw new Error('Compaction is still running. Wait for it to finish before sending.');
+        if (options.nativeGoal && !['set', 'resume'].includes(options.nativeGoal.kind)) throw new Error('Goal controls do not start a chat turn.');
+        if (options.nativeGoal && !this.nativeBackend) throw new Error('Goal is unavailable in this OpenCode service.');
         if (!this.nativeBackend) await this.repairFailedCompaction(sessionId);
         const payload: any = {
             parts: [{ type: 'text', text: message }]
@@ -7041,10 +7066,14 @@ export class OpenCodeClient {
                 const native = this.nativeBackend, id = `msg_${Date.now().toString(36)}_${crypto.randomBytes(10).toString('hex')}`;
                 if (modelRef) await native.controls.selectModel(sessionId, { providerID: modelRef.providerID, id: modelRef.modelID, ...(options.variant ? { variant: options.variant } : {}) });
                 await native.controls.selectAgent(sessionId, options.mode || 'plan');
+                if (options.nativeGoal) {
+                    await new V2GoalAdapter(native.transport).command(sessionId, options.nativeGoal);
+                } else {
                 this.setCurrentTurnUserMsgId(sessionId, id, 'native-admission-owner');
                 await native.sessions.admit(sessionId, { id, text: message, delivery: 'steer', files: options.files?.map(file =>
                     ({ uri: typeof file === 'string' ? vscode.Uri.file(file).toString() : file.url })) });
                 this.handleClassifiedServerEvent('message.updated', { info: { id, sessionID: sessionId, role: 'user', time: { created: Date.now() } } }, 'sse', 0);
+                }
             } else await this.requestJson('POST', `/session/${sessionId}/prompt_async`, payload);
             await this.waitForTurnCompletionFinal(sessionId);
             if (turn?.terminalError) throw new Error(turn.terminalError);

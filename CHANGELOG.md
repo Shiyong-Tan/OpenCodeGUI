@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Add native Goal controls beside Supervisor with an objective/acceptance editor and message-attached status card. Restore server-owned status after switching or reconnecting, preserve normal Append/Steer and permission handling, and keep OpenCode compatibility capability-based.
+
 ## 6.2.0 - 2026-11-04
 
 - Reduce Supervisor polling overhead by reusing authenticated bridge connections for bounded intervals while validating signed discovery before and after snapshots. Reauthenticate after read failures, recover instance changes, avoid reporting reader contention as disconnection, and log redacted failure/recovery stages.

@@ -1,3 +1,5 @@
+import { GoalCommandController } from '../../goal/GoalCommandController';
+import type { GoalCommandHost } from '../../goal/GoalCommandController';
 import * as fs from 'fs';
 import * as pathModule from 'path';
 import * as vscode from 'vscode';
@@ -12,6 +14,7 @@ type UtilityMessage = Record<string, any>;
 type LocalQuestionResolution = { resolved: boolean; sessionId?: string };
 
 export interface UtilityCommandHost {
+    goals?: GoalCommandHost;
     reviewDisplayedChildCards?(scope: string, ids: string[]): Promise<import('../../events/ChildCardReview').ChildCardTerminal[]>;
     refreshQuestionRequests?(scope: string): Promise<PermissionSnapshot>;
     respondReviewedQuestion?(input: Parameters<import('../../permissions/PermissionReviewService').PermissionReviewService['respond']>[0]): Promise<void>;
@@ -86,6 +89,7 @@ export type UtilityCommandHandler = (
 ) => false | Promise<boolean>;
 
 const UTILITY_COMMANDS = new Set([
+    'goalRead', 'goalCommand',
     'setModel',
     'compactSession',
     'setMode',
@@ -127,7 +131,10 @@ export class UtilityCommandController {
         this.questionObservations.set(sessionId, state);
         this.host.log(`EXT: question.review.observation | sessionId=${sessionId} | ${state}`);
     }
-    constructor(private readonly host: UtilityCommandHost) {}
+    private readonly goals?: GoalCommandController;
+    constructor(private readonly host: UtilityCommandHost) {
+        if (host.goals) this.goals = new GoalCommandController(host.goals);
+    }
 
     public async handle(
         data: UtilityMessage,
@@ -137,6 +144,10 @@ export class UtilityCommandController {
         if (!UTILITY_COMMANDS.has(data?.type)) return false;
 
         switch (data.type) {
+            case 'goalRead':
+            case 'goalCommand':
+                await this.goals?.handle(data, value => { void activeWebview.postMessage(value); });
+                return true;
             case 'copySelectedText':
                 if (typeof data.sessionId === 'string' && data.sessionId.length > 0 && data.sessionId.length <= 256
                     && typeof data.text === 'string' && data.text.length > 0 && Buffer.byteLength(data.text, 'utf8') <= 8 * 1024 * 1024) {

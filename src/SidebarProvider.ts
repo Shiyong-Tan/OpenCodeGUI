@@ -4826,6 +4826,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             log: (message) => this.uiDebugChannel.appendLine(message)
         });
         this.utilityCommandHandler = createUtilityCommandHandler({
+            goals: { read: id => this.client.readGoal(id),
+                command: (id, action, expected) => this.client.commandGoal(id, action, expected) },
             refreshQuestionRequests: scope => this.client.refreshQuestionRequests(scope),
             reviewDisplayedChildCards: (scope, ids) => this.client.reviewDisplayedChildCards(scope, ids),
             respondReviewedQuestion: input => this.client.respondReviewedQuestion(input),
@@ -7155,6 +7157,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const styleVSCodeUri = webview.asWebviewUri(
             vscode.Uri.joinPath(this._extensionUri, "media", "vscode.css")
         );
+        const goalScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "goal.bundle.js"));
         const supervisorScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "supervisor.bundle.js"));
         const scriptUri = webview.asWebviewUri(
             vscode.Uri.joinPath(this._extensionUri, "media", "main.js")
@@ -7335,6 +7338,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 <script src="${undoScriptUri}"></script>
                 <script src="${continuationScriptUri}"></script>
                 <script src="${scriptUri}"></script>
+                <script src="${goalScriptUri}"></script>
                 ${this.supervisorPanel ? `<script src="${supervisorScriptUri}" data-supervisor-status="${this.client.getSupervisorStatus?.() ?? ''}"></script>` : ''}
             </body>
             </html>`;

@@ -900,7 +900,7 @@ describe('B4S-R3 self-contained owner behavior matrices', () => {
 
   test('named owners preserve reviewed orchestration while delegating extracted feature state', () => {
     const namedBodies = {
-      primarySend: extractOwnedBlock('function handlePrimarySendClick()').body,
+      primarySend: extractOwnedBlock('function handlePrimarySendClick(goalRequest)').body,
       chatScroll: extractOwnedBlock('function handleChatContainerScroll()').body,
       sessionId: extractOwnedBlock('function handleSessionIdMessage(message)').body,
       aliasMigration: extractOwnedBlock('function applyKeyedChatPresentationAliasMigration(oldKey, newKey, sessionId)').body,
@@ -914,7 +914,7 @@ describe('B4S-R3 self-contained owner behavior matrices', () => {
   });
 
   test('current named owners retain singular production ownership without an external oracle', () => {
-    expect(source.match(/function handlePrimarySendClick\(\) \{/g) || []).toHaveLength(1);
+    expect(source.match(/function handlePrimarySendClick\(goalRequest\) \{/g) || []).toHaveLength(1);
     expect(source.match(/function handleChatContainerScroll\(\) \{/g) || []).toHaveLength(1);
     expect(source.match(/function handleSessionIdMessage\(message\) \{/g) || []).toHaveLength(1);
     expect(source.match(/function applyKeyedChatPresentationAliasMigration\(oldKey, newKey, sessionId\) \{/g) || []).toHaveLength(1);
@@ -1043,11 +1043,11 @@ describe('B4S-R3 self-contained owner behavior matrices', () => {
   });
 
   test('primary-send guard matrix preserves append, cancel, disabled, pending, and empty returns', () => {
-    const body = extractOwnedBlock('function handlePrimarySendClick()').body;
+    const body = extractOwnedBlock('function handlePrimarySendClick(goalRequest)').body;
     const run = (overrides: Record<string, any>) => {
       const trace: string[] = [];
       const session = { activeTurnOpId: 'op-active', segmentsByNoticeKey: new Map(), hiddenSet: new Set(), thinkingId: 'tmp', inputDraft: 'draft' };
-      const sandbox = executeRecoveredFunction('owner', '', body, {
+      const sandbox = executeRecoveredFunction('owner', 'goalRequest', body, {
         appendInputMode: null, canSendAppendFromInput: () => true, updateSendGate: () => trace.push('gate'),
         submitAppendMessage: () => { trace.push('append'); return true; }, input: { value: '' },
         exitAppendInputMode: () => trace.push('exitAppend'), isActiveSessionBusy: () => false,
@@ -1087,11 +1087,11 @@ describe('B4S-R3 self-contained owner behavior matrices', () => {
   });
 
   test('primary-send normal active and bootstrap matrix preserves transport/render/cleanup order', () => {
-    const body = extractOwnedBlock('function handlePrimarySendClick()').body;
+    const body = extractOwnedBlock('function handlePrimarySendClick(goalRequest)').body;
     const run = (activeSessionId: string) => {
       const trace: string[] = [];
       const session = { activeTurnOpId: null, segmentsByNoticeKey: new Map(), hiddenSet: new Set(), thinkingId: 'tmp', inputDraft: 'draft' };
-      const sandbox = executeRecoveredFunction('owner', '', body, {
+      const sandbox = executeRecoveredFunction('owner', 'goalRequest', body, {
         appendInputMode: null, canSendAppendFromInput: () => true, updateSendGate: () => trace.push('gate'),
         submitAppendMessage: () => false, input: { value: 'hello' }, exitAppendInputMode: () => undefined,
         isActiveSessionBusy: () => false, activeSessionId, cancelLocalTurn: () => undefined,
@@ -1126,13 +1126,13 @@ describe('B4S-R3 self-contained owner behavior matrices', () => {
         'renderAttachments', 'renderContext', 'closeMention'],
       returned: undefined, queued: 1, switching: true, input: '', draft: '',
     });
-    expect(extractOwnedBlock('function handlePrimarySendClick()').slice).not.toContain('scheduleRenderFromState');
+    expect(extractOwnedBlock('function handlePrimarySendClick(goalRequest)').slice).not.toContain('scheduleRenderFromState');
   });
 });
 
 describe('B4S-E1 named owner extraction target', () => {
   test('primary send delegates once to handlePrimarySendClick', () => {
-    expect(source).toContain('function handlePrimarySendClick() {');
+    expect(source).toContain('function handlePrimarySendClick(goalRequest) {');
     expect(source.match(/sendBtn\.addEventListener\('click', \(\) => \{\s*handlePrimarySendClick\(\);\s*\}\);/g) || []).toHaveLength(1);
     expect(source.match(/handlePrimarySendClick\(\);/g) || []).toHaveLength(1);
   });
@@ -1173,7 +1173,7 @@ describe('B4S-E4 named owner mutation rejection', () => {
   const validate = (candidate: string) => {
     const errors: string[] = [];
     const countMatch = (pattern: RegExp) => candidate.match(pattern)?.length || 0;
-    if (!candidate.includes('function handlePrimarySendClick() {')) errors.push('signature:primary');
+    if (!candidate.includes('function handlePrimarySendClick(goalRequest) {')) errors.push('signature:primary');
     if (!candidate.includes('function handleChatContainerScroll() {')) errors.push('signature:scroll');
     if (!candidate.includes('function handleSessionIdMessage(message) {')) errors.push('signature:session');
     if (!candidate.includes('function applyKeyedChatPresentationAliasMigration(oldKey, newKey, sessionId) {')) errors.push('signature:alias');
@@ -1188,7 +1188,8 @@ describe('B4S-E4 named owner mutation rejection', () => {
     if (!sessionBody.includes('transitionActiveSessionPresentationOwner(prevSessionId, sessionId);')) errors.push('transition:session');
     if (!/rekeyKeyedChatPresentation = \(oldKey, newKey, sessionId\) => \{\s*return applyKeyedChatPresentationAliasMigration\(oldKey, newKey, sessionId\);\s*\};/.test(candidate)) errors.push('assignment:alias-boolean');
     const frozen = [
-      ['body:primary', 'function handlePrimarySendClick()', '1c458b6b4c3c07d5aefbc5b6a2d93e29f3b1a25cda382ed02e84797ee091393a'],
+      // Goal adds an optional submission descriptor; the normal-send behavior matrices remain unchanged.
+      ['body:primary', 'function handlePrimarySendClick(goalRequest)', 'e9be60827c28da8e0198461edbdc3e4d6cddd0e097ed8a121b11adf0b284b7a8'],
       ['body:scroll', 'function handleChatContainerScroll()', '37199bab4bed5022e619960dd29f95f5b1ebffa4c64ff567005e6fa4bee93e85'],
       ['body:alias', 'function applyKeyedChatPresentationAliasMigration(', '013e6cad3d3bf432449d48b1488d9f95c9f636caee5dd82cb362bb81bf8741a1'],
     ];
@@ -1213,7 +1214,7 @@ describe('B4S-E4 named owner mutation rejection', () => {
     ['session transition', (s: string) => s.replace('transitionActiveSessionPresentationOwner(prevSessionId, sessionId);', ''), 'transition:session'],
     ['switch break', (s: string) => s.replace(/(case 'sessionId': \{\s*handleSessionIdMessage\(message\);)\s*break;/, '$1'), 'return-break:session'],
     ['delegation argument', (s: string) => s.replace('handleSessionIdMessage(message);', 'handleSessionIdMessage({ ...message });'), 'delegation:session'],
-    ['closure owner parameter', (s: string) => s.replace('function handlePrimarySendClick() {', 'function handlePrimarySendClick(input) {'), 'signature:primary'],
+    ['closure owner parameter', (s: string) => s.replace('function handlePrimarySendClick(goalRequest) {', 'function handlePrimarySendClick(input) {'), 'signature:primary'],
     ['alias boolean return', (s: string) => s.replace('return applyKeyedChatPresentationAliasMigration(oldKey, newKey, sessionId);', 'applyKeyedChatPresentationAliasMigration(oldKey, newKey, sessionId);'), 'assignment:alias-boolean'],
     ['alias assignment arguments', (s: string) => s.replace('rekeyKeyedChatPresentation = (oldKey, newKey, sessionId) =>', 'rekeyKeyedChatPresentation = (oldKey, newKey) =>'), 'assignment:alias-boolean'],
     ['scheduler addition', (s: string) => s.replace('function handleChatContainerScroll() {', "function handleChatContainerScroll() {\n        scheduleRenderFromState('mutation');"), 'forbidden:scheduler'],

@@ -77,7 +77,10 @@ export class V2Backend {
     }
     async message(sessionId: string, messageId: string) {
         const record = await this.sessions.message(sessionId, messageId);
-        const projected = projectHistory(sessionId, [record], false).messages[0];
+        const goalSynthetic = record.kind === 'synthetic' && record.native.metadata &&
+            (record.native.metadata as Record<string, unknown>).source === 'goal';
+        const visible = goalSynthetic ? { ...record, kind: 'user', native: { ...record.native, text: record.native.description ?? 'Goal resumed' } } : record;
+        const projected = projectHistory(sessionId, [visible], false).messages[0];
         if (!projected) throw new BackendOperationError('invalid_response', 'V2 visible message detail');
         // Explicit assistant errors still expire residual permission requests;
         // this does not manufacture a successful execution/idle boundary.

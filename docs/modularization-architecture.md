@@ -1,5 +1,26 @@
 # OpenCode GUI modularization architecture
 
+Goal execution and completion belong exclusively to OpenCode's native goal plugin.
+`src/goal/V2GoalAdapter.ts` probes the Goal RPC capability, reads its
+location-scoped RPC and issues explicit commands without retries or version gates.
+`GoalCommandController` serializes pause/clear per session. Start/resume reuse the
+existing composer, TurnCommandController, client turn owner and finalization path;
+they do not create another scheduler. Goal synthetic kickoff/resume records can
+anchor those turns. Hidden in-execution Goal continuations retain the visible
+root (including delivered append ownership) in live and history projections.
+Unknown synthetic controls keep their previous behavior.
+
+`webview-src/goal` owns only a five-second, single-flight read projection and its
+message-attached card. Selection/request IDs reject late results. Native state
+is reread after switching/reload/reconnect; only bounded Goal/message anchors
+are saved in Webview state, never execution status or actionable permissions.
+Known hidden or virtualized anchors cannot attach to another bubble. Controls
+fail closed on unavailable observations, and a timed-out command is not retried.
+Pause/clear stop automatic continuation; neither claims that tools or external
+processes stopped. The normal Stop, Append, Steer and interaction owners remain
+in force. Editor start preserves the existing composer draft and attachments.
+
+
 Normal Supervisor polling revalidates the authenticated launch and signed discovery
 lease on every read, including after each snapshot. Network health/challenge proofs
 are reused for at most ten seconds only for the same service, instance, endpoint

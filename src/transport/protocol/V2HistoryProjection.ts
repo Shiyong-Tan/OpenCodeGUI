@@ -14,13 +14,14 @@ function objectOrEmpty(value: unknown): BackendRecord { return value === undefin
 /** Project a complete ordered transcript. Only a native execution outcome establishes finality. */
 export function projectHistory(sessionId: string, transcript: readonly BackendMessage[], active: boolean): UiHistoryProjection {
     const messages: UiHistoryMessage[] = [], controls: BackendMessage[] = [];
-    let parentId: string | undefined, lastAssistant: UiHistoryMessage | undefined;
+    let parentId: string | undefined, lastAssistant: UiHistoryMessage | undefined, afterIdle = false;
     for (const message of transcript) {
         const raw = message.native;
-        if (message.kind === 'user') {
-            parentId = message.id; lastAssistant = undefined;
+        const goalSynthetic = message.kind === 'synthetic' && objectOrEmpty(raw.metadata).source === 'goal';
+        if (message.kind === 'user' || goalSynthetic && (typeof raw.description === 'string' || afterIdle)) {
+            parentId = message.id; lastAssistant = undefined; afterIdle = false;
             messages.push({ info: { id: message.id, sessionID: sessionId, role: 'user', time: { created: message.createdAt } },
-                parts: [{ id: `${message.id}_text`, type: 'text', messageID: message.id, sessionID: sessionId, text: text(raw.text) },
+                parts: [{ id: `${message.id}_text`, type: 'text', messageID: message.id, sessionID: sessionId, text: text(message.kind === 'synthetic' ? raw.description ?? 'Goal resumed' : raw.text) },
                     ...(raw.files === undefined ? [] : array(raw.files).map(item => { const file = object(item); return {
                         ...file, url: file.uri, filename: file.name, type: 'file', messageID: message.id, sessionID: sessionId }; })) ] });
         } else if (message.kind === 'assistant') {
@@ -45,7 +46,8 @@ export function projectHistory(sessionId: string, transcript: readonly BackendMe
             messages.push(lastAssistant);
         } else {
             controls.push(message);
-            if (message.kind === 'synthetic') { parentId = message.id; lastAssistant = undefined; }
+            if (message.kind === 'synthetic' && !goalSynthetic) { parentId = message.id; lastAssistant = undefined; }
+            if (message.kind === 'idle') afterIdle = true;
             if (message.kind === 'idle' && lastAssistant) {
                 // Active snapshot suppresses only the latest execution's old terminal boundary below.
                 lastAssistant.info.time = { created: object(lastAssistant.info.time).created, completed: message.createdAt };

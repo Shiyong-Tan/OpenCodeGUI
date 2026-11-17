@@ -391,7 +391,8 @@ ${attachmentLines.join('\n')}`
                         variant: targetVariant,
                         sessionId: targetSessionId,
                         mode: targetMode,
-                        files: referencedFiles
+                        files: referencedFiles,
+                        ...(data.nativeGoal ? { nativeGoal: data.nativeGoal } : {})
                     });
                     if (!host.isTurnCommandOwner(targetSessionId, clientMessageId)) {
                         host.log(`EXT: send.finalize.skip | reqId=${reqId} | sessionId=${targetSessionId} | clientMessageId=${clientMessageId} | reason=stale-command-after-chat`);

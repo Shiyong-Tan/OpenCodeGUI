@@ -34,3 +34,21 @@ test('compaction, model selection and unknown controls are retained separately f
     expect(result.messages).toHaveLength(2); expect(result.controls).toHaveLength(3);
     expect(JSON.stringify(result.messages)).not.toContain('Secret summary');
 });
+
+
+test('Goal continuation keeps its visible root across rounds and append; resume starts a new canonical root', () => {
+    const kickoff = native('msg_goal', 'synthetic', { text: 'private kickoff instructions', description: 'Goal: Finish tests', metadata: { source: 'goal', goalID: 'g' } });
+    const continuation = native('msg_cont', 'synthetic', { text: 'private continuation', metadata: { source: 'goal', goalID: 'g' } });
+    const nextAnswer = native('msg_next', 'assistant', { content: [{ type: 'text', text: 'Final result' }] });
+    const idle = native('msg_idle', 'idle', { outcome: 'succeeded' });
+    const result = projectHistory('ses_A', [kickoff, assistant, continuation, nextAnswer, idle], false);
+    expect(result.messages.map(m => m.info.id)).toEqual(['msg_goal', 'msg_answer', 'msg_next']);
+    expect(result.messages[2].info).toMatchObject({ parentID: 'msg_goal', finish: 'stop' });
+    expect(JSON.stringify(result.messages)).not.toContain('private');
+    const appended = projectHistory('ses_A', [kickoff, user, continuation, nextAnswer], true);
+    expect(appended.messages.at(-1)!.info.parentID).toBe('msg_user');
+    const resumed = native('msg_resumed', 'synthetic', { text: 'private resume', metadata: { source: 'goal', goalID: 'g' } });
+    const reloaded = projectHistory('ses_A', [kickoff, assistant, idle, resumed, nextAnswer], true);
+    expect(reloaded.messages.at(-1)!.info.parentID).toBe('msg_resumed');
+    expect(reloaded.messages.at(-2)!.info).toMatchObject({ id: 'msg_resumed', role: 'user' });
+});

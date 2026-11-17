@@ -14316,7 +14316,33 @@ function appendMessageImages(parentEl, message) {
         });
     }
 
-    function handlePrimarySendClick() {
+    window.__ocGoalHost = {
+        sessionId: () => activeSessionId,
+        busy: () => isActiveSessionBusy() || baselinePreparing || !!appendInputMode || isSendBlockedByPendingState(getSessionState(activeSessionId)),
+        messages: () => { const s = getSessionState(activeSessionId, false); return s ? s.timeline.map(id => s.messagesById.get(id)).filter(Boolean) : []; },
+        reveal: (id) => window.__oc?.ensureChatWindowKeyMounted?.(id, 'goal'),
+        start: (action) => {
+            if (window.__ocGoalHost.busy()) return false;
+            const context = getComposerContextStateController();
+            const attachments = Array.from(getAttachmentStateController().getItems());
+            const contextItems = Array.from(context.getContextItems());
+            const fileRefs = Array.from(context.getFileRefs());
+            const draft = input.value;
+            getAttachmentStateController().clear(); context.clear();
+            input.value = action.kind === 'set' ? action.objective + (action.criteria ? '\n\nAcceptance criteria:\n' + action.criteria : '') : '/goal resume';
+            handlePrimarySendClick(action);
+            input.value = draft;
+            getAttachmentStateController().replace(attachments);
+            for (const item of contextItems) context.addContext(item?.displayText || '', item);
+            for (const file of fileRefs) context.addFileRef(file);
+            renderAttachments(); renderContextTokens();
+            const session = getSessionState(activeSessionId, false); if (session) session.inputDraft = draft;
+            if (activeSessionId) captureSessionComposerState(activeSessionId);
+            return window.__ocGoalHost.lastSubmission || false;
+        }
+    };
+    function handlePrimarySendClick(goalRequest) {
+        const goalAction = goalRequest && ['set', 'resume'].includes(goalRequest.kind) ? goalRequest : undefined;
         if (appendInputMode) {
             if (!canSendAppendFromInput()) {
                 updateSendGate();
@@ -14424,9 +14450,11 @@ function appendMessageImages(parentEl, message) {
                 payload: ['[WV][SEG_DISCARD_SKIP]', 'reason=sendMessage-does-not-lock', `mode=${mode}`, `sessionId=${activeSessionId || 'null'}`]
             });
         }
+        if (goalAction) window.__ocGoalHost.lastSubmission = clientMessageId;
         vscode.postMessage({
             type: 'sendMessage',
             value: messageText,
+            ...(goalAction ? { nativeGoal: goalAction } : {}),
             attachments: attachmentsPayload,
             contextItems: contextPayload,
             files: filesPayload,

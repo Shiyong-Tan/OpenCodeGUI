@@ -143,7 +143,7 @@ test('native delivered append owns the next step instead of retaining the legacy
     client.appendTurnStateBySession.set('ses_A', { rootUserMsgId: 'msg_root', pending: [
         { clientMessageId: 'client_append', serverMsgId: 'msg_append', text: 'Pause and report' }],
         appendUserMsgIds: new Set(['msg_append']), emittedAppendUserMsgIds: new Set() });
-    (native.history as jest.Mock).mockResolvedValue([{ info: { id: 'msg_append', role: 'user', sessionID: 'ses_A' }, parts: [] }]);
+    (native.sessions as any).message = jest.fn(async () => ({ id: 'msg_append', kind: 'user', createdAt: Date.now(), native: { text: 'Pause and report' } }));
     client.emitChatEvents = jest.fn();
     await client.acceptNativeDelivered('ses_A', 'msg_append');
     expect(client.currentTurnUserMsgIdBySession.get('ses_A')).toBe('msg_append');
@@ -471,4 +471,44 @@ test('reuse lookup retains the current child owner and pending changes while tha
     (native.sessions as any).getSession = jest.fn(async () => ({ id: 'ses_child', parentId: 'ses_A', location: { directory: '/fixture' } }));
     await client.restoreNativeSubagentCall({ id: 'evt_call', sessionId: 'ses_A', createdAt: Date.now() + 1 }, 'ses_child');
     expect(client.turnStateBySession.get('ses_child')).toBe(owner); expect(client.pendingTurnChangesBySession.get('ses_child')).toBe(pending);
+});
+
+
+test('Goal start uses the normal active turn with native command and no duplicate prompt admission', async () => {
+    const { client, native } = harness();
+    const request = jest.fn(async (_method: string, path: string) => {
+        if (path.startsWith('/api/command?')) return { data: [{ name: 'goal' }] };
+        if (path.startsWith('/api/rpc/')) return { output: null };
+        return undefined;
+    });
+    (native.transport as any).request = request;
+    client.scheduleSilenceResync = jest.fn(); client.startTurnWithOp('ses_A', 'local-goal');
+    const turn = client.turnStateBySession.get('ses_A');
+    client.waitForTurnCompletionFinal = jest.fn(async () => undefined);
+    await client.chat('Run tests', { sessionId: 'ses_A', mode: 'researcher', nativeGoal: { kind: 'set', objective: 'Run tests', criteria: 'All pass' } });
+    expect(request).toHaveBeenCalledWith('POST', '/api/session/ses_A/command', { name: 'goal', text: 'Run tests\n\nAcceptance criteria:\nAll pass' });
+    expect(native.sessions.admit).not.toHaveBeenCalled();
+    expect(client.turnStateBySession.get('ses_A')).toBe(turn);
+    expect(client.requestJson).not.toHaveBeenCalled();
+});
+
+test('Goal synthetic delivery binds the original turn, hides continuations and ignores stale session ownership', async () => {
+    const { client, native } = harness();
+    client.scheduleSilenceResync = jest.fn(); client.startTurnWithOp('ses_A', 'local-goal');
+    client.startTurnWithOp('ses_B', 'local-B');
+    client.handleClassifiedServerEvent = jest.fn();
+    const record = (id: string) => ({ id, kind: 'synthetic', createdAt: Date.now(), native: { metadata: { source: 'goal', goalID: 'goal_A' } } });
+    (native.sessions as any).message = jest.fn(async (_session: string, id: string) => record(id));
+    await client.acceptNativeDelivered('ses_A', 'msg_kickoff');
+    expect(client.currentTurnUserMsgIdBySession.get('ses_A')).toBe('msg_kickoff');
+    expect(client.handleClassifiedServerEvent).toHaveBeenCalledTimes(1);
+    await client.acceptNativeDelivered('ses_A', 'msg_continue');
+    expect(client.currentTurnUserMsgIdBySession.get('ses_A')).toBe('msg_kickoff');
+    expect(client.handleClassifiedServerEvent).toHaveBeenCalledTimes(1);
+    expect(client.currentTurnUserMsgIdBySession.has('ses_B')).toBe(false);
+    let finish!: (value: unknown) => void;
+    (native.sessions as any).message = jest.fn(() => new Promise(r => finish = r));
+    const pending = client.acceptNativeDelivered('ses_A', 'msg_late');
+    client.startTurnWithOp('ses_A', 'local-new'); finish(record('msg_late')); await pending;
+    expect(client.currentTurnUserMsgIdBySession.has('ses_A')).toBe(false);
 });

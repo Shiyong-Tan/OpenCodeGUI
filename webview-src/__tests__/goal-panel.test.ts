@@ -1,0 +1,114 @@
+import { mountGoal } from '../goal/panel';
+class Element {
+    id = ''; className = ''; textContent = ''; title = ''; disabled = false; type = ''; value = ''; maxLength = 0;
+    dataset: Record<string, string> = {}; parentElement: Element | null = null; children: Element[] = [];
+    onclick?: () => void; onkeydown?: (event: unknown) => void;
+    get parentNode() { return this.parentElement; }
+    get nextSibling() { return null; }
+    setAttribute() {} focus() {} scrollIntoView() {}
+    append(...nodes: Element[]) { nodes.forEach(n => this.appendChild(n)); }
+    appendChild(node: Element) { node.remove(); node.parentElement = this; this.children.push(node); }
+    insertBefore(node: Element) { this.append(node); }
+    remove() { const p = this.parentElement; if (p) p.children.splice(p.children.indexOf(this), 1); this.parentElement = null; }
+    replaceChildren() { for (const c of this.children) c.parentElement = null; this.children = []; }
+    querySelector() { return null; }
+}
+const goal = { id: 'goal_A', objective: '<script> must remain text', status: 'active', rounds: 1, maxRounds: 50, updatedAt: 10 };
+function fixture(saved: Record<string, string> = {}) {
+    const body = new Element(), head = new Element(), composer = new Element(), chat = new Element(), bubble = new Element();
+    body.append(composer, chat); bubble.dataset.messageId = 'msg_A'; chat.append(bubble);
+    let sessionId = 'ses_A', busy = false, messages = [{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } }];
+    const document = { head, body, createElement: () => new Element(), querySelector: () => composer,
+        getElementById: () => chat, querySelectorAll: () => chat.children.filter(n => n !== composer) } as unknown as Document;
+    let receive!: (value: unknown) => void;
+    const send = jest.fn(), write = jest.fn(), start = jest.fn(() => 'local-A');
+    const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, start }, send,
+        handler => receive = handler, { read: () => ({ ...saved }), write });
+    const answer = (fields: Record<string, unknown> = {}) => receive({ ...send.mock.calls.at(-1)![0], goal, supported: true, ...fields, type: 'goalState' });
+    return { body, composer, chat, bubble, send, write, start, mounted, answer, receive,
+        select(id: string) { sessionId = id; }, busy(value: boolean) { busy = value; }, messages(value: typeof messages) { messages = value; } };
+}
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
+test('Goal card restores to the original message, uses text content and preserves stable DOM on unchanged reads', () => {
+    const f = fixture({ 'ses_A:goal_A': 'local-A' }); f.answer();
+    const card = f.bubble.children[0]; expect(card.className).toBe('oc-goal');
+    expect(card.children[1].textContent).toBe(goal.objective);
+    const header = card.children[0]; jest.advanceTimersByTime(6000); f.answer();
+    expect(card.children[0]).toBe(header); expect(f.start).not.toHaveBeenCalled();
+    f.mounted.dispose();
+});
+test('late responses cannot attach Goal A to B; selection and healthy polling never command a model', () => {
+    const f = fixture({ 'ses_A:goal_A': 'local-A' });
+    const old = f.send.mock.calls.at(-1)![0]; f.select('ses_B'); jest.advanceTimersByTime(1000);
+    f.receive({ ...old, type: 'goalState', goal, supported: true });
+    expect(f.bubble.children).toHaveLength(0);
+    f.answer({ sessionId: 'ses_B', goal: null });
+    expect(f.start).not.toHaveBeenCalled(); expect(f.send.mock.calls.every(([m]) => m.type === 'goalRead')).toBe(true);
+    f.mounted.dispose();
+});
+test('hidden or unmounted original message does not move Goal to another message', () => {
+    const f = fixture({ 'ses_A:goal_A': 'local-A' }); f.answer();
+    expect(f.bubble.children).toHaveLength(1); f.chat.replaceChildren(); jest.advanceTimersByTime(1000);
+    expect(f.chat.children).toHaveLength(0); f.chat.append(f.bubble); jest.advanceTimersByTime(1000);
+    expect(f.bubble.children).toHaveLength(1); f.mounted.dispose();
+});
+test('Pause carries original Goal and session IDs; unavailable state disables decisions', () => {
+    const f = fixture({ 'ses_A:goal_A': 'local-A' }); f.answer();
+    const card = f.bubble.children[0], pause = card.children[3].children[0]; pause.onclick!();
+    expect(f.send).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'goalCommand', sessionId: 'ses_A', expectedGoalId: 'goal_A', action: { kind: 'pause' } }));
+    f.answer({ error: 'Service unavailable' });
+    expect(card.children[0].textContent).toContain('Observation unavailable');
+    expect(card.children[3].children.every(b => b.disabled)).toBe(true); f.mounted.dispose();
+});
+
+
+test('editor starts through the normal turn host and anchors the acknowledged goal; controls cannot silently replace another goal', () => {
+    const f = fixture(); f.answer({ goal: null });
+    f.body.children.find(e => e.id === 'goal-enable')!.onclick!();
+    const editor = f.body.children.at(-1)!;
+    editor.children[1].children[0].value = 'Finish tests'; editor.children[2].children[0].value = 'All pass';
+    editor.children.at(-1)!.children[0].onclick!();
+    expect(f.start).toHaveBeenCalledWith({ kind: 'set', objective: 'Finish tests', criteria: 'All pass', expectedGoalId: null });
+    jest.advanceTimersByTime(6000); f.answer();
+    expect(f.write).toHaveBeenLastCalledWith({ 'ses_A:goal_A': 'msg_A' });
+    expect(f.bubble.children).toHaveLength(1); f.mounted.dispose();
+});
+test('empty conversation uses a read-only capability probe and remains isolated from subsequent selection', () => {
+    const f = fixture(); f.select(''); jest.advanceTimersByTime(1000);
+    expect(f.send).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'goalRead', sessionId: '' }));
+    f.answer({ sessionId: '', goal: null });
+    expect(f.start).not.toHaveBeenCalled(); f.mounted.dispose();
+});
+
+
+test('explicit local-to-canonical message alias is persisted so reload does not depend on temporary IDs', () => {
+    const f = fixture({ 'ses_A:goal_A': 'local-A' }); f.answer();
+    expect(f.write).toHaveBeenLastCalledWith({ 'ses_A:goal_A': 'msg_A' }); f.mounted.dispose();
+    const reloaded = fixture({ 'ses_A:goal_A': 'msg_A' });
+    reloaded.messages([{ id: 'msg_A', role: 'user', meta: { clientId: '' } }]); reloaded.answer();
+    expect(reloaded.bubble.children).toHaveLength(1); reloaded.mounted.dispose();
+});
+
+
+test('reload creates a new request generation and rejects an old Webview response for the same session', () => {
+    const previous = fixture(), oldRequest = previous.send.mock.calls.at(-1)![0]; previous.mounted.dispose();
+    const next = fixture({ 'ses_A:goal_A': 'msg_A' });
+    expect(next.send.mock.calls.at(-1)![0].requestId).not.toBe(oldRequest.requestId);
+    next.receive({ ...oldRequest, type: 'goalState', goal, supported: true });
+    expect(next.bubble.children).toHaveLength(0);
+    next.answer(); expect(next.bubble.children).toHaveLength(1); next.mounted.dispose();
+});
+
+
+test('editing restores objective and criteria separately rather than duplicating old acceptance criteria', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' });
+    f.answer({ goal: { ...goal, objective: 'Finish tests\n\nAcceptance criteria:\nOld criteria' } });
+    f.bubble.children[0].children[3].children[1].onclick!();
+    const editor = f.body.children.at(-1)!;
+    expect(editor.children[1].children[0].value).toBe('Finish tests');
+    expect(editor.children[2].children[0].value).toBe('Old criteria');
+    editor.children[2].children[0].value = 'New criteria'; editor.children.at(-1)!.children[0].onclick!();
+    expect(f.start).toHaveBeenCalledWith({ kind: 'set', objective: 'Finish tests', criteria: 'New criteria', expectedGoalId: 'goal_A' });
+    f.mounted.dispose();
+});
