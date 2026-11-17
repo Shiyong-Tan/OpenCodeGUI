@@ -77,3 +77,32 @@ disabled entry.
 Startup correction validation: 250 suites / 2,016 tests pass; compile, Webview
 checks and deterministic builds pass. Edge reports the parser-time Goal icon
 absent before the correction and mounted after it. GUI version remains 6.2.0.
+
+## Goal tracking after a parent final
+
+A final chat reply is a completed parent execution, not a completed objective.
+Native background subagents can still be running, even if their session retains
+an older succeeded outcome. A read-only Goal runtime projection queries the current
+active set, verifies workspace and ancestry, and reads bounded recent tool names
+and activity timestamps. It rechecks active membership and the Goal revision before
+publishing. Failed observations are explicitly unavailable; no worker is declared
+complete from an old outcome, a completed tool or an idle parent.
+
+The original Goal card keeps live progress. A compact progress footer is also
+attached inside the latest post-kickoff assistant bubble when the chat turn is
+finished. It shows running child identities/tools, observation and activity ages,
+waiting/paused/unknown state, and explicit native Goal completion. It neither
+reopens finalized messages nor changes their snapshots. Completed children drop
+from fresh observations. Monitoring does not call a model, send a reminder, poll
+the model, approve permissions, or redispatch work. Pause still does not stop
+existing child executions; paused Goal observations can keep showing them.
+
+Local .goal-test artifacts are excluded from VSIX packaging.
+
+Progress correction validation: 251 suites / 2,026 tests pass; compile, Webview
+budgets and deterministic builds pass. Windows Edge renders a live child/task
+footer inside a finalized assistant bubble. A read-only check of the reported
+production Goal found native status complete; no production mutation or model
+request was sent. Settled footers keep their observed message identity or a native
+creation-time boundary, so subsequent unrelated replies do not inherit an old
+Goal completion label. The local test package remains 6.2.0.

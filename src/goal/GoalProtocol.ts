@@ -4,7 +4,15 @@ export interface GoalState {
     reason?: string; rounds: number; maxRounds: number; updatedAt: number;
 }
 export type GoalAction = ({ kind: 'set'; objective: string; criteria?: string } | { kind: 'pause' | 'resume' | 'clear' }) & { expectedGoalId?: string | null };
-export interface GoalSnapshot { supported: boolean; goal: GoalState | null }
+export interface GoalActivity {
+    sessionId: string; title: string; agent?: string; lastActivityAt?: number;
+    tools: Array<{ name: string; status: string }>;
+}
+export interface GoalRuntime {
+    goalId: string; observedAt: number; available: boolean; parentRunning: boolean;
+    children: GoalActivity[]; parent?: GoalActivity;
+}
+export interface GoalSnapshot { supported: boolean; goal: GoalState | null; runtime?: GoalRuntime }
 export function parseGoal(value: unknown): GoalState | null {
     if (value === null) return null;
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Goal response');
@@ -16,6 +24,19 @@ export function parseGoal(value: unknown): GoalState | null {
         v.reason !== undefined && typeof v.reason !== 'string') throw new Error('Invalid Goal response');
     return { id: v.id, objective: v.objective, status: v.status as GoalState['status'], rounds: Number(v.rounds),
         maxRounds: Number(v.maxRounds), updatedAt: Number(v.updatedAt), ...(typeof v.reason === 'string' ? { reason: v.reason } : {}) };
+}
+export function parseGoalRuntime(value: unknown, goalId: string, sessionId: string): GoalRuntime | undefined {
+    if (value === undefined) return undefined;
+    const raw = value as GoalRuntime;
+    const activity = (row: GoalActivity) => row && typeof row.sessionId === 'string' && /^ses_[\w-]{1,252}$/.test(row.sessionId) &&
+        typeof row.title === 'string' && (row.agent === undefined || typeof row.agent === 'string') &&
+        (row.lastActivityAt === undefined || typeof row.lastActivityAt === 'number' && Number.isFinite(row.lastActivityAt)) &&
+        Array.isArray(row.tools) && row.tools.length <= 3 && row.tools.every(t => t && typeof t.name === 'string' && ['streaming', 'running', 'completed', 'error'].includes(t.status));
+    if (!raw || raw.goalId !== goalId || typeof raw.observedAt !== 'number' || !Number.isFinite(raw.observedAt) ||
+        typeof raw.available !== 'boolean' || typeof raw.parentRunning !== 'boolean' || !Array.isArray(raw.children) || raw.children.length > 128 ||
+        raw.children.some(row => !activity(row) || row.sessionId === sessionId) || new Set(raw.children.map(row => row.sessionId)).size !== raw.children.length ||
+        raw.parent !== undefined && (!activity(raw.parent) || raw.parent.sessionId !== sessionId)) throw new Error('Invalid Goal observation');
+    return raw;
 }
 export function goalCommand(action: GoalAction): string {
     if (action.kind !== 'set') {

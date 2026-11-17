@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Keep live Goal progress visible after a parent reply finishes while native background subagents continue. Show active child tools, activity/observation ages and an explicit native Goal completion footer without reopening finalized chat turns.
+
 - Mount the Goal entry after composer initialization so its icon appears beside Supervisor during normal Webview startup.
 
 - Add native Goal controls beside Supervisor with an objective/acceptance editor and message-attached status card. Restore server-owned status after switching or reconnecting, preserve normal Append/Steer and permission handling, and keep OpenCode compatibility capability-based.

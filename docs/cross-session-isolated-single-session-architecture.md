@@ -71,6 +71,11 @@ Cross-session code must not redefine any of these behaviors.
 - A finalized assistant cannot become temporary, thinking, streaming, or
   finalizing after hydration, reload, or delayed events.
 
+Native Goal progress is a separate read-only projection of the session objective,
+not a chat/subagent lifecycle writer. Native background subagents may outlive the
+parent's current reply. Goal-active monitoring can display them after chat final
+without reviving finalized messages, registering children or changing snapshots.
+
 ### 2.5 Existing feature compatibility
 
 Append, subagent, changelist, undo/restore, snapshot, search, and

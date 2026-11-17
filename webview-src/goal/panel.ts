@@ -1,7 +1,8 @@
-import { parseGoal, goalCommand, type GoalState, type GoalAction } from '../../src/goal/GoalProtocol';
+import { GoalProgress, goalProgressLabel } from './progress';
+import { parseGoal, parseGoalRuntime, goalCommand, type GoalState, type GoalAction, type GoalRuntime } from '../../src/goal/GoalProtocol';
 export interface GoalUiHost {
     sessionId(): string; busy(): boolean;
-    messages(): Array<{ id: string; role?: string; meta?: { clientId?: string } }>;
+    messages(): Array<{ id: string; role?: string; meta?: { clientId?: string; timeCreated?: number } }>;
     start(action: GoalAction): string | false;
     reveal?(messageId: string): void;
 }
@@ -22,9 +23,12 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
 .oc-goal button:hover{background:var(--vscode-button-secondaryHoverBackground)}.oc-goal button:disabled{opacity:.5;cursor:default}
 .oc-goal-editor{position:fixed;inset:15% 8% auto;z-index:10000;max-height:70vh;overflow:auto;box-shadow:0 8px 28px #0005}
 .oc-goal textarea{display:block;box-sizing:border-box;width:100%;min-height:78px;resize:vertical;margin:6px 0 12px;padding:8px;font:inherit;color:var(--vscode-input-foreground);background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,transparent);border-radius:5px}
-.oc-goal [role=alert]{color:var(--vscode-errorForeground)}
+.oc-goal-progress,.oc-goal-live{display:block;border-left:2px solid var(--vscode-textLink-foreground);padding:8px 10px;margin-top:10px;white-space:normal;font:inherit;line-height:1.5}.oc-goal-progress small,.oc-goal-live small{display:block;color:var(--vscode-descriptionForeground)}.oc-goal-task{padding-left:10px;margin-top:6px;overflow-wrap:anywhere}.oc-goal-progress[data-tone=complete],.oc-goal-live[data-tone=complete]{border-color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=complete]>strong,.oc-goal-live[data-tone=complete]>strong{color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=attention],.oc-goal-live[data-tone=attention],.oc-goal-progress[data-tone=paused],.oc-goal-live[data-tone=paused]{border-color:var(--vscode-editorWarning-foreground,#cca700)}.oc-goal-live p{margin:6px 0;white-space:pre-wrap}.oc-goal [role=alert]{color:var(--vscode-errorForeground)}
 `; document.head.append(style);
     const card = document.createElement('section'); card.className = 'oc-goal'; card.setAttribute('aria-label', 'Session Goal');
+    const progress = new GoalProgress(document), live = new GoalProgress(document, true);
+    let runtime: GoalRuntime | undefined;
+    let footerMessageId = '', footerGoalId = '';
     const anchors = storage.read();
     let sessionId = '__unselected__', goal: GoalState | null = null, available = false, error = '', request = '', serial = 0;
     let pending = false, deadline = 0, editor: HTMLElement | undefined, pendingAnchor = '', starting = false;
@@ -37,41 +41,54 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         send({ type: 'goalRead', sessionId, requestId: nextRequest() });
     };
     const locate = () => {
-        if (!goal || !sessionId || sessionId !== host.sessionId()) { card.remove(); return; }
+        if (!goal || !sessionId || sessionId !== host.sessionId()) { card.remove(); live.element.remove(); return; }
         const id = anchors[sessionId + ':' + goal.id];
-        const message = host.messages().find(m => m.id === id || m.meta?.clientId === id);
+        const messages = host.messages();
+        const message = messages.find(m => m.id === id || m.meta?.clientId === id);
         const node = message && Array.from(document.querySelectorAll<HTMLElement>('#chat .message[data-message-id]'))
             .find(el => el.dataset.messageId === message.id);
         if (message?.id.startsWith('msg_') && message.id !== id) {
             anchors[sessionId + ':' + goal.id] = message.id; storage.write(anchors);
         }
         // Known hidden/virtualized anchors must not jump to an unrelated bubble.
-        if (id && !node) { card.remove(); return; }
+        if (id && !node) card.remove();
         const parent = node?.querySelector('.message-content') || node || document.getElementById('chat');
-        if (parent && card.parentElement !== parent) parent.appendChild(card);
+        if (parent && (!id || node) && card.parentElement !== parent) parent.appendChild(card);
+        if (footerGoalId !== goal.id) { footerGoalId = goal.id; footerMessageId = ''; }
+        const boundGoal = goal;
+        const anchorIndex = message ? messages.indexOf(message) : -1;
+        const assistant = anchorIndex < 0 ? undefined : messages.slice(anchorIndex + 1).reverse().find(m => m.role === 'assistant' && (boundGoal.status === 'active' || m.id === footerMessageId ||
+            typeof m.meta?.timeCreated === 'number' && m.meta.timeCreated <= boundGoal.updatedAt));
+        const bubble = assistant && Array.from(document.querySelectorAll<HTMLElement>('#chat .message[data-message-id]')).find(el => el.dataset.messageId === assistant.id);
+        const target = bubble?.querySelector('.message-content') || bubble;
+        if (target && !host.busy()) {
+            if (goal.status === 'active' && assistant?.id.startsWith('msg_')) footerMessageId = assistant.id;
+            if (live.element.parentElement !== target) target.appendChild(live.element);
+        } else live.element.remove();
     };
     const actionButton = (label: string, action: GoalAction) => {
         const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.disabled = pending || !!error || (action.kind === 'resume' && host.busy());
         b.onclick = () => command(action); return b;
     };
     const render = () => {
+        if (goal) { progress.update(goal, runtime, error); live.update(goal, runtime, error); }
         button.dataset.active = String(goal?.status === 'active');
         button.disabled = pending || !!error || !available || (!goal && host.busy());
-        button.title = error || (!available ? 'Goal is unavailable in this OpenCode service' : goal ? 'Show session Goal' : 'Set a Goal');
+        button.title = error || (!available ? 'Goal is unavailable in this OpenCode service' : goal ? goalProgressLabel(goal, runtime, !!error) : 'Set a Goal');
         const signature = JSON.stringify([goal, error, pending, host.busy()]);
         if (signature === rendered) { locate(); return; }
         rendered = signature; card.replaceChildren();
-        if (!goal) { card.remove(); return; }
+        if (!goal) { card.remove(); live.element.remove(); return; }
         const title = document.createElement('header'); title.textContent = `\u25ce Goal \u00b7 ${error ? 'Observation unavailable' : goal.status === 'complete' ? 'Completed' : goal.status === 'paused' ? 'Paused' : 'Active'}`;
         const objective = document.createElement('p'); objective.textContent = goal.objective;
-        const detail = document.createElement('small'); detail.textContent = error || goal.reason || `Round ${goal.rounds} / ${goal.maxRounds}`;
+        const detail = document.createElement('small'); detail.textContent = error || (goal.reason ? 'Last review: ' + goal.reason : '') || `Round ${goal.rounds} / ${goal.maxRounds}`;
         const actions = document.createElement('div'); actions.className = 'oc-goal-actions';
         if (goal.status === 'active') actions.append(actionButton('Pause', { kind: 'pause' }));
         if (goal.status === 'paused') actions.append(actionButton('Continue', { kind: 'resume' }));
         const edit = document.createElement('button'); edit.textContent = 'Edit goal'; edit.disabled = pending || host.busy() || !!error; edit.onclick = () => openEditor();
         actions.append(edit, actionButton('End goal', { kind: 'clear' }));
         const hint = document.createElement('small'); hint.textContent = 'Pause / End stops automatic continuation; running tools and processes may continue.';
-        card.append(title, objective, detail, actions, hint); locate();
+        card.append(title, objective, detail, actions, hint, progress.element); locate();
     };
     const command = (action: GoalAction) => {
         if (pending || !available) return;
@@ -120,7 +137,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     const select = () => {
         const id = host.sessionId(); if (id === sessionId) return;
         const retainStart = sessionId === '' && starting;
-        sessionId = id; request = ''; goal = null; error = ''; available = false;
+        sessionId = id; request = ''; goal = null; runtime = undefined; error = ''; available = false;
         if (!retainStart) { pending = false; starting = false; pendingAnchor = ''; }
         editor?.remove(); editor = undefined; card.remove(); render(); read();
     };
@@ -136,6 +153,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
             if (pendingAnchor && next && (!goal || next.id !== goal.id || next.updatedAt > goal.updatedAt)) {
                 anchors[sessionId + ':' + next.id] ??= pendingAnchor; storage.write(anchors); pendingAnchor = ''; starting = false;
             }
+            runtime = next ? parseGoalRuntime(m.runtime, next.id, sessionId) : undefined;
             goal = next; available = m.supported === true; error = ''; if (!starting) pending = false; render();
         } catch { error = 'Invalid Goal state. Refresh to recover.'; pending = false; render(); }
     });
@@ -148,9 +166,9 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     }, 1000);
     const chat = document.getElementById('chat');
     const observer = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(() => {
-        if (goal && sessionId === host.sessionId() && !card.isConnected) locate();
+        if (goal && sessionId === host.sessionId() && (!card.isConnected || !live.element.isConnected)) locate();
     });
     if (chat) observer?.observe(chat, { childList: true, subtree: true });
     select();
-    return { dispose() { disposed = true; clearInterval(timer); observer?.disconnect(); editor?.remove(); card.remove(); button.remove(); style.remove(); } };
+    return { dispose() { disposed = true; clearInterval(timer); observer?.disconnect(); editor?.remove(); card.remove(); live.element.remove(); button.remove(); style.remove(); } };
 }

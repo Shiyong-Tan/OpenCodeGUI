@@ -21,6 +21,20 @@ processes stopped. The normal Stop, Append, Steer and interaction owners remain
 in force. Editor start preserves the existing composer draft and attachments.
 
 
+Goal progress is independent of the chat turn's terminal lifecycle. A native parent
+may finish its reply while a background child continues. `GoalRuntime` reads only
+active sessions with proven workspace/ancestry, projects bounded recent tool names
+and activity timestamps, and fences results against the same native Goal identity
+and revision. Previous `outcome` values do not hide a currently active session.
+A second active read removes finished children. No monitoring read calls a model,
+registers a child, reopens a finalized chat turn, or writes chat snapshots.
+The Goal card and a compact footer inside the owning post-kickoff assistant bubble
+show this projection even after chat final, with explicit completed/paused/unknown
+states. No-active-workers never implies Goal complete. Only native Goal state does.
+The Goal bundle budget is 16 KiB / 6 KiB gzip for these validated progress rows;
+other bundle budgets remain unchanged.
+
+
 Normal Supervisor polling revalidates the authenticated launch and signed discovery
 lease on every read, including after each snapshot. Network health/challenge proofs
 are reused for at most ten seconds only for the same service, instance, endpoint

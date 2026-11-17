@@ -512,3 +512,34 @@ test('Goal synthetic delivery binds the original turn, hides continuations and i
     client.startTurnWithOp('ses_A', 'local-new'); finish(record('msg_late')); await pending;
     expect(client.currentTurnUserMsgIdBySession.has('ses_A')).toBe(false);
 });
+
+
+function goalObservationFixture() {
+    const f = harness();
+    const goal = { id: 'goal_A', objective: 'Finish', status: 'active', rounds: 1, maxRounds: 50, updatedAt: 10 };
+    const request = jest.fn(async () => ({ output: goal }));
+    (f.native.transport as any).request = request;
+    (f.native.sessions as any).getSession = jest.fn(async (id: string) => ({ id, parentId: id === 'ses_child' ? 'ses_A' : undefined,
+        title: id, location: { directory: '/fixture' }, native: { time: { updated: 10 }, outcome: 'succeeded' } }));
+    (f.native.sessions as any).messages = jest.fn(async () => ({ items: [] }));
+    f.native.controls.active.mockResolvedValue({ ses_child: 'running' });
+    return { ...f, goal, request };
+}
+test('Goal observations continue after chat final without reopening, polling a model or reviving legacy subagent state', async () => {
+    const { client, goal, request } = goalObservationFixture();
+    const finished = client.turnFinishedBySession; finished.add('ses_A');
+    const start = jest.spyOn(client, 'startTurnWithOp');
+    const result = await client.readGoal('ses_A');
+    expect(result).toMatchObject({ goal, runtime: { goalId: 'goal_A', parentRunning: false, children: [{ sessionId: 'ses_child' }] } });
+    expect(client.turnFinishedBySession).toBe(finished); expect(finished.has('ses_A')).toBe(true); expect(start).not.toHaveBeenCalled();
+    expect(request.mock.calls.every((call: unknown[]) => String(call[1]).startsWith('/api/rpc/opencode.goal/get'))).toBe(true);
+});
+test('Goal identity fence discards a child observation when the native goal changes during the read', async () => {
+    const { client, goal, request } = goalObservationFixture();
+    request.mockResolvedValueOnce({ output: goal }).mockResolvedValueOnce({ output: { ...goal, id: 'goal_B' } });
+    const result = await client.readGoal('ses_A'); expect(result.goal?.id).toBe('goal_B'); expect(result.runtime).toBeUndefined();
+});
+test('failed runtime reads preserve native Goal state as observation unavailable', async () => {
+    const { client, native } = goalObservationFixture(); native.controls.active.mockRejectedValue(new Error('offline'));
+    expect(await client.readGoal('ses_A')).toMatchObject({ goal: { status: 'active' }, runtime: { available: false } });
+});

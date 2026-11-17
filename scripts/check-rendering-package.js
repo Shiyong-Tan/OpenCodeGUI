@@ -35,7 +35,7 @@ if (!files.some((file) => file.endsWith('media/supervisor.bundle.js'))) {
 if (!files.some(file => file.endsWith('media/goal.bundle.js'))) throw new Error('VSIX omits Goal bundle');
 for (const file of files) {
   if (/^(?:\.build-out\.txt|\.cf4-tests\.txt|\.(?:chk|diff|test)-.*\.txt|opencode\.jsonc?|AGENTS\.md)$/.test(file)
-      || file.startsWith('.agents/') || /^out\/.*(?:^|\/)__tests__\//.test(file)) {
+      || file.startsWith('.goal-test/') || file.startsWith('.agents/') || /^out\/.*(?:^|\/)__tests__\//.test(file)) {
     throw new Error('Local configuration or investigation output would be packaged');
   }
   if (

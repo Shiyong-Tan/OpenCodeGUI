@@ -25,7 +25,7 @@ function fixture(saved: Record<string, string> = {}) {
     const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, start }, send,
         handler => receive = handler, { read: () => ({ ...saved }), write });
     const answer = (fields: Record<string, unknown> = {}) => receive({ ...send.mock.calls.at(-1)![0], goal, supported: true, ...fields, type: 'goalState' });
-    return { body, composer, chat, bubble, send, write, start, mounted, answer, receive,
+    return { body, composer, chat, bubble, element: () => new Element(), send, write, start, mounted, answer, receive,
         select(id: string) { sessionId = id; }, busy(value: boolean) { busy = value; }, messages(value: typeof messages) { messages = value; } };
 }
 beforeEach(() => jest.useFakeTimers());
@@ -111,4 +111,36 @@ test('editing restores objective and criteria separately rather than duplicating
     editor.children[2].children[0].value = 'New criteria'; editor.children.at(-1)!.children[0].onclick!();
     expect(f.start).toHaveBeenCalledWith({ kind: 'set', objective: 'Finish tests', criteria: 'New criteria', expectedGoalId: 'goal_A' });
     f.mounted.dispose();
+});
+
+
+test('after parent final, Goal retains a live footer with the running child until native Goal completion', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }), final = f.element();
+    final.dataset.messageId = 'msg_final'; f.chat.append(final);
+    f.messages([{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } }, { id: 'msg_final', role: 'assistant', meta: { clientId: '' } }]);
+    const observation = { goalId: 'goal_A', observedAt: Date.now(), available: true, parentRunning: false,
+        children: [{ sessionId: 'ses_child', title: 'Implement CSV utility', agent: 'coder', lastActivityAt: Date.now() - 2000, tools: [{ name: 'patch', status: 'completed' }] }] };
+    f.answer({ runtime: observation });
+    const footer = final.children[0];
+    expect(footer.className).toBe('oc-goal-live'); expect(footer.children[0].textContent).toContain('waiting for 1 background task');
+    expect(footer.children[2].children[0].textContent).toContain('coder: Implement CSV utility');
+    jest.advanceTimersByTime(6000); f.answer({ runtime: { ...observation, observedAt: Date.now(), children: [] } });
+    expect(footer.children[0].textContent).toBe('Goal active - awaiting continuation');
+    expect(footer.children).toHaveLength(2);
+    jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'complete', updatedAt: 11, reason: 'All criteria verified' } });
+    expect(footer.children[0].textContent).toBe('Goal completed'); expect(footer.children[1].textContent).toBe('All criteria verified');
+    expect(f.start).not.toHaveBeenCalled(); f.mounted.dispose();
+});
+
+
+test('completed Goal footer stays with its owning reply rather than tagging later unrelated replies', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }), final = f.element(), later = f.element();
+    final.dataset.messageId = 'msg_final'; later.dataset.messageId = 'msg_later'; f.chat.append(final, later);
+    f.messages([{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } }, { id: 'msg_final', role: 'assistant', meta: { clientId: '' } }]);
+    f.answer(); const footer = final.children[0];
+    jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'complete', updatedAt: 11 } });
+    f.messages([{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } },
+        { id: 'msg_final', role: 'assistant', meta: { clientId: '' } }, { id: 'msg_later', role: 'assistant', meta: { clientId: '' } }]);
+    jest.advanceTimersByTime(1000);
+    expect(final.children[0]).toBe(footer); expect(later.children).toHaveLength(0); f.mounted.dispose();
 });
