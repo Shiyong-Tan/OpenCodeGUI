@@ -5,7 +5,7 @@ function fixture(links: ResumeLink[] = [], views: GoalReplyView[] = []) {
     let messages: GoalMessage[] = [{ id: 'msg_goal', role: 'user' }, { id: 'msg_old', role: 'assistant', meta: { parentID: 'msg_goal' } }];
     const aliases = new Map<string, string>(), appended = new Set<string>(), hiddenRecords = new Set<string>();
     const canonical = (id: string) => aliases.get(id) || id;
-    let lookup!: (s: string, id: string, client?: string) => boolean;
+    let lookup!: (s: string, id: string, client?: string, role?: string) => boolean;
     const save = jest.fn(), saveViews = jest.fn(), refresh = jest.fn();
     const host: ResumeHost = { sessionId: () => session, messages: () => messages, canonicalId: (_s, id) => canonical(id),
         currentAssistantId: () => current, assistantForControl: (s, id) => s === session && canonical(id) === canonical(control) ? current : undefined,
@@ -13,7 +13,7 @@ function fixture(links: ResumeLink[] = [], views: GoalReplyView[] = []) {
         hasMessage: (_s, id) => messages.some(m => canonical(m.id) === canonical(id)),
         hasControlAppend: (_s, id) => appended.has(canonical(id)) };
     const view = new GoalResumePresentation({ querySelectorAll: () => [] } as unknown as Document, host, links, save, views, saveViews);
-    return { view, lookup: (s: string, id: string) => lookup(s, id), save, saveViews, refresh, aliases, appended, hiddenRecords,
+    return { view, lookup: (s: string, id: string, role?: string) => lookup(s, id, undefined, role), save, saveViews, refresh, aliases, appended, hiddenRecords,
         messages(items: GoalMessage[]) { messages = items; }, current(id: string, root: string) { current = id; control = root; }, session(id: string) { session = id; } };
 }
 test('Continue replaces the previous progress with the current temporary reply without rewriting canonical records', () => {
@@ -85,4 +85,26 @@ test('invalid persisted clock records cannot break mounting or conceal canonical
     const f = fixture([], [invalid as unknown as GoalReplyView]);
     expect(() => f.view.sync()).not.toThrow();
     expect(f.lookup('ses_A', 'msg_old')).toBe(false); f.view.dispose();
+});
+
+test('the original Goal user message stays visible during unpaused progress and completion, even with stale resume membership', () => {
+    const f = fixture([{ sessionId: 'ses_A', goalId: 'goal_A', controlId: 'msg_goal', previousId: 'msg_goal', assistantId: 'msg_old' }]);
+    f.view.observe(goal(), 'msg_goal', 1000, 1000);
+    expect(f.lookup('ses_A', 'msg_goal', 'user')).toBe(false);
+    f.current('msg_final', 'msg_goal');
+    f.messages([{ id: 'msg_goal', role: 'user' }, { id: 'msg_old', role: 'assistant', meta: { parentID: 'msg_goal' } },
+        { id: 'msg_final', role: 'assistant', meta: { parentID: 'msg_goal' } }]);
+    f.view.observe(goal('complete', 5000), 'msg_goal', undefined, 5000);
+    expect(f.lookup('ses_A', 'msg_goal', 'user')).toBe(false);
+    expect(f.lookup('ses_A', 'msg_old', 'assistant')).toBe(true);
+    f.view.dispose();
+});
+
+test('retired assistant membership cannot hide a user message after identity handoff', () => {
+    const f = fixture([], [{ sessionId: 'ses_A', goalId: 'goal_A', rootId: 'msg_goal', members: ['msg_other_user', 'msg_old'] }]);
+    f.current('msg_final', 'msg_goal');
+    f.messages([{ id: 'msg_goal', role: 'user' }, { id: 'msg_other_user', role: 'user' },
+        { id: 'msg_final', role: 'assistant', meta: { parentID: 'msg_goal' } }]);
+    f.view.sync();
+    expect(f.lookup('ses_A', 'msg_other_user', 'user')).toBe(false); f.view.dispose();
 });

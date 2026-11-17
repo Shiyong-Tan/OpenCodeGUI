@@ -17,7 +17,7 @@ export interface ResumeHost {
     canonicalId?(sessionId: string, id: string): string;
     currentAssistantId?(): string;
     assistantForControl?(sessionId: string, controlId: string): string | undefined;
-    setResumeHidden?(lookup: (sessionId: string, id: string, clientId?: string) => boolean): () => void;
+    setResumeHidden?(lookup: (sessionId: string, id: string, clientId?: string, role?: string) => boolean): () => void;
     refresh?(): void; hasControlAppend?(sessionId: string, controlId: string): boolean;
     hasMessage?(sessionId: string, id: string): boolean;
 }
@@ -41,12 +41,17 @@ export class GoalResumePresentation {
             (v.clock === undefined || v.clock && typeof v.clock === 'object' && ['active', 'paused', 'complete'].includes(v.clock.phase) &&
                 ['pausedMs', 'revision'].every(k => typeof v.clock[k] === 'number' && Number.isFinite(v.clock[k]) && v.clock[k] >= 0) &&
                 ['startedAt', 'pausedAt', 'completedAt'].every(k => v.clock[k] === undefined || typeof v.clock[k] === 'number' && Number.isFinite(v.clock[k]) && v.clock[k] > 0))).slice(-128) : [];
-        this.detach = host.setResumeHidden?.((session, id, clientId) => this.hidden.has(session + ':' + this.canonical(session, id)) ||
+        this.detach = host.setResumeHidden?.((session, id, clientId, role) => !this.isRoot(session, id, clientId) &&
+            (role !== 'user' && this.hidden.has(session + ':' + this.canonical(session, id)) ||
             this.links.some(link => link.sessionId === session &&
                 (this.canonical(session, link.controlId) === this.canonical(session, id) || link.controlId === clientId) &&
-                !host.hasControlAppend?.(session, link.controlId)));
+                !host.hasControlAppend?.(session, link.controlId))));
     }
     private canonical(session: string, id: string): string { return this.host.canonicalId?.(session, id) || id; }
+    private isRoot(session: string, id: string, clientId?: string): boolean {
+        return this.views.some(v => v.sessionId === session &&
+            (this.canonical(session, v.rootId) === this.canonical(session, id) || v.rootId === clientId));
+    }
     display(goalId: string): string | undefined { return this.views.find(v => v.sessionId === this.host.sessionId() && v.goalId === goalId)?.displayId; }
     target(rootId: string | undefined): string | undefined {
         if (!rootId) return;
@@ -116,7 +121,7 @@ export class GoalResumePresentation {
         const hidden = new Set<string>();
         for (const v of this.views) if (v.displayId &&
             (this.host.hasMessage?.(v.sessionId, v.displayId) ?? (v.sessionId === session && messages.some(m => m.id === v.displayId))))
-            for (const id of v.members) if (this.canonical(v.sessionId, id) !== this.canonical(v.sessionId, v.displayId)) hidden.add(v.sessionId + ':' + this.canonical(v.sessionId, id));
+            for (const id of v.members) if (!this.isRoot(v.sessionId, id) && this.canonical(v.sessionId, id) !== this.canonical(v.sessionId, v.displayId)) hidden.add(v.sessionId + ':' + this.canonical(v.sessionId, id));
         const visibleKeys = (keys: Set<string>) => [...keys].filter(key => key.startsWith(session + ':'));
         const visibilityChanged = JSON.stringify(visibleKeys(hidden)) !== JSON.stringify(visibleKeys(this.hidden));
         this.hidden = hidden;
@@ -126,7 +131,7 @@ export class GoalResumePresentation {
         for (const node of Array.from(this.document.querySelectorAll<HTMLElement>('#chat .message[data-message-id]'))) {
             const view = this.views.find(v => v.sessionId === session && v.displayId === node.dataset.messageId);
             const row = node.closest<HTMLElement>('.message-row');
-            node.classList.toggle('oc-goal-resume-control', this.links.some(l => l.sessionId === session && l.controlId === node.dataset.messageId));
+            node.classList.toggle('oc-goal-resume-control', !this.isRoot(session, node.dataset.messageId || '') && this.links.some(l => l.sessionId === session && l.controlId === node.dataset.messageId));
             if (!row) continue;
             row.classList.toggle('oc-goal-view-row', !!view);
             if (!view) { row.querySelector('.oc-goal-time')?.remove(); continue; }

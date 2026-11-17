@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Protect the original Goal user card from resume-control hiding and assistant-progress replacement, including stale persisted links and identity handoff.
+
 - Replace previous Goal progress with the latest temporary reply after Continue, and replace it with the final answer on completion, without concatenating bubbles or rewriting canonical history.
 
 - Show cumulative Goal running time across Continue and background waiting, exclude pauses, and freeze on native completion; preserve recorded timing across session selection and reload.

@@ -17,6 +17,8 @@ test('the actual render projection suppresses retired Goal progress and the link
     expect(candidates.filter((c: { hidden: boolean }) => !c.hidden).map((c: { key: string }) => c.key))
         .toEqual(['msg_goal', 'msg_new', 'msg_manual']);
     expect(session.timeline).toEqual(records.map(m => m.id)); expect(session.hiddenSet.size).toBe(0);
+    expect(lookup).toHaveBeenCalledWith('ses_A', 'msg_goal', undefined, 'user');
+    expect(lookup).toHaveBeenCalledWith('ses_A', 'msg_old', undefined, 'assistant');
     context.activeSessionId = 'ses_B';
     expect(context.buildKeyedRenderCandidates(session).every((c: { hidden: boolean }) => !c.hidden)).toBe(true);
 });
@@ -30,4 +32,25 @@ test('the actual direct append path cannot flash a known resume control back int
         window: { __ocGoalResumeHidden: (session: string, id: string) => session === 'ses_A' && id === message.id } });
     vm.runInContext(extractCurrentMainFunction('function tryAppendUserMessageFastPath('), context);
     expect(context.tryAppendUserMessageFastPath('ses_A', message.id)).toEqual({ applied: false, reason: 'hidden-control-user' });
+});
+
+test('a blocked Goal submission cannot reuse the previous Goal user anchor or become an Append', () => {
+    const host = { busy: () => false, lastSubmission: 'local-previous' as string | undefined };
+    const input = { value: 'Saved draft' }, send = jest.fn();
+    const attachments = { getItems: () => [], clear: jest.fn(), replace: jest.fn() };
+    const contextState = { getContextItems: () => [], getFileRefs: () => [], clear: jest.fn() };
+    const context = vm.createContext({ window: { __ocGoalHost: host }, input, appendInputMode: null,
+        getComposerContextStateController: () => contextState, getAttachmentStateController: () => attachments,
+        handlePrimarySendClick: send, renderAttachments: jest.fn(), renderContextTokens: jest.fn(),
+        activeSessionId: 'ses_A', getSessionState: () => ({}), captureSessionComposerState: jest.fn() });
+    const start = extractCurrentMainFunction('        start: (action) => {').replace('start:', '');
+    vm.runInContext('this.startGoal = ' + start, context);
+    expect(context.startGoal({ kind: 'set', objective: 'New work' })).toBe(false);
+    expect(input.value).toBe('Saved draft'); expect(host.lastSubmission).toBeUndefined();
+    context.appendInputMode = { sessionId: 'ses_A', rootUserKey: 'msg_goal' }; send.mockClear();
+    expect(context.startGoal({ kind: 'set', objective: 'New work' })).toBe(false);
+    expect(send).not.toHaveBeenCalled(); expect(input.value).toBe('Saved draft');
+    context.appendInputMode = null;
+    send.mockImplementation(() => { host.lastSubmission = 'local-fresh'; });
+    expect(context.startGoal({ kind: 'set', objective: 'New work' })).toBe('local-fresh');
 });

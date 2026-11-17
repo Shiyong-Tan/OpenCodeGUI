@@ -30,7 +30,12 @@ turn pipeline. `goal/resume-presentation.ts` stores bounded, explicit control an
 assistant identity links in Webview state. A Goal reply projection selects the latest
 assistant among proven Goal-root/resume/Append descendants. The existing render
 candidate owner suppresses earlier Goal replies and GUI-created resume controls;
-new temporary content replaces old progress, and the final reply replaces temporary
+the original Goal root is never a hidden resume control or retired progress member.
+Render callers supply the canonical role so assistant retirement cannot conceal a
+user record, including after persisted membership or alias handoff.
+Goal submissions require a fresh accepted composer receipt; blocked sends cannot
+reuse a previous Goal anchor, and Append mode cannot consume a Goal command.
+New temporary content replaces old progress, and the final reply replaces temporary
 content. Canonical IDs, text, finality, undo ranges and changelist ownership remain
 unchanged. Missing successors never hide the existing reply, and reverted successors
 never resurrect prior progress. Ordinary user messages

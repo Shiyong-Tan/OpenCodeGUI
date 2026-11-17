@@ -7096,7 +7096,7 @@ window.addEventListener('beforeunload', () => clearInterval(assistantProcessingT
                 continue;
             }
             if (session.hiddenSet instanceof Set && session.hiddenSet.has(id)) continue;
-            if (window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
+            if (window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId, msg.role)) continue;
             if (isAppendChildTopLevelUser(session, msg, id, appendChildPresentationIndex)) continue;
             if (isAppendChainTopLevelAssistantHidden(session, msg, id, appendChildPresentationIndex)) continue;
             if (shouldHideDcpUiMessage(msg)) continue;
@@ -7298,7 +7298,7 @@ window.addEventListener('beforeunload', () => clearInterval(assistantProcessingT
             const msg = session.messagesById?.get?.(id);
             if (!msg) continue;
             if (session.hiddenSet instanceof Set && session.hiddenSet.has(id)) continue;
-            if (window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
+            if (window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId, msg.role)) continue;
             if (isAppendChildTopLevelUser(session, msg, id, appendChildPresentationIndex)) continue;
             if (isAppendChainTopLevelAssistantHidden(session, msg, id, appendChildPresentationIndex)) continue;
             if (shouldHideDcpUiMessage(msg)) continue;
@@ -7331,7 +7331,7 @@ window.addEventListener('beforeunload', () => clearInterval(assistantProcessingT
         if (!message || message.role !== 'user') {
             return bailUserMessageAppendFastPath('message-not-user', [...fields, `role=${message?.role || 'null'}`]);
         }
-        if (message.meta?.syntheticUser === true || isHiddenControlUserText(message.text || '') || window.__ocGoalResumeHidden?.(sessionId, messageId, message.meta?.clientId)) {
+        if (message.meta?.syntheticUser === true || isHiddenControlUserText(message.text || '') || window.__ocGoalResumeHidden?.(sessionId, messageId, message.meta?.clientId, message.role)) {
             return bailUserMessageAppendFastPath('hidden-control-user', fields);
         }
         if (sessionSearch.open || String(sessionSearch.query || '').trim() || sessionSearch.smartInFlight || sessionSearch.mode === 'smart' || sessionSearch.matches.length > 0) {
@@ -8788,7 +8788,7 @@ function shouldHideDcpUiMessage(message) {
                 key: id,
                 kind: segment ? 'segment' : (message.meta?.kind === 'changeList' ? 'change-list' : 'message'),
                 value: segment ? { segment } : { message, hasPriorUser: hasVisibleUser },
-                hidden: !segment && (session.hiddenSet.has(id) || emptyChangeList || window.__ocGoalResumeHidden?.(activeSessionId, id, message.meta?.clientId)),
+                hidden: !segment && (session.hiddenSet.has(id) || emptyChangeList || window.__ocGoalResumeHidden?.(activeSessionId, id, message.meta?.clientId, message.role)),
                 appendChildHidden: !segment && isAppendChildTopLevelUser(session, message, id, appendChildPresentationIndex),
                 appendAssistantHidden: !segment && isAppendChainTopLevelAssistantHidden(session, message, id, appendChildPresentationIndex),
                 dcpHidden: !segment && shouldHideDcpUiMessage(message),
@@ -13032,7 +13032,7 @@ function shouldHideDcpUiMessage(message) {
                 renderStats.hidden += 1;
                 continue;
             }
-            if (window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
+            if (window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId, msg.role)) continue;
             if (isAppendChildTopLevelUser(session, msg, id, appendChildPresentationIndex)) {
                 renderStats.appendChildHidden += 1;
                 trackSkipped(id, msg?.role, 'append-child-top-level');
@@ -14357,7 +14357,7 @@ function appendMessageImages(parentEl, message) {
 
 
         start: (action) => {
-            if (window.__ocGoalHost.busy()) return false;
+            if (window.__ocGoalHost.busy() || appendInputMode) return false;
             const context = getComposerContextStateController();
             const attachments = Array.from(getAttachmentStateController().getItems());
             const contextItems = Array.from(context.getContextItems());
@@ -14365,6 +14365,7 @@ function appendMessageImages(parentEl, message) {
             const draft = input.value;
             getAttachmentStateController().clear(); context.clear();
             input.value = action.kind === 'set' ? action.objective + (action.criteria ? '\n\nAcceptance criteria:\n' + action.criteria : '') : '/goal resume';
+            window.__ocGoalHost.lastSubmission = undefined;
             handlePrimarySendClick(action);
             input.value = draft;
             getAttachmentStateController().replace(attachments);
