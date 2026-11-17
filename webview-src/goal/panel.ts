@@ -1,6 +1,6 @@
 import { GoalResumePresentation, type ResumeHost, type ResumeLink } from './resume-presentation';
 import { GoalProgress, goalProgressLabel } from './progress';
-import { parseGoal, parseGoalRuntime, goalCommand, type GoalState, type GoalAction, type GoalRuntime } from '../../src/goal/GoalProtocol';
+import { parseGoal, parseGoalRuntime, goalCommand, type GoalState, type GoalAction, type GoalRuntime, type GoalActivity } from '../../src/goal/GoalProtocol';
 export interface GoalUiHost extends ResumeHost {
     sessionId(): string; busy(): boolean;
     messages(): Array<{ id: string; role?: string; meta?: { clientId?: string; timeCreated?: number } }>;
@@ -8,6 +8,7 @@ export interface GoalUiHost extends ResumeHost {
     reveal?(messageId: string): void;
     canAppend?(controlId: string): boolean;
     append?(controlId: string): void;
+    renderSubagents?(container: HTMLElement, goalId: string, sessionId: string, rows: GoalActivity[]): boolean;
 }
 interface GoalUiStorage { read(): Record<string, string>; write(anchors: Record<string, string>): void; readResumes?(): unknown; writeResumes?(links: ResumeLink[]): void }
 /** Native state is never persisted here. Only the message anchor survives reload. */
@@ -44,10 +45,11 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
 .oc-goal-join-before>.message.bot{border-top-color:transparent;border-top-left-radius:0;border-top-right-radius:0}
 .oc-goal-join-after>.message.bot{border-bottom-color:transparent;border-bottom-left-radius:0;border-bottom-right-radius:0}
 .oc-goal-join-before>.message.bot::before{content:'';position:absolute;left:-1px;right:-1px;top:calc(-1 * var(--oc-goal-gap) - 2px);height:calc(var(--oc-goal-gap) + 4px);background:inherit;border-left:inherit;border-right:inherit;pointer-events:none}
-.oc-goal-progress,.oc-goal-live{display:block;border-left:2px solid var(--vscode-textLink-foreground);padding:8px 10px;margin-top:10px;white-space:normal;font:inherit;line-height:1.5}.oc-goal-progress small,.oc-goal-live small{display:block;color:var(--vscode-descriptionForeground)}.oc-goal-task{padding-left:10px;margin-top:6px;overflow-wrap:anywhere}.oc-goal-progress[data-tone=complete],.oc-goal-live[data-tone=complete]{border-color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=complete]>strong,.oc-goal-live[data-tone=complete]>strong{color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=attention],.oc-goal-live[data-tone=attention],.oc-goal-progress[data-tone=paused],.oc-goal-live[data-tone=paused]{border-color:var(--vscode-editorWarning-foreground,#cca700)}.oc-goal-live p{margin:6px 0;white-space:pre-wrap}.oc-goal [role=alert]{color:var(--vscode-errorForeground)}
+.oc-goal-progress,.oc-goal-live{display:block;border-left:2px solid var(--vscode-textLink-foreground);padding:8px 10px;margin-top:10px;white-space:normal;font:inherit;line-height:1.5}.oc-goal-progress small,.oc-goal-live small{display:block;color:var(--vscode-descriptionForeground)}.oc-goal-task{padding-left:10px;margin-top:6px;overflow-wrap:anywhere}.oc-goal-progress[data-tone=complete],.oc-goal-live[data-tone=complete]{border-color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=complete]>strong,.oc-goal-live[data-tone=complete]>strong{color:var(--vscode-testing-iconPassed,#73c991)}.oc-goal-progress[data-tone=attention],.oc-goal-live[data-tone=attention],.oc-goal-progress[data-tone=paused],.oc-goal-live[data-tone=paused]{border-color:var(--vscode-editorWarning-foreground,#cca700)}.oc-goal-live>p{margin:6px 0;white-space:pre-wrap}.oc-goal [role=alert]{color:var(--vscode-errorForeground)}
 `; document.head.append(style);
     const card = document.createElement('section'); card.className = 'oc-goal'; card.setAttribute('aria-label', 'Session Goal');
-    const live = new GoalProgress(document, true);
+    const live = new GoalProgress(document, true, host.renderSubagents ? (container, goalId, rows) =>
+        host.renderSubagents!(container, goalId, host.sessionId(), rows) : undefined);
     let runtime: GoalRuntime | undefined;
     let footerMessageId = '', footerGoalId = '';
     const anchors = storage.read();

@@ -42,9 +42,26 @@ export async function readGoalRuntime(backend: V2Backend, scope: string, goalId:
             const t = record.native.time as Record<string, unknown> | undefined;
             return [t?.created, t?.firstToken, t?.streamed, t?.completed];
         })].filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
-        const tools = records.items.flatMap(record => record.tools).slice(0, 3).map(tool => ({ name: tool.name, status: tool.status }));
+        const assistants = records.items.filter(record => record.kind === 'assistant');
+        const latest = assistants[0]?.native;
+        const ref = latest?.model && typeof latest.model === 'object' ? latest.model as Record<string, unknown> : undefined;
+        const text = assistants.map(record => Array.isArray(record.native.content) ? record.native.content
+            .filter((part): part is { type: 'text'; text: string } => !!part && part.type === 'text' && typeof part.text === 'string')
+            .map(part => part.text).join('\n\n') : '').find(value => value.trim());
+        const sampled = records.items.flatMap(record => record.tools);
+        const tools = [...sampled.filter(tool => tool.status === 'running' || tool.status === 'streaming'),
+            ...sampled.filter(tool => tool.status === 'completed' || tool.status === 'error')].slice(0, 32).map(tool => {
+            const state = tool.native?.state as Record<string, unknown> | undefined;
+            const input = state?.input && typeof state.input === 'object' ? state.input as Record<string, unknown> : undefined;
+            const detail = input?.filePath || input?.path || input?.pattern || input?.query || input?.command;
+            return { name: tool.name, status: tool.status,
+                ...(tool.callId && tool.assistantMessageId ? { sessionId: value.id, assistantMessageId: tool.assistantMessageId, callId: tool.callId } : {}),
+                ...(typeof detail === 'string' ? { input: detail.slice(0, 2048) } : {}) };
+        });
         return { sessionId: value.id, title: value.title || 'Background task',
-            ...(typeof value.native.agent === 'string' ? { agent: value.native.agent } : {}),
+            ...(typeof latest?.agent === 'string' ? { agent: latest.agent } : typeof value.native.agent === 'string' ? { agent: value.native.agent } : {}),
+            ...(typeof ref?.id === 'string' ? { model: ref.id } : {}), ...(typeof ref?.providerID === 'string' ? { providerId: ref.providerID } : {}),
+            ...(text ? { text: text.slice(0, 12288), ...(text.length > 12288 ? { textTruncated: true } : {}) } : {}),
             ...(stamps.length ? { lastActivityAt: Math.max(...stamps) } : {}), tools };
     };
     const parent = await activity(root);

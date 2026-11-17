@@ -49,3 +49,31 @@ test('wire observations reject wrong Goal, wrong parent and duplicate child iden
     expect(() => parseGoalRuntime({ ...base, children: [child, child] }, 'goal_A', 'ses_parent')).toThrow();
     expect(() => parseGoalRuntime({ ...base, parent: child }, 'goal_A', 'ses_parent')).toThrow();
 });
+
+
+test('child observations expose recent text, model and parallel tool identities without reading foreign sessions', async () => {
+    const f = fixture();
+    f.messages.mockImplementation(async id => ({ items: [{ id: 'msg_latest', sessionId: id, kind: 'assistant', createdAt: 110,
+        native: { agent: 'verifier', model: { id: 'test-model', providerID: 'fixture' }, time: { streamed: 120 },
+            content: [{ type: 'reasoning', text: 'Private reasoning' }, { type: 'text', text: 'Checking the generated report.' }] },
+        tools: Array.from({ length: 4 }, (_, i) => ({ sessionId: id, assistantMessageId: 'msg_latest', callId: `call_${i}`,
+            name: 'read', status: 'running', native: { state: { input: { filePath: `report-${i}.json`, env: { TOKEN: 'must not appear' } } } } })) }], next: undefined } as never));
+    const view = await readGoalRuntime(f.backend, 'ses_parent', 'goal_A');
+    expect(view.children[0]).toMatchObject({ text: 'Checking the generated report.', model: 'test-model', providerId: 'fixture', agent: 'verifier' });
+    expect(view.children[0].tools).toHaveLength(4);
+    expect(view.children[0].tools[0]).toMatchObject({ sessionId: 'ses_child', assistantMessageId: 'msg_latest', callId: 'call_0', input: 'report-0.json' });
+    expect(JSON.stringify(view)).not.toContain('Private reasoning'); expect(JSON.stringify(view)).not.toContain('must not appear');
+    expect(parseGoalRuntime(view, 'goal_A', 'ses_parent')).toEqual(view);
+    expect(f.messages.mock.calls.map(([id]) => id)).not.toContain('ses_foreign');
+});
+
+test('oversized recent child text is an explicitly bounded preview, not a modification of its original message', async () => {
+    const f = fixture(), original = 'a'.repeat(13000);
+    f.messages.mockImplementation(async id => ({ items: [{ id: 'msg_latest', sessionId: id, kind: 'assistant', createdAt: 110,
+        native: { content: [{ type: 'text', text: original }] }, tools: [] }], next: undefined } as never));
+    const view = await readGoalRuntime(f.backend, 'ses_parent', 'goal_A');
+    expect(view.children[0].text).toHaveLength(12288); expect(view.children[0].textTruncated).toBe(true);
+    expect(original).toHaveLength(13000);
+    const child = view.children[0];
+    expect(() => parseGoalRuntime({ ...view, children: [{ ...child, tools: [{ name: 'read', status: 'running', sessionId: 'ses_wrong' }] }] }, 'goal_A', 'ses_parent')).toThrow();
+});

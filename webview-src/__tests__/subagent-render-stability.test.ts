@@ -26,17 +26,17 @@ class Element {
 test('real subagent renderer keeps collapsed geometry and latest expanded text through streaming/finalizing, with scoped tool dwell', () => {
     jest.useFakeTimers(); jest.setSystemTime(1000);
     try {
-        const source=fs.readFileSync(path.join(process.cwd(),'webview-src/rendering/message-renderer.ts'),'utf8');
-        const block=source.slice(source.indexOf('// Subagents display inline'),source.indexOf('host.appendMessageImages(div, message);'));
+        const source=fs.readFileSync(path.join(process.cwd(),'webview-src/rendering/subagent-cards.ts'),'utf8');
+        const block=source.slice(source.indexOf('export function renderSubagentCards(')).replace(/^export /, '');
         const document={createElement:() => new Element(),createTextNode:(text:string) => Object.assign(new Element(),{textContent:text})};
         const context=vm.createContext({document,subagentToolRows,visibleSubagentCards,clampSubagentText,scheduleSubagentToolHide,renderSubagentTools});
-        vm.runInContext(ts.transpileModule(`function render(host:any,message:any,content:any){${block}}`,{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText,context);
+        vm.runInContext(ts.transpileModule(block,{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText,context);
         const host={activeSessionId:'ses_parent',subagentTextExpandedByKey:new Map(),cleanSubagentTitle:(v:string) => v,
             pickMode:() => '',formatSubagentModel:() => '',renderMarkdownInto:(node:Element,text:string) => {node.textContent=text;}};
         const agent={sessionId:'ses_child',parentSessionId:'ses_parent',title:'Work',state:'running',latestText:'Preview',latestFullText:'Full initial',
             tools:[{sessionId:'ses_child',assistantMessageId:'msg_tool',callId:'call',name:'read',status:'completed',settledAt:1000,input:'file'}]};
         const message={id:'msg_parent',sessionId:'ses_parent',meta:{isThinking:true,subagents:[agent]}};
-        const render=() => { const root=new Element(); context.render(host,message,root); return root; };
+        const render=() => context.renderSubagentCards(host,message) || new Element();
         let root=render();
         expect(root.find('subagent-inline-tool-group')).toBeDefined();
         expect(root.find('subagent-inline-text')?.styles.get('height')).toBe('auto');

@@ -1,3 +1,4 @@
+import { renderSubagentCards } from './subagent-cards';
 import { patchSubagentTools } from './subagent-tool-renderer';
 import { buildChatPressureAttribution } from './chat-pressure-attribution';
 import { decideChatWindowAdaptivePolicy } from './chat-window-adaptive-policy';
@@ -48,6 +49,7 @@ const facade = Object.freeze(Object.defineProperties(facadeBase, {
   createMarkdownController: hiddenCapability(createMarkdownController),
   renderMessageElement: hiddenCapability(renderMessageElement),
   patchSubagentTools: hiddenCapability(patchSubagentTools),
+  renderSubagentCards: hiddenCapability(renderSubagentCards),
 })) as typeof facadeBase
   & { readonly getSafeShellSpec: typeof getSafeShellSpec }
   & { readonly planChatWindowContainment: typeof planChatWindowContainment }
@@ -55,7 +57,8 @@ const facade = Object.freeze(Object.defineProperties(facadeBase, {
   & { readonly decideChatWindowAdaptivePolicy: typeof decideChatWindowAdaptivePolicy }
   & { readonly createMarkdownController: typeof createMarkdownController }
   & { readonly renderMessageElement: typeof renderMessageElement }
-  & { readonly patchSubagentTools: typeof patchSubagentTools };
+  & { readonly patchSubagentTools: typeof patchSubagentTools }
+  & { readonly renderSubagentCards: typeof renderSubagentCards };
 
 declare global {
   interface Window {

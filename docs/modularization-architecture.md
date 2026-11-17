@@ -49,8 +49,17 @@ registers a child, reopens a finalized chat turn, or writes chat snapshots.
 Only a compact footer inside the owning post-kickoff assistant bubble
 shows this projection even after chat final, with explicit completed/paused/unknown
 states. No-active-workers never implies Goal complete. Only native Goal state does.
-The Goal bundle budget is 20 KiB / 7 KiB gzip for progress and resume presentation;
+The Goal bundle budget is 22 KiB / 8 KiB gzip for progress, resume and child details;
 other bundle budgets remain unchanged.
+
+Goal child observations include bounded recent plain text, actual model identity
+and per-call tool identities/input summaries after ancestry/workspace checks.
+Reasoning and unrelated tool inputs are not projected. `rendering/subagent-cards.ts`
+is the single inline card renderer shared by normal messages and the Goal view.
+Goal calls this presentation capability with a separate Goal/child expansion key;
+it never sets a finalized canonical parent back to thinking. Age-only updates retain
+card DOM and expansion state. Fresh active-set reads remove finished children.
+
 
 
 Normal Supervisor polling revalidates the authenticated launch and signed discovery

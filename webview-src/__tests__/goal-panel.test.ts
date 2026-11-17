@@ -15,7 +15,7 @@ class Element {
     querySelector() { return null; }
 }
 const goal = { id: 'goal_A', objective: '<script> must remain text', status: 'active', rounds: 1, maxRounds: 50, updatedAt: 10 };
-function fixture(saved: Record<string, string> = {}) {
+function fixture(saved: Record<string, string> = {}, renderSubagents?: GoalUiHost['renderSubagents']) {
     const body = new Element(), head = new Element(), composer = new Element(), chat = new Element(), bubble = new Element();
     body.append(composer, chat); bubble.dataset.messageId = 'msg_A'; chat.append(bubble);
     let sessionId = 'ses_A', busy = false, appendAllowed = false;
@@ -24,7 +24,7 @@ function fixture(saved: Record<string, string> = {}) {
         getElementById: () => chat, querySelectorAll: () => chat.children.filter(n => n !== composer) } as unknown as Document;
     let receive!: (value: unknown) => void;
     const append = jest.fn(), send = jest.fn(), write = jest.fn(), writeResumes = jest.fn(), start = jest.fn(() => 'local-A');
-    const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, currentAssistantId: () => 'tmp:new', canAppend: () => appendAllowed, append, start }, send,
+    const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, currentAssistantId: () => 'tmp:new', canAppend: () => appendAllowed, append, renderSubagents, start }, send,
         handler => receive = handler, { read: () => ({ ...saved }), write, writeResumes });
     const answer = (fields: Record<string, unknown> = {}) => receive({ ...send.mock.calls.at(-1)![0], goal, supported: true, ...fields, type: 'goalState' });
     return { body, composer, chat, bubble, element: () => new Element(), send, write, writeResumes, start, append, allowAppend(value: boolean) { appendAllowed = value; }, mounted, answer, receive,
@@ -235,4 +235,25 @@ test('the Goal card retains Append through the original composer owner after its
     const append = f.bubble.children[0].children[2].children.find(b => b.textContent === 'Append')!;
     append.onclick!(); expect(f.append).toHaveBeenCalledWith('local-resume');
     expect(f.start).toHaveBeenCalledTimes(1); f.mounted.dispose();
+});
+
+
+test('post-final Goal child details reuse the subagent renderer and observation-age ticks preserve card DOM', () => {
+    const render = jest.fn((container: HTMLElement) => {
+        const card = new Element(); card.className = 'subagent-inline';
+        (container as unknown as Element).appendChild(card); return true;
+    });
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }, render), final = f.element();
+    final.dataset.messageId = 'msg_final'; f.chat.append(final);
+    f.messages([{ id: 'msg_A', role: 'user' }, { id: 'msg_final', role: 'assistant' }]);
+    const child = { sessionId: 'ses_child', title: 'Verify report', agent: 'verifier', text: 'Checking output files.', tools: [] };
+    const runtime = { goalId: 'goal_A', observedAt: Date.now(), available: true, parentRunning: false, children: [child] };
+    f.answer({ runtime });
+    expect(render).toHaveBeenCalledWith(expect.anything(), 'goal_A', 'ses_A', [child]);
+    const cards = final.children[0].children[2], card = cards.children[0];
+    jest.advanceTimersByTime(1000);
+    expect(render).toHaveBeenCalledTimes(1); expect(cards.children[0]).toBe(card);
+    jest.advanceTimersByTime(5000); f.answer({ runtime: { ...runtime, observedAt: Date.now(), children: [] } });
+    expect(cards.children).toHaveLength(0); expect(final.children[0].children).toHaveLength(2);
+    f.mounted.dispose();
 });

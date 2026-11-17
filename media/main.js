@@ -14324,6 +14324,19 @@ function appendMessageImages(parentEl, message) {
         busy: () => isActiveSessionBusy() || baselinePreparing || !!appendInputMode || isSendBlockedByPendingState(getSessionState(activeSessionId)),
         messages: () => { const s = getSessionState(activeSessionId, false); return s ? s.timeline.map(id => s.messagesById.get(id)).filter(Boolean) : []; },
         reveal: (id) => window.__oc?.ensureChatWindowKeyMounted?.(id, 'goal'),
+        renderSubagents: (container, goalId, sessionId, rows) => {
+            if (sessionId !== activeSessionId) return false;
+            const cards = window.__ocRendering.renderSubagentCards(renderMessageElementHost, {
+                id: `goal:${goalId}`, sessionId, meta: { isThinking: true, subagents: rows.map(row => ({
+                    agentSessionId: row.sessionId, parentSessionId: sessionId, title: row.title, mode: row.agent,
+                    model: row.model, providerId: row.providerId, state: 'running', tools: row.tools,
+                    latestText: row.text?.slice(0, 600) || '',
+                    latestFullText: (row.text || '') + (row.textTruncated ? '\n[Recent text preview truncated]' : '')
+                })) }
+            });
+            container.replaceChildren(); if (cards) container.appendChild(cards); return true;
+        },
+
         canonicalId: (sessionId, id) => Array.from(getPresentationMessageKeyVariants(getSessionState(sessionId, false), id)).find(key => key.startsWith('msg_')) || id,
         currentAssistantId: () => { const s = getSessionState(activeSessionId, false); return s?.thinkingId || s?.currentTurnAssistantKey || s?.currentTurnAssistantMsgId || ''; },
         assistantForControl: (sessionId, controlId) => {

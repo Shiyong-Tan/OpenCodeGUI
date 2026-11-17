@@ -357,6 +357,7 @@ describe('A2.1 dormant chat-window facade contract', () => {
       'createMarkdownController',
       'renderMessageElement',
       'patchSubagentTools',
+      'renderSubagentCards',
     ]);
 
     for (const capability of [
@@ -367,6 +368,7 @@ describe('A2.1 dormant chat-window facade contract', () => {
       'createMarkdownController',
       'renderMessageElement',
       'patchSubagentTools',
+      'renderSubagentCards',
     ]) {
       expect(Object.getOwnPropertyDescriptor(facade, capability)).toMatchObject({
         value: expect.any(Function),

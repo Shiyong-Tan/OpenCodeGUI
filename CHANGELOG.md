@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Reuse inline subagent cards in Goal progress with recent child text, role/model and parallel tool details, preserving expansion through read-only observations after the parent reply finishes.
+
 - Present Goal Continue as an extension of the existing assistant reply, suppress its internal resume control bubble, and retain independent execution/message identities across session switches and reloads.
 
 - Shrink the Goal toolbar icon, show its label when space allows, and keep its center filled while an unfinished Goal exists, including pauses.

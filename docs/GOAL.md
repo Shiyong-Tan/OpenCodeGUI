@@ -135,3 +135,18 @@ normal turn identity, native client integration, Append aliases and snapshot han
 Windows Edge verifies one resume submission, hidden internal control text, joined
 assistant display, canonical identity persistence, progress placement, draft retention
 and visible queued appended requirements. No production Goal or model was invoked.
+
+
+Goal progress reuses the normal inline subagent cards for current background children:
+role/model, recent text with Show more/less, and parallel tool input/status rows.
+The text is a bounded recent observation, not a rewritten child transcript; oversized
+previews are explicitly marked. Expansion survives observation refreshes. Completed
+children disappear from fresh active observations. No model is called by monitoring.
+
+
+Shared-card validation (2026-11-17): 253 suites / 2,044 tests pass; compilation,
+Webview budgets and deterministic builds pass. Windows Edge uses the actual shared
+renderer and Goal bridge to verify role/model, recent text, parallel command/file
+rows, Show more/less across refresh, stable button focus during age ticks and an
+unchanged finalized parent. Child detail reads retain scope/ancestry checks and
+exclude reasoning and unrelated environment input values. GUI version remains 6.2.0.

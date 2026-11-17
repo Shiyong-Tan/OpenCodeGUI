@@ -6,7 +6,8 @@ export interface GoalState {
 export type GoalAction = ({ kind: 'set'; objective: string; criteria?: string } | { kind: 'pause' | 'resume' | 'clear' }) & { expectedGoalId?: string | null };
 export interface GoalActivity {
     sessionId: string; title: string; agent?: string; lastActivityAt?: number;
-    tools: Array<{ name: string; status: string }>;
+    text?: string; textTruncated?: boolean; model?: string; providerId?: string;
+    tools: Array<{ name: string; status: string; sessionId?: string; assistantMessageId?: string; callId?: string; input?: string }>;
 }
 export interface GoalRuntime {
     goalId: string; observedAt: number; available: boolean; parentRunning: boolean;
@@ -31,7 +32,14 @@ export function parseGoalRuntime(value: unknown, goalId: string, sessionId: stri
     const activity = (row: GoalActivity) => row && typeof row.sessionId === 'string' && /^ses_[\w-]{1,252}$/.test(row.sessionId) &&
         typeof row.title === 'string' && (row.agent === undefined || typeof row.agent === 'string') &&
         (row.lastActivityAt === undefined || typeof row.lastActivityAt === 'number' && Number.isFinite(row.lastActivityAt)) &&
-        Array.isArray(row.tools) && row.tools.length <= 3 && row.tools.every(t => t && typeof t.name === 'string' && ['streaming', 'running', 'completed', 'error'].includes(t.status));
+        (row.text === undefined || typeof row.text === 'string' && row.text.length <= 12288) &&
+        (row.textTruncated === undefined || typeof row.textTruncated === 'boolean') &&
+        ['model', 'providerId'].every(k => row[k as 'model' | 'providerId'] === undefined || typeof row[k as 'model' | 'providerId'] === 'string') &&
+        Array.isArray(row.tools) && row.tools.length <= 32 && row.tools.every(t => t && typeof t.name === 'string' && ['streaming', 'running', 'completed', 'error'].includes(t.status) &&
+            (t.sessionId === undefined || t.sessionId === row.sessionId) &&
+            (t.assistantMessageId === undefined || /^msg_[\w-]{1,252}$/.test(t.assistantMessageId)) &&
+            (t.callId === undefined || typeof t.callId === 'string' && t.callId.length > 0 && t.callId.length <= 1024) &&
+            (t.input === undefined || typeof t.input === 'string' && t.input.length <= 2048));
     if (!raw || raw.goalId !== goalId || typeof raw.observedAt !== 'number' || !Number.isFinite(raw.observedAt) ||
         typeof raw.available !== 'boolean' || typeof raw.parentRunning !== 'boolean' || !Array.isArray(raw.children) || raw.children.length > 128 ||
         raw.children.some(row => !activity(row) || row.sessionId === sessionId) || new Set(raw.children.map(row => row.sessionId)).size !== raw.children.length ||
