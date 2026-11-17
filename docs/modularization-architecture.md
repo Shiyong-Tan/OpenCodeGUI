@@ -25,6 +25,19 @@ The user Goal card inherits the user bubble color and replaces only the duplicat
 plain-text projection while mounted. Canonical message text, append blocks and
 snapshots are unchanged.
 
+Goal Continue still creates a separately owned native execution through the normal
+turn pipeline. `goal/resume-presentation.ts` stores bounded, explicit control and
+assistant identity links in Webview state. The existing render candidate owner
+suppresses only those GUI-created resume control records. Adjacent mounted assistant
+rows share a continuous bubble style; their canonical IDs, content, terminal states,
+copy controls, measurement roots and changelist positions remain separate. Selection,
+reversion, unmount or an intervening row breaks the join. Ordinary user messages
+(including a manually typed /goal resume) never acquire an implicit link. Aliases
+advance only through session-owned mappings or the exact current control owner.
+The Goal card offers the existing Append composer for the current execution root.
+A resume control with actual appended requirements remains visible with only its
+internal command text suppressed; queued/Steer behavior stays with the Append owner.
+
 
 Goal progress is independent of the chat turn's terminal lifecycle. A native parent
 may finish its reply while a background child continues. `GoalRuntime` reads only
@@ -36,7 +49,7 @@ registers a child, reopens a finalized chat turn, or writes chat snapshots.
 Only a compact footer inside the owning post-kickoff assistant bubble
 shows this projection even after chat final, with explicit completed/paused/unknown
 states. No-active-workers never implies Goal complete. Only native Goal state does.
-The Goal bundle budget is 16 KiB / 6 KiB gzip for these validated progress rows;
+The Goal bundle budget is 20 KiB / 7 KiB gzip for progress and resume presentation;
 other bundle budgets remain unchanged.
 
 

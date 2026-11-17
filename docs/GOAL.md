@@ -12,7 +12,13 @@ inherit it. Only services exposing the native goal RPC enable the feature.
 No OpenCode version allowlist is used. Existing 1.x and earlier 2.x chat stays usable.
 
 Start/resume are ordinary GUI-owned turns, using the selected agent/model and the
-existing event/finalization pipeline. The original draft and attachments are kept.
+existing event/finalization pipeline. The original draft and attachments are kept. Continue is a control action: its
+internal resume prompt is hidden, and its reply extends the previous Goal reply
+visually. The original and resumed replies retain separate canonical identities
+and execution finality. Bounded identity links survive switch/reload; unrelated
+prompts, reverted/unmounted rows and intervening change lists are not merged.
+The Goal card retains Append for the current execution. Actual appended requirements
+and their delivery state remain visible; only the internal resume command is hidden.
 The corresponding user bubble displays a single card in the normal user color:
 objective, acceptance criteria and Pause/Continue/Edit/End. The duplicate plain-text
 projection is hidden only while its anchored card is mounted; canonical text and
@@ -121,3 +127,11 @@ single user-colored card, assistant-only progress, visible appended requirements
 inline editing and ordinary draft/attachment restoration. Editor tests also reject
 submission after session selection or replacement of the original Goal. Version
 remains 6.2.0; this changes presentation only, not the native Goal scheduler.
+
+
+Resume presentation validation (2026-11-17): a full regression run passed 253 suites /
+2,038 tests. Final control/Append refinements passed 94 focused tests spanning Goal,
+normal turn identity, native client integration, Append aliases and snapshot handling.
+Windows Edge verifies one resume submission, hidden internal control text, joined
+assistant display, canonical identity persistence, progress placement, draft retention
+and visible queued appended requirements. No production Goal or model was invoked.

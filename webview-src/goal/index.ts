@@ -10,6 +10,8 @@ function mountWhenReady() {
                 if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
                 return Object.fromEntries(Object.entries(raw).filter(([k, v]) => k.length < 512 && typeof v === 'string').slice(-256)) as Record<string, string>;
             },
+            readResumes: () => vscode.getState()?.goalResumes,
+            writeResumes: links => vscode.setState({ ...vscode.getState(), goalResumes: links }),
             write: anchors => vscode.setState({ ...vscode.getState(), goalAnchors: Object.fromEntries(Object.entries(anchors).slice(-256)) }),
         });
 }

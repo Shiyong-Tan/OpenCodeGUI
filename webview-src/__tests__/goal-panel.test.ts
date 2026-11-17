@@ -1,4 +1,4 @@
-import { mountGoal } from '../goal/panel';
+import { mountGoal, type GoalUiHost } from '../goal/panel';
 class Element {
     id = ''; className = ''; textContent = ''; title = ''; disabled = false; type = ''; value = ''; maxLength = 0;
     dataset: Record<string, string> = {}; parentElement: Element | null = null; children: Element[] = [];
@@ -18,15 +18,16 @@ const goal = { id: 'goal_A', objective: '<script> must remain text', status: 'ac
 function fixture(saved: Record<string, string> = {}) {
     const body = new Element(), head = new Element(), composer = new Element(), chat = new Element(), bubble = new Element();
     body.append(composer, chat); bubble.dataset.messageId = 'msg_A'; chat.append(bubble);
-    let sessionId = 'ses_A', busy = false, messages = [{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } }];
+    let sessionId = 'ses_A', busy = false, appendAllowed = false;
+    let messages: ReturnType<GoalUiHost['messages']> = [{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } }];
     const document = { head, body, createElement: () => new Element(), querySelector: () => composer,
         getElementById: () => chat, querySelectorAll: () => chat.children.filter(n => n !== composer) } as unknown as Document;
     let receive!: (value: unknown) => void;
-    const send = jest.fn(), write = jest.fn(), start = jest.fn(() => 'local-A');
-    const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, start }, send,
-        handler => receive = handler, { read: () => ({ ...saved }), write });
+    const append = jest.fn(), send = jest.fn(), write = jest.fn(), writeResumes = jest.fn(), start = jest.fn(() => 'local-A');
+    const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, currentAssistantId: () => 'tmp:new', canAppend: () => appendAllowed, append, start }, send,
+        handler => receive = handler, { read: () => ({ ...saved }), write, writeResumes });
     const answer = (fields: Record<string, unknown> = {}) => receive({ ...send.mock.calls.at(-1)![0], goal, supported: true, ...fields, type: 'goalState' });
-    return { body, composer, chat, bubble, element: () => new Element(), send, write, start, mounted, answer, receive,
+    return { body, composer, chat, bubble, element: () => new Element(), send, write, writeResumes, start, append, allowAppend(value: boolean) { appendAllowed = value; }, mounted, answer, receive,
         select(id: string) { sessionId = id; }, busy(value: boolean) { busy = value; }, messages(value: typeof messages) { messages = value; } };
 }
 beforeEach(() => jest.useFakeTimers());
@@ -206,4 +207,32 @@ test('compact Goal entry stays filled through pause and unavailable reads until 
     jest.advanceTimersByTime(6000); f.answer(); expect(button.dataset.active).toBe('true');
     jest.advanceTimersByTime(6000); f.answer({ goal: null }); expect(button.dataset.active).toBe('false');
     f.mounted.dispose();
+});
+
+
+test('Continue after reload can use the explicitly Goal-bound footer after an older visible resume record', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' });
+    const final = f.element(); final.dataset.messageId = 'msg_legacy_final'; f.chat.append(final);
+    f.messages([{ id: 'msg_A', role: 'user' }, { id: 'msg_legacy_resume', role: 'user' },
+        { id: 'msg_legacy_final', role: 'assistant', meta: { timeCreated: 5 } }]);
+    f.answer({ goal: { ...goal, status: 'paused', updatedAt: 10 } });
+    f.start.mockReturnValue('local-resume');
+    f.bubble.children[0].children[2].children[0].onclick!();
+    expect(f.start).toHaveBeenCalledWith({ kind: 'resume', expectedGoalId: 'goal_A' });
+    expect(f.writeResumes.mock.calls.at(-1)![0][0]).toMatchObject({ sessionId: 'ses_A', goalId: 'goal_A',
+        controlId: 'local-resume', previousId: 'msg_legacy_final', assistantId: 'tmp:new' });
+    f.mounted.dispose();
+});
+
+
+test('the Goal card retains Append through the original composer owner after its resume control is hidden', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }), final = f.element();
+    final.dataset.messageId = 'msg_old'; f.chat.append(final);
+    f.messages([{ id: 'msg_A', role: 'user' }, { id: 'msg_old', role: 'assistant', meta: { timeCreated: 5 } }]);
+    f.answer({ goal: { ...goal, status: 'paused' } }); f.start.mockReturnValue('local-resume');
+    f.bubble.children[0].children[2].children[0].onclick!();
+    f.busy(true); f.allowAppend(true); jest.advanceTimersByTime(1000);
+    const append = f.bubble.children[0].children[2].children.find(b => b.textContent === 'Append')!;
+    append.onclick!(); expect(f.append).toHaveBeenCalledWith('local-resume');
+    expect(f.start).toHaveBeenCalledTimes(1); f.mounted.dispose();
 });

@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Present Goal Continue as an extension of the existing assistant reply, suppress its internal resume control bubble, and retain independent execution/message identities across session switches and reloads.
+
 - Shrink the Goal toolbar icon, show its label when space allows, and keep its center filled while an unfinished Goal exists, including pauses.
 
 - Add comfortable spacing to the inline Goal editor and replace bulky native textarea scroll controls with slim themed scrollbars.

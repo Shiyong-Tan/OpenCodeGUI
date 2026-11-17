@@ -7096,6 +7096,7 @@ window.addEventListener('beforeunload', () => clearInterval(assistantProcessingT
                 continue;
             }
             if (session.hiddenSet instanceof Set && session.hiddenSet.has(id)) continue;
+            if (msg.role === 'user' && window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
             if (isAppendChildTopLevelUser(session, msg, id, appendChildPresentationIndex)) continue;
             if (isAppendChainTopLevelAssistantHidden(session, msg, id, appendChildPresentationIndex)) continue;
             if (shouldHideDcpUiMessage(msg)) continue;
@@ -7297,6 +7298,7 @@ window.addEventListener('beforeunload', () => clearInterval(assistantProcessingT
             const msg = session.messagesById?.get?.(id);
             if (!msg) continue;
             if (session.hiddenSet instanceof Set && session.hiddenSet.has(id)) continue;
+            if (msg.role === 'user' && window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
             if (isAppendChildTopLevelUser(session, msg, id, appendChildPresentationIndex)) continue;
             if (isAppendChainTopLevelAssistantHidden(session, msg, id, appendChildPresentationIndex)) continue;
             if (shouldHideDcpUiMessage(msg)) continue;
@@ -7329,7 +7331,7 @@ window.addEventListener('beforeunload', () => clearInterval(assistantProcessingT
         if (!message || message.role !== 'user') {
             return bailUserMessageAppendFastPath('message-not-user', [...fields, `role=${message?.role || 'null'}`]);
         }
-        if (message.meta?.syntheticUser === true || isHiddenControlUserText(message.text || '')) {
+        if (message.meta?.syntheticUser === true || isHiddenControlUserText(message.text || '') || window.__ocGoalResumeHidden?.(sessionId, messageId, message.meta?.clientId)) {
             return bailUserMessageAppendFastPath('hidden-control-user', fields);
         }
         if (sessionSearch.open || String(sessionSearch.query || '').trim() || sessionSearch.smartInFlight || sessionSearch.mode === 'smart' || sessionSearch.matches.length > 0) {
@@ -8786,7 +8788,7 @@ function shouldHideDcpUiMessage(message) {
                 key: id,
                 kind: segment ? 'segment' : (message.meta?.kind === 'changeList' ? 'change-list' : 'message'),
                 value: segment ? { segment } : { message, hasPriorUser: hasVisibleUser },
-                hidden: !segment && (session.hiddenSet.has(id) || emptyChangeList),
+                hidden: !segment && (session.hiddenSet.has(id) || emptyChangeList || (message.role === 'user' && window.__ocGoalResumeHidden?.(activeSessionId, id, message.meta?.clientId))),
                 appendChildHidden: !segment && isAppendChildTopLevelUser(session, message, id, appendChildPresentationIndex),
                 appendAssistantHidden: !segment && isAppendChainTopLevelAssistantHidden(session, message, id, appendChildPresentationIndex),
                 dcpHidden: !segment && shouldHideDcpUiMessage(message),
@@ -13030,6 +13032,7 @@ function shouldHideDcpUiMessage(message) {
                 renderStats.hidden += 1;
                 continue;
             }
+            if (msg.role === 'user' && window.__ocGoalResumeHidden?.(activeSessionId, id, msg.meta?.clientId)) continue;
             if (isAppendChildTopLevelUser(session, msg, id, appendChildPresentationIndex)) {
                 renderStats.appendChildHidden += 1;
                 trackSkipped(id, msg?.role, 'append-child-top-level');
@@ -14321,6 +14324,24 @@ function appendMessageImages(parentEl, message) {
         busy: () => isActiveSessionBusy() || baselinePreparing || !!appendInputMode || isSendBlockedByPendingState(getSessionState(activeSessionId)),
         messages: () => { const s = getSessionState(activeSessionId, false); return s ? s.timeline.map(id => s.messagesById.get(id)).filter(Boolean) : []; },
         reveal: (id) => window.__oc?.ensureChatWindowKeyMounted?.(id, 'goal'),
+        canonicalId: (sessionId, id) => Array.from(getPresentationMessageKeyVariants(getSessionState(sessionId, false), id)).find(key => key.startsWith('msg_')) || id,
+        currentAssistantId: () => { const s = getSessionState(activeSessionId, false); return s?.thinkingId || s?.currentTurnAssistantKey || s?.currentTurnAssistantMsgId || ''; },
+        assistantForControl: (sessionId, controlId) => {
+            const s = getSessionState(sessionId, false), canonical = window.__ocGoalHost.canonicalId;
+            if (!s?.lastTurnUserId || canonical(sessionId, s.lastTurnUserId) !== canonical(sessionId, controlId)) return;
+            return s.currentTurnAssistantMsgId || s.currentTurnAssistantKey || s.thinkingId || s.lastTurnAssistantId || undefined;
+        },
+        setResumeHidden: (lookup) => { window.__ocGoalResumeHidden = lookup; return () => { if (window.__ocGoalResumeHidden === lookup) delete window.__ocGoalResumeHidden; }; },
+        refresh: () => window.__oc?.renderFromState?.('goal-resume-presentation'),
+        hasControlAppend: (sessionId, id) => {
+            const s = getSessionState(sessionId, false), canonical = window.__ocGoalHost.canonicalId(sessionId, id);
+            const message = s?.messagesById?.get(canonical) || s?.messagesById?.get(id) || s?.messagesById?.get(s?.serverIdToClientKey?.get(canonical));
+            return getAppendItems(message).length > 0;
+        },
+        canAppend: (id) => { const s = getSessionState(activeSessionId, false); return !!s && canAppendToMessage(s, s.messagesById.get(window.__ocGoalHost.canonicalId(activeSessionId, id)) || s.messagesById.get(id)); },
+        append: (id) => { if (window.__ocGoalHost.canAppend(id)) enterAppendInputMode(window.__ocGoalHost.canonicalId(activeSessionId, id)); },
+
+
         start: (action) => {
             if (window.__ocGoalHost.busy()) return false;
             const context = getComposerContextStateController();

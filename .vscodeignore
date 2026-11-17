@@ -1,4 +1,4 @@
-.goal-test/**
+.goal-test*/**
 .lab/**
 .opencode/**
 
