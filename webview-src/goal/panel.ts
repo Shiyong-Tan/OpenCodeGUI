@@ -43,7 +43,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
 .oc-goal-resume-control>.message-content>.message-user-text{display:none}
 .oc-goal-view-row>.message-processing-time{display:none}.oc-goal-time{align-self:flex-end;flex:0 0 auto;margin:0 0 2px 7px;font-size:.75em;line-height:1.2;color:var(--vscode-descriptionForeground);opacity:.7;white-space:nowrap;user-select:none}
 .oc-goal-live{display:contents}.oc-goal [role=alert]{color:var(--vscode-errorForeground)}
-.oc-goal-badge{display:table;margin:0 0 6px;padding:1px 6px;border-radius:4px;font-size:.75em;font-weight:500;line-height:1.4;color:var(--vscode-textLink-foreground);background:color-mix(in srgb,var(--vscode-textLink-foreground) 12%,transparent)}
+.oc-goal-badge{display:table;margin:0 0 6px;padding:1px 6px;border-radius:4px;font-size:.75em;font-style:normal;font-weight:500;line-height:1.4;color:var(--vscode-textLink-foreground);background:color-mix(in srgb,var(--vscode-textLink-foreground) 12%,transparent)}
 .oc-goal-badge[data-state=paused]{color:var(--vscode-editorWarning-foreground,#cca700);background:color-mix(in srgb,var(--vscode-editorWarning-foreground,#cca700) 12%,transparent)}
 .oc-goal-badge[data-state=complete]{color:var(--vscode-testing-iconPassed,#73c991);background:color-mix(in srgb,var(--vscode-testing-iconPassed,#73c991) 12%,transparent)}
 .oc-goal-badge[data-state=unavailable]{color:var(--vscode-descriptionForeground);background:var(--vscode-toolbar-hoverBackground)}
