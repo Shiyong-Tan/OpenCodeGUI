@@ -64,6 +64,16 @@ test('a running Goal can be edited as a draft while replacement waits for the cu
     f.busy(false); jest.advanceTimersByTime(1000); expect(apply.disabled).toBe(false); expect(apply.title).toBe('');
     f.mounted.dispose();
 });
+
+test('a prepared replacement card receives new Goal state before the presentation signature advances', () => {
+    const f=fixture({'ses_A:goal_A':'msg_A'});f.answer();jest.advanceTimersByTime(6000);
+    const original=f.bubble.children[0],prepared=f.element();prepared.className='oc-goal';prepared.dataset.goalCardGoal='goal_A';
+    original.remove();f.bubble.append(prepared);
+    f.answer({goal:{...goal,status:'paused',updatedAt:20}});
+    expect(f.bubble.children[0]).toBe(prepared);
+    expect(prepared.children.find(c=>c.className==='oc-goal-actions')!.children.map(c=>c.textContent)).toContain('Continue');
+    f.mounted.dispose();
+});
 test('native Goal execution blocks ordinary sends across idle rounds and reload, and pause or completion releases it', () => {
     const f = fixture({ 'ses_A:goal_A': 'msg_A' });
     expect(f.sendBlock()).toContain('Checking Goal status'); f.answer();

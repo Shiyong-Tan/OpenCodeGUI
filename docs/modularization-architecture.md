@@ -25,6 +25,15 @@ The user Goal card inherits the user bubble color and replaces only the duplicat
 plain-text projection while mounted. Canonical message text, append blocks and
 snapshots are unchanged.
 
+`GoalUserCardProjection` prepares a scoped copy of the current user Goal card in
+each detached rich-message root before capture/admission/measurement. Preparation
+never moves nodes out of the accepted live tree, so aborted render transactions
+leave it intact. After publication the Goal panel adopts that prepared card instead
+of replacing the measured collapsed user preview in a later MutationObserver.
+Copies retain canonical session/root/Goal ownership and base control handlers
+without retaining superseded DOM trees. Ordinary/foreign messages, append blocks,
+viewport anchoring, bounded shell fallbacks and canonical history keep their owners.
+
 Goal Continue still creates a separately owned native execution through the normal
 turn pipeline. `goal/resume-presentation.ts` stores bounded, explicit control and
 assistant identity links in Webview state. A Goal reply projection selects the latest
@@ -99,7 +108,7 @@ duplicate status lines or a second canonical writer. Completion clears this live
 activity presentation. No-active-workers never implies Goal complete; native state does.
 Completed user Goal cards retain their objective and criteria without action buttons
 or pause/end hints. The toolbar Goal entry opens a fresh Goal editor after completion.
-The Goal bundle budget is 30 KiB / 10 KiB gzip for full native reply ingestion,
+The Goal bundle budget is 31 KiB / 10 KiB gzip for full native reply ingestion,
 progress, reply projection, timing and child details;
 other bundle budgets remain unchanged.
 

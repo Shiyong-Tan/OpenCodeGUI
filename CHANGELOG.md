@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Prepare user Goal cards before message-root measurement so ordinary redraws cannot briefly collapse them into plain-text previews and trigger scroll compensation. Preserve render rollback and scoped card actions.
+
 - Restore normal send/keyboard behavior in explicit Goal Append mode without ending the Goal. Allow opening Edit goal during execution while clearly blocking replacement until the current turn is idle.
 
 - Show an enabled stop button during active Goals; clicking it uses the same scoped End goal command as the Goal card. Keep keyboard prompt submission blocked while the Goal runs.

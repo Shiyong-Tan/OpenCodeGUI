@@ -2,6 +2,7 @@ import { GoalResumePresentation, type ResumeHost, type ResumeLink, type GoalRepl
 import { GoalProgress, goalProgressLabel } from './progress';
 import { GoalReplyReceiver, type GoalReplyHost } from './reply';
 import { parseGoalHistory } from '../../src/goal/GoalHistoryProtocol';
+import { GoalUserCardProjection } from './user-card';
 import { parseGoal, parseGoalRuntime, goalCommand, type GoalState, type GoalAction, type GoalRuntime, type GoalActivity } from '../../src/goal/GoalProtocol';
 export interface GoalEndAction { canEnd(sessionId: string): boolean; end(sessionId: string): void }
 export interface GoalUiHost extends ResumeHost, GoalReplyHost {
@@ -12,6 +13,7 @@ export interface GoalUiHost extends ResumeHost, GoalReplyHost {
     canAppend?(controlId: string): boolean;
     setSendBlock?(lookup: (sessionId: string) => string, end?: GoalEndAction): () => void;
     refreshSendGate?(): void;
+    setUserCardRenderer?(prepare: (root: HTMLElement, sessionId: string) => void): () => void;
     append?(controlId: string): void;
     renderSubagents?(container: HTMLElement, goalId: string, sessionId: string, rows: GoalActivity[]): boolean;
 }
@@ -53,7 +55,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
 .oc-goal-badge[data-state=complete]{color:var(--vscode-testing-iconPassed,#73c991);background:color-mix(in srgb,var(--vscode-testing-iconPassed,#73c991) 12%,transparent)}
 .oc-goal-badge[data-state=unavailable]{color:var(--vscode-descriptionForeground);background:var(--vscode-toolbar-hoverBackground)}
 `; document.head.append(style);
-    const card = document.createElement('section'); card.className = 'oc-goal'; card.setAttribute('aria-label', 'Session Goal');
+    let card = document.createElement('section'); card.className = 'oc-goal'; card.setAttribute('aria-label', 'Session Goal');
     const live = new GoalProgress(document, host.renderSubagents ? (container, goalId, rows) =>
         host.renderSubagents!(container, goalId, host.sessionId(), rows) : undefined);
     let runtime: GoalRuntime | undefined;
@@ -68,6 +70,12 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     let replyPending = false, replyError = '';
     let replyScopeRead: string | undefined;
     let goalStateChecked = false;
+    const userCards = new GoalUserCardProjection(() => {
+        const rootId = goal && anchors[sessionId + ':' + goal.id];
+        return goal && rootId && sessionId === host.sessionId() ? { sessionId, goalId: goal.id,
+            rootId: host.canonicalId?.(sessionId, rootId) || rootId, card } : undefined;
+    }, (session, id) => host.canonicalId?.(session, id) || id);
+    const detachUserCards = host.setUserCardRenderer?.((root, session) => userCards.prepare(root, session));
     const canEnd = (id: string) => id === sessionId && goal?.status === 'active' && available && !pending && !starting && !error;
     const detachSendBlock = host.setSendBlock?.(id => {
         if (id !== sessionId) return '';
@@ -110,6 +118,8 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         // Known hidden/virtualized anchors must not jump to an unrelated bubble.
         if (id && !node) card.remove();
         const parent = node?.querySelector('.message-content') || node || document.getElementById('chat');
+        const prepared = node && parent?.querySelector<HTMLElement>('.oc-goal');
+        if (prepared?.dataset.goalCardGoal === goal.id) card = prepared;
         if (parent && (!id || node) && card.parentElement !== parent) parent.insertBefore(card, parent.firstChild);
         if (footerGoalId !== goal.id) { footerGoalId = goal.id; footerMessageId = ''; }
         const displayId = resumes.display(goal.id);
@@ -143,8 +153,10 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const appendReady = !!appendRoot && !!host.canAppend?.(appendRoot);
         const signature = JSON.stringify([goal, error, pending, host.busy(), appendReady ? appendRoot : null, appendReady]);
         if (signature === rendered) { locate(); return; }
+        locate();
         rendered = signature; card.replaceChildren();
         if (!goal) { card.remove(); live.element.remove(); live.badge.remove(); return; }
+        card.dataset.goalCardGoal = goal.id;
         const title = document.createElement('header'); title.textContent = '\u25ce Goal';
         const objective = document.createElement('p'); objective.textContent = goal.objective;
         card.append(title, objective);
@@ -280,5 +292,5 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     });
     if (chat) observer?.observe(chat, { childList: true, subtree: true });
     select();
-    return { dispose() { disposed = true; detachSendBlock?.(); resumes.dispose(); clearInterval(timer); observer?.disconnect(); editor?.remove(); card.remove(); live.element.remove(); live.badge.remove(); button.remove(); style.remove(); } };
+    return { dispose() { disposed = true; detachUserCards?.(); detachSendBlock?.(); resumes.dispose(); clearInterval(timer); observer?.disconnect(); editor?.remove(); card.remove(); live.element.remove(); live.badge.remove(); button.remove(); style.remove(); } };
 }

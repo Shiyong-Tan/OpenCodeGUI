@@ -8625,6 +8625,7 @@ function shouldHideDcpUiMessage(message) {
     }
 
     function appendChatRenderRoot(root) {
+        window.__ocGoalPrepareRoot?.(root, activeSessionId);
         if (keyedChatRenderCapture) {
             keyedChatRenderCapture.appendChild(root);
             return true;
@@ -14389,6 +14390,10 @@ function appendMessageImages(parentEl, message) {
             return () => { if (window.__ocGoalSendBlock === lookup) { delete window.__ocGoalSendBlock; delete window.__ocGoalEnd; updateSendGate(); } };
         },
         refreshSendGate: () => updateSendGate(),
+        setUserCardRenderer: (prepare) => {
+            window.__ocGoalPrepareRoot = prepare;
+            return () => { if (window.__ocGoalPrepareRoot === prepare) delete window.__ocGoalPrepareRoot; };
+        },
         refresh: () => window.__oc?.renderFromState?.('goal-resume-presentation'),
         hasControlAppend: (sessionId, id) => {
             const s = getSessionState(sessionId, false), canonical = window.__ocGoalHost.canonicalId(sessionId, id);
