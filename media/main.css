@@ -2236,7 +2236,8 @@ button.send-btn:hover {
     background: var(--vscode-button-hoverBackground);
 }
 
-button.send-btn:disabled {
+button.send-btn:disabled,
+button.send-btn:disabled.has-quota {
     background: var(--vscode-button-secondaryBackground);
     color: var(--vscode-disabledForeground);
     cursor: not-allowed;

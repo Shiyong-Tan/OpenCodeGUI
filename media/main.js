@@ -2394,7 +2394,7 @@ function syncSendButtonBusyVisual() {
     const activeBusy = isActiveSessionBusy();
     const showsStopIcon = activeBusy && !appendInputMode;
     const goalWaiting = !!getGoalSendBlock();
-    sendBtn.innerHTML = goalWaiting ? '<span class="codicon codicon-history" aria-hidden="true"></span>' : showsStopIcon ? sendButtonStopIconHtml : sendButtonSendIconHtml;
+    sendBtn.innerHTML = showsStopIcon && !goalWaiting ? sendButtonStopIconHtml : sendButtonSendIconHtml;
     sendBtn.classList.toggle('is-busy', showsStopIcon && !goalWaiting);
     if (showsStopIcon) {
         sendBtn.classList.remove('has-quota');

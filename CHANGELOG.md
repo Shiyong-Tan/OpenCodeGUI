@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Keep the send arrow and button background visible while a running Goal disables sending, including when quota styling is active.
+
 - Keep Goal resume-control messages hidden after reload even when temporary identity mappings are gone or no assistant existed at Continue. Show a disabled waiting send button while the Goal is active, restoring normal sends after pause or completion.
 
 - Recover full main-agent Goal progress and final answers after the first chat round ends. Refresh on later native activity, replace interim text using real message identities, and persist only verified final history suffixes so reload cannot restore an old waiting message as the final answer.
