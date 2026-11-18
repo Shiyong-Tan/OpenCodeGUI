@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Show an enabled stop button during active Goals; clicking it uses the same scoped End goal command as the Goal card. Keep keyboard prompt submission blocked while the Goal runs.
+
 - Recover historical Goal resume-control identities from native records and retain their verified metadata in session snapshots, so controls remain hidden even when reload loses all Webview state or the current Goal has been cleared.
 
 - Keep the send arrow and button background visible while a running Goal disables sending, including when quota styling is active.

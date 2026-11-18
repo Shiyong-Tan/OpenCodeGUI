@@ -918,7 +918,9 @@ describe('B4S-R3 self-contained owner behavior matrices', () => {
     expect(source.match(/function handleChatContainerScroll\(\) \{/g) || []).toHaveLength(1);
     expect(source.match(/function handleSessionIdMessage\(message\) \{/g) || []).toHaveLength(1);
     expect(source.match(/function applyKeyedChatPresentationAliasMigration\(oldKey, newKey, sessionId\) \{/g) || []).toHaveLength(1);
-    expect(source.match(/sendBtn\.addEventListener\('click'/g) || []).toHaveLength(1);
+    // One capture delegate for Goal End, followed by the unchanged normal-send owner.
+    expect(source.match(/sendBtn\.addEventListener\('click'/g) || []).toHaveLength(2);
+    expect(source).toContain("sendBtn.addEventListener('click', handleGoalEndClick, { capture: true });");
     expect(source.match(/chatContainer\.addEventListener\('scroll'/g) || []).toHaveLength(1);
     expect(source.match(/case 'sessionId':/g) || []).toHaveLength(1);
     expect(source.match(/rekeyKeyedChatPresentation = \(oldKey, newKey, sessionId\) =>/g) || []).toHaveLength(1);

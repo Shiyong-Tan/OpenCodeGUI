@@ -58,7 +58,10 @@ Goal progress is independent of the chat turn's terminal lifecycle. A native par
 may finish a round while its Goal remains active. The Goal panel supplies a scoped,
 read-only send-block predicate to the ordinary composer gate. Active Goals and
 pending controls/final replies disable ordinary submission, including keyboard
-submission, without cancelling execution or disabling draft editing. Confirmed
+submission without disabling draft editing. A scoped composer End goal capability
+delegates button clicks to the existing Goal card's clear command and native identity
+fence. Active Goals show the normal stop SVG; pending/unknown controls stay disabled.
+The composer keyboard send path cannot invoke End goal. Confirmed
 pause/completion releases the predicate; a saved Goal waits for its initial native
 status read after reload. Continue control identities retain bounded local/native
 aliases independently of assistant availability. Their visibility survives reload
@@ -92,7 +95,7 @@ duplicate status lines or a second canonical writer. Completion clears this live
 activity presentation. No-active-workers never implies Goal complete; native state does.
 Completed user Goal cards retain their objective and criteria without action buttons
 or pause/end hints. The toolbar Goal entry opens a fresh Goal editor after completion.
-The Goal bundle budget is 29 KiB / 10 KiB gzip for full native reply ingestion,
+The Goal bundle budget is 30 KiB / 10 KiB gzip for full native reply ingestion,
 progress, reply projection, timing and child details;
 other bundle budgets remain unchanged.
 

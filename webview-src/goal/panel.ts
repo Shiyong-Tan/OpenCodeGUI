@@ -3,13 +3,14 @@ import { GoalProgress, goalProgressLabel } from './progress';
 import { GoalReplyReceiver, type GoalReplyHost } from './reply';
 import { parseGoalHistory } from '../../src/goal/GoalHistoryProtocol';
 import { parseGoal, parseGoalRuntime, goalCommand, type GoalState, type GoalAction, type GoalRuntime, type GoalActivity } from '../../src/goal/GoalProtocol';
+export interface GoalEndAction { canEnd(sessionId: string): boolean; end(sessionId: string): void }
 export interface GoalUiHost extends ResumeHost, GoalReplyHost {
     sessionId(): string; busy(): boolean;
     messages(): ReturnType<ResumeHost['messages']>;
     start(action: GoalAction): string | false;
     reveal?(messageId: string): void;
     canAppend?(controlId: string): boolean;
-    setSendBlock?(lookup: (sessionId: string) => string): () => void;
+    setSendBlock?(lookup: (sessionId: string) => string, end?: GoalEndAction): () => void;
     refreshSendGate?(): void;
     append?(controlId: string): void;
     renderSubagents?(container: HTMLElement, goalId: string, sessionId: string, rows: GoalActivity[]): boolean;
@@ -67,12 +68,13 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     let replyPending = false, replyError = '';
     let replyScopeRead: string | undefined;
     let goalStateChecked = false;
+    const canEnd = (id: string) => id === sessionId && goal?.status === 'active' && available && !pending && !starting && !error;
     const detachSendBlock = host.setSendBlock?.(id => {
         if (id !== sessionId) return '';
-        if (pending || starting || goal?.status === 'active' || (goal?.status === 'complete' && replyPending)) return 'Goal is running. Pause the Goal before sending another message.';
+        if (pending || starting || goal?.status === 'active' || (goal?.status === 'complete' && replyPending)) return 'Goal is running. End or pause it before sending another message.';
         if (!goalStateChecked && Object.keys(anchors).some(key => key.startsWith(id + ':'))) return 'Checking Goal status. Wait before sending another message.';
         return '';
-    });
+    }, { canEnd, end: id => { if (canEnd(id)) command({ kind: 'clear' }); } });
     const restoreHistory = (value: unknown) => {
         const history = parseGoalHistory(value, sessionId);
         let changed = false;

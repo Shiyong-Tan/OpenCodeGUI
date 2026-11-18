@@ -2389,14 +2389,28 @@ function getGoalSendBlock() {
     return window.__ocGoalSendBlock?.(activeSessionId) || '';
 }
 
+function canEndActiveGoal() {
+    return window.__ocGoalEnd?.canEnd(activeSessionId) === true;
+}
+
+function handleGoalEndClick(event) {
+    const sessionId = activeSessionId;
+    if (!window.__ocGoalEnd?.canEnd(sessionId)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.__ocGoalEnd.end(sessionId);
+}
+
 function syncSendButtonBusyVisual() {
     if (!sendBtn || !sendButtonSendIconHtml || !sendButtonStopIconHtml) return;
     const activeBusy = isActiveSessionBusy();
     const showsStopIcon = activeBusy && !appendInputMode;
     const goalWaiting = !!getGoalSendBlock();
-    sendBtn.innerHTML = showsStopIcon && !goalWaiting ? sendButtonStopIconHtml : sendButtonSendIconHtml;
-    sendBtn.classList.toggle('is-busy', showsStopIcon && !goalWaiting);
-    if (showsStopIcon) {
+    const goalEnd = canEndActiveGoal();
+    const stop = goalEnd || showsStopIcon && !goalWaiting;
+    sendBtn.innerHTML = stop ? sendButtonStopIconHtml : sendButtonSendIconHtml;
+    sendBtn.classList.toggle('is-busy', stop);
+    if (stop) {
         sendBtn.classList.remove('has-quota');
     }
 }
@@ -2424,9 +2438,10 @@ function updateSendGate() {
     const goalBlock = getGoalSendBlock();
     if (goalBlock) {
         sendBtn.dataset.goalBlocked = 'true';
-        sendBtn.disabled = true;
-        sendBtn.title = goalBlock;
-        sendBtn.setAttribute('aria-label', goalBlock);
+        const goalEnd = canEndActiveGoal();
+        sendBtn.disabled = !goalEnd;
+        sendBtn.title = goalEnd ? 'End goal' : goalBlock;
+        sendBtn.setAttribute('aria-label', sendBtn.title);
         setSendBlockedNotice(goalBlock);
         return;
     }
@@ -6139,7 +6154,7 @@ document.addEventListener('DOMContentLoaded', () => {
             vscode.postMessage({ type: 'ui-debug', payload: ['[TAB_SWITCH_MODE]', `to=${selectedMode}`, `displayValue=${modeSelect.value}`] });
             vscode.postMessage({ type: 'setMode', value: selectedMode });
         },
-        onSend: () => sendBtn.click(),
+        onSend: () => { if (!getGoalSendBlock()) sendBtn.click(); },
         onAppendInputChanged: updateSendGate
     });
     const usageEl = document.getElementById('header-usage');
@@ -14369,7 +14384,10 @@ function appendMessageImages(parentEl, message) {
         },
         hasMessage: (sessionId, id) => getSessionState(sessionId, false)?.messagesById?.has(id) === true,
         setResumeHidden: (lookup) => { window.__ocGoalResumeHidden = lookup; return () => { if (window.__ocGoalResumeHidden === lookup) delete window.__ocGoalResumeHidden; }; },
-        setSendBlock: (lookup) => { window.__ocGoalSendBlock = lookup; return () => { if (window.__ocGoalSendBlock === lookup) { delete window.__ocGoalSendBlock; updateSendGate(); } }; },
+        setSendBlock: (lookup, end) => {
+            window.__ocGoalSendBlock = lookup; window.__ocGoalEnd = end;
+            return () => { if (window.__ocGoalSendBlock === lookup) { delete window.__ocGoalSendBlock; delete window.__ocGoalEnd; updateSendGate(); } };
+        },
         refreshSendGate: () => updateSendGate(),
         refresh: () => window.__oc?.renderFromState?.('goal-resume-presentation'),
         hasControlAppend: (sessionId, id) => {
@@ -14550,6 +14568,7 @@ function appendMessageImages(parentEl, message) {
         if (!appendInputMode) void autoEditorContextController.refresh();
     });
     void autoEditorContextController.refresh();
+    sendBtn.addEventListener('click', handleGoalEndClick, { capture: true });
     sendBtn.addEventListener('click', () => {
         handlePrimarySendClick();
     });

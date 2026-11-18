@@ -1,4 +1,4 @@
-import { mountGoal, type GoalUiHost } from '../goal/panel';
+import { mountGoal, type GoalUiHost, type GoalEndAction } from '../goal/panel';
 class Element {
     id = ''; className = ''; textContent = ''; title = ''; disabled = false; type = ''; value = ''; maxLength = 0;
     dataset: Record<string, string> = {}; parentElement: Element | null = null; children: Element[] = [];
@@ -20,20 +20,32 @@ function fixture(saved: Record<string, string> = {}, renderSubagents?: GoalUiHos
     body.append(composer, chat); bubble.dataset.messageId = 'msg_A'; chat.append(bubble);
     let sessionId = 'ses_A', busy = false, appendAllowed = false;
     let sendBlock: ((id: string) => string) | undefined;
+    let endAction: GoalEndAction | undefined;
     let messages: ReturnType<GoalUiHost['messages']> = [{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } }];
     const document = { head, body, createElement: () => new Element(), querySelector: () => composer,
         getElementById: () => chat, querySelectorAll: () => chat.children.filter(n => n !== composer) } as unknown as Document;
     let receive!: (value: unknown) => void;
     const append = jest.fn(), send = jest.fn(), write = jest.fn(), writeResumes = jest.fn(), start = jest.fn(() => 'local-A');
     const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, currentAssistantId: () => 'tmp:new', canAppend: () => appendAllowed, append, renderSubagents, start,
-        setSendBlock: lookup => { sendBlock = lookup; return () => { sendBlock = undefined; }; } }, send,
+        setSendBlock: (lookup, end) => { sendBlock = lookup; endAction = end; return () => { sendBlock = undefined; endAction = undefined; }; } }, send,
         handler => receive = handler, { read: () => ({ ...saved }), write, writeResumes, readResumes: () => savedResumes });
     const answer = (fields: Record<string, unknown> = {}) => receive({ ...send.mock.calls.at(-1)![0], goal, supported: true, replyPending: false, ...fields, type: 'goalState' });
-    return { body, composer, chat, bubble, element: () => new Element(), send, write, writeResumes, start, append, sendBlock: (id = sessionId) => sendBlock?.(id) || '', allowAppend(value: boolean) { appendAllowed = value; }, mounted, answer, receive,
+    return { body, composer, chat, bubble, element: () => new Element(), send, write, writeResumes, start, append,
+        canEnd: (id = sessionId) => endAction?.canEnd(id) || false, end: (id = sessionId) => endAction?.end(id),
+        sendBlock: (id = sessionId) => sendBlock?.(id) || '', allowAppend(value: boolean) { appendAllowed = value; }, mounted, answer, receive,
         select(id: string) { sessionId = id; }, busy(value: boolean) { busy = value; }, messages(value: typeof messages) { messages = value.map(m => m.role === 'assistant' && !m.parentId && !m.parentID && !m.meta?.parentID ? { ...m, meta: { ...m.meta, parentID: 'msg_A' } } : m); } };
 }
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
+test('composer End goal uses the card clear command once, scoped to the current native Goal', () => {
+    const f = fixture({ 'ses_A:goal_A':'msg_A' }); expect(f.canEnd()).toBe(false); f.answer();
+    expect(f.canEnd()).toBe(true); expect(f.canEnd('ses_B')).toBe(false);
+    const before = f.send.mock.calls.length; f.end('ses_B'); expect(f.send).toHaveBeenCalledTimes(before);
+    f.end(); expect(f.send.mock.calls.at(-1)![0]).toMatchObject({ type:'goalCommand', sessionId:'ses_A', action:{ kind:'clear' }, expectedGoalId:'goal_A' });
+    expect(f.canEnd()).toBe(false); f.end(); expect(f.send).toHaveBeenCalledTimes(before+1);
+    f.answer({ goal:null }); expect(f.canEnd()).toBe(false); expect(f.sendBlock()).toBe('');
+    expect(f.start).not.toHaveBeenCalled(); f.mounted.dispose(); expect(f.canEnd()).toBe(false);
+});
 test('native Goal execution blocks ordinary sends across idle rounds and reload, and pause or completion releases it', () => {
     const f = fixture({ 'ses_A:goal_A': 'msg_A' });
     expect(f.sendBlock()).toContain('Checking Goal status'); f.answer();

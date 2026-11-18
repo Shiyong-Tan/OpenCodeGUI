@@ -10,21 +10,34 @@ test('the actual send guard blocks keyboard and button submissions during a Goal
     expect(post).not.toHaveBeenCalled(); expect(cancel).not.toHaveBeenCalled();
 });
 
-test('the actual send button retains its arrow while disabled during a Goal then restores ordinary sending', () => {
-    let block = 'Goal is running'; const attributes = new Map<string, string>();
+test('the actual send button shows Goal stop, disables unknown or pending actions, and restores ordinary sending', () => {
+    let block = 'Goal is running', endReady = false; const attributes = new Map<string, string>();
     const button = { innerHTML: '', disabled: false, title: '', dataset: {} as Record<string,string>,
         classList: { toggle: jest.fn(), remove: jest.fn() },
         setAttribute: (k: string,v: string) => attributes.set(k,v), removeAttribute: (k: string) => attributes.delete(k) };
     const context = vm.createContext({ sendBtn: button, sendButtonSendIconHtml: 'SEND', sendButtonStopIconHtml: 'STOP',
-        getGoalSendBlock: () => block, isActiveSessionBusy: () => false, appendInputMode: null,
+        getGoalSendBlock: () => block, canEndActiveGoal: () => endReady, isActiveSessionBusy: () => false, appendInputMode: null,
         setSendBlockedNotice: jest.fn(), baselinePreparing: false,
         getModelStateController: () => ({ getModels: () => ['model'] }), getSessionState: () => ({}),
         activeSessionId: 'ses_A', getHeaderStateController: () => ({ isCompacting: () => false }), isSendBlockedByPendingState: () => false,
         SEND_BLOCK_NOTICE: 'pending', BASELINE_PREPARING_NOTICE: 'baseline', COMPACTION_RUNNING_NOTICE: 'compacting' });
     vm.runInContext(extractCurrentMainFunction('function syncSendButtonBusyVisual(') + '\n' + extractCurrentMainFunction('function updateSendGate('), context);
     context.updateSendGate(); expect(button.disabled).toBe(true); expect(button.innerHTML).toBe('SEND');
-    expect(button.title).toBe(block); block = ''; context.updateSendGate();
+    expect(button.title).toBe(block); endReady = true; context.updateSendGate();
+    expect(button.disabled).toBe(false); expect(button.innerHTML).toBe('STOP'); expect(button.title).toBe('End goal');
+    expect(button.classList.toggle).toHaveBeenLastCalledWith('is-busy', true);
+    endReady = false; context.updateSendGate(); expect(button.disabled).toBe(true);
+    block = ''; context.updateSendGate();
     expect(button.disabled).toBe(false); expect(button.innerHTML).toBe('SEND'); expect(button.title).toBe(''); expect(attributes.has('aria-label')).toBe(false);
+});
+
+test('Goal stop click delegates to End goal and never falls through to normal send or session cancellation', () => {
+    const end = jest.fn(), preventDefault = jest.fn(), stopImmediatePropagation = jest.fn();
+    const context = vm.createContext({ activeSessionId:'ses_A', window:{ __ocGoalEnd:{ canEnd:(id: string)=>id==='ses_A', end } } });
+    vm.runInContext(extractCurrentMainFunction('function handleGoalEndClick('),context);
+    context.handleGoalEndClick({preventDefault,stopImmediatePropagation});
+    expect(end).toHaveBeenCalledWith('ses_A'); expect(preventDefault).toHaveBeenCalledTimes(1); expect(stopImmediatePropagation).toHaveBeenCalledTimes(1);
+    context.activeSessionId='ses_B'; context.handleGoalEndClick({preventDefault,stopImmediatePropagation}); expect(end).toHaveBeenCalledTimes(1);
 });
 
 test('the actual render projection suppresses retired Goal progress and the linked resume control, leaving canonical history intact', () => {

@@ -18,6 +18,6 @@ describe('composer input production ownership', () => {
     expect(source).toContain('session.appendComposerDrafts.set(appendInputMode.rootUserKey, value);');
     expect(source).toContain('if (session) session.inputDraft = value;');
     expect(source).toContain('onExitAppend: () => exitAppendInputMode({ restoreDraft: true })');
-    expect(source).toContain('onSend: () => sendBtn.click()');
+    expect(source).toContain('onSend: () => { if (!getGoalSendBlock()) sendBtn.click(); }');
   });
 });
