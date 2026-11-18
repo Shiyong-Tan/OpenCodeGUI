@@ -61,7 +61,11 @@ pending controls/final replies disable ordinary submission, including keyboard
 submission without disabling draft editing. A scoped composer End goal capability
 delegates button clicks to the existing Goal card's clear command and native identity
 fence. Active Goals show the normal stop SVG; pending/unknown controls stay disabled.
-The composer keyboard send path cannot invoke End goal. Confirmed
+Explicit Append mode takes precedence over this stop capability: button/keyboard
+submission uses the existing append eligibility and routing, and never clears the
+Goal. Ordinary composer keyboard sends cannot invoke End goal. Edit goal opens a
+draft during execution; replacement remains fenced by the existing idle-turn
+admission check and becomes enabled when that check clears. Confirmed
 pause/completion releases the predicate; a saved Goal waits for its initial native
 status read after reload. Continue control identities retain bounded local/native
 aliases independently of assistant availability. Their visibility survives reload

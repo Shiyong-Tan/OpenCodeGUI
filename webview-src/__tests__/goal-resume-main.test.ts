@@ -3,7 +3,7 @@ const { extractCurrentMainFunction } = require('../../scripts/chat-window-adapti
 
 test('the actual send guard blocks keyboard and button submissions during a Goal without cancelling its execution', () => {
     const gate = jest.fn(), post = jest.fn(), cancel = jest.fn();
-    const context = vm.createContext({ getGoalSendBlock: () => 'Goal is running', updateSendGate: gate,
+    const context = vm.createContext({ appendInputMode:null, getGoalSendBlock: () => 'Goal is running', updateSendGate: gate,
         vscode: { postMessage: post }, cancelLocalTurn: cancel });
     vm.runInContext(extractCurrentMainFunction('    function handlePrimarySendClick('), context);
     context.handlePrimarySendClick(); expect(gate).toHaveBeenCalledTimes(1);
@@ -33,12 +33,34 @@ test('the actual send button shows Goal stop, disables unknown or pending action
 
 test('Goal stop click delegates to End goal and never falls through to normal send or session cancellation', () => {
     const end = jest.fn(), preventDefault = jest.fn(), stopImmediatePropagation = jest.fn();
-    const context = vm.createContext({ activeSessionId:'ses_A', window:{ __ocGoalEnd:{ canEnd:(id: string)=>id==='ses_A', end } } });
+    const context = vm.createContext({ appendInputMode:null, activeSessionId:'ses_A', window:{ __ocGoalEnd:{ canEnd:(id: string)=>id==='ses_A', end } } });
     vm.runInContext(extractCurrentMainFunction('function handleGoalEndClick('),context);
     context.handleGoalEndClick({preventDefault,stopImmediatePropagation});
     expect(end).toHaveBeenCalledWith('ses_A'); expect(preventDefault).toHaveBeenCalledTimes(1); expect(stopImmediatePropagation).toHaveBeenCalledTimes(1);
     context.activeSessionId='ses_B'; context.handleGoalEndClick({preventDefault,stopImmediatePropagation}); expect(end).toHaveBeenCalledTimes(1);
 });
+
+test('explicit Goal Append keeps its send arrow, keyboard submission and original append routing ahead of End goal', () => {
+    let allowed = true;
+    const append = jest.fn(() => true), end = jest.fn(), exit = jest.fn();
+    const attributes = new Map(), button = { innerHTML:'', disabled:false, title:'', dataset:{goalBlocked:'true'},
+        classList:{toggle:jest.fn(),remove:jest.fn()},setAttribute:(k: string,v: string)=>attributes.set(k,v),removeAttribute:(k: string)=>attributes.delete(k),click:jest.fn() };
+    const context = vm.createContext({sendBtn:button,sendButtonSendIconHtml:'SEND',sendButtonStopIconHtml:'STOP',activeSessionId:'ses_A',
+        window:{__ocGoalEnd:{canEnd:()=>true,end}},appendInputMode:{sessionId:'ses_A',rootUserKey:'msg_goal'},
+        getGoalSendBlock:()=> 'Goal is running', isActiveSessionBusy:()=>true,canSendAppendFromInput:()=>allowed,
+        submitAppendMessage:append,exitAppendInputMode:exit,input:{value:'Additional requirement'},setSendBlockedNotice:jest.fn(),SEND_BLOCK_NOTICE:'pending'});
+    for (const marker of ['function canEndActiveGoal(','function handleGoalEndClick(','function syncSendButtonBusyVisual(','function updateSendGate(','    function handlePrimarySendClick('])
+        vm.runInContext(extractCurrentMainFunction(marker),context);
+    context.updateSendGate(); expect(button.innerHTML).toBe('SEND'); expect(button.disabled).toBe(false); expect(button.title).toBe('');
+    const event = {preventDefault:jest.fn(),stopImmediatePropagation:jest.fn()}; context.handleGoalEndClick(event);
+    expect(event.stopImmediatePropagation).not.toHaveBeenCalled(); expect(end).not.toHaveBeenCalled();
+    button.click.mockImplementation(()=>context.handlePrimarySendClick());
+    vm.runInContext('this.keyboardSend = '+extractCurrentMainFunction('        onSend: () => {').replace('onSend:',''),context);
+    context.keyboardSend(); expect(append).toHaveBeenCalledWith('ses_A','msg_goal','Additional requirement'); expect(exit).toHaveBeenCalledTimes(1);
+    allowed=false; context.updateSendGate(); expect(button.disabled).toBe(true); context.handlePrimarySendClick(); expect(append).toHaveBeenCalledTimes(1);
+    expect(end).not.toHaveBeenCalled();
+});
+
 
 test('the actual render projection suppresses retired Goal progress and the linked resume control, leaving canonical history intact', () => {
     const records = [{ id: 'msg_goal', role: 'user', text: 'Goal' }, { id: 'msg_old', role: 'assistant', text: 'Original final' },

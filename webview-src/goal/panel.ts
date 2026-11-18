@@ -130,6 +130,11 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     const render = () => {
         resumes.sync();
         host.refreshSendGate?.();
+        const apply = editor?.querySelector<HTMLButtonElement>('.oc-goal-primary');
+        if (apply) {
+            apply.disabled = pending || host.busy() || !!error;
+            apply.title = host.busy() ? 'Finish the current turn and leave Append mode before applying changes.' : '';
+        }
         if (goal) live.update(goal, runtime, error || replyError, Date.now(), replyPending);
         button.dataset.active = String(!!goal && goal.status !== 'complete');
         button.disabled = pending || !!error || !available || (!goal && host.busy());
@@ -152,7 +157,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
 
         if (goal.status === 'active') actions.append(actionButton('Pause', { kind: 'pause' }));
         if (goal.status === 'paused') actions.append(actionButton('Continue', { kind: 'resume' }));
-        const edit = document.createElement('button'); edit.textContent = 'Edit goal'; edit.disabled = pending || host.busy() || !!error; edit.onclick = () => openEditor();
+        const edit = document.createElement('button'); edit.textContent = 'Edit goal'; edit.disabled = pending || !!error; edit.onclick = () => openEditor();
         actions.append(edit, actionButton('End goal', { kind: 'clear' }));
         const hint = document.createElement('small'); hint.textContent = 'Pause / End stops automatic continuation; running tools and processes may continue.';
         card.append(actions, hint); locate();
@@ -175,7 +180,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         send({ type: 'goalCommand', sessionId, requestId: nextRequest(), action, expectedGoalId: goal?.id }); render();
     };
     const openEditor = () => {
-        if (!available || pending || host.busy()) return;
+        if (!available || pending || (host.busy() && (!goal || goal.status === 'complete'))) return;
         const target = sessionId, editingGoalId = goal?.id ?? null;
         const editing = !!goal && goal.status !== 'complete';
         const composer = document.querySelector('.input-container');
@@ -192,6 +197,9 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const feedback = document.createElement('p'); feedback.setAttribute('role', 'alert');
         const actions = document.createElement('div'); actions.className = 'oc-goal-actions';
         const start = document.createElement('button'); start.type = 'button'; start.className = 'oc-goal-primary'; start.textContent = editing ? 'Replace and start' : 'Start goal';
+        start.disabled = host.busy();
+        start.title = host.busy() ? 'Finish the current turn and leave Append mode before applying changes.' : '';
+        if (editing) note.textContent = 'Applying changes replaces and restarts the Goal. Wait for the current turn to finish and leave Append mode first. ' + note.textContent;
         start.onclick = () => {
             if (target !== sessionId || target !== host.sessionId() || host.busy()) { feedback.textContent = 'Wait until this conversation is idle.'; return; }
             if (editingGoalId !== (goal?.id ?? null)) { feedback.textContent = 'Goal changed. Close and reopen the editor.'; return; }

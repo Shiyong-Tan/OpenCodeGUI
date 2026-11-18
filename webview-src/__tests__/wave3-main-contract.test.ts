@@ -1191,7 +1191,7 @@ describe('B4S-E4 named owner mutation rejection', () => {
     if (!/rekeyKeyedChatPresentation = \(oldKey, newKey, sessionId\) => \{\s*return applyKeyedChatPresentationAliasMigration\(oldKey, newKey, sessionId\);\s*\};/.test(candidate)) errors.push('assignment:alias-boolean');
     const frozen = [
       // Goal blocks ordinary submissions between execution rounds; normal-send matrices remain unchanged.
-      ['body:primary', 'function handlePrimarySendClick(goalRequest)', 'e1f240e02640be6e3af255ddc82be076511f299b876a06be1f467670b9c2a284'],
+      ['body:primary', 'function handlePrimarySendClick(goalRequest)', 'ab8b01ab6c262b9d53cb6e755d307e61d6092d68ca951c170b8d181811ca8117'],
       ['body:scroll', 'function handleChatContainerScroll()', '37199bab4bed5022e619960dd29f95f5b1ebffa4c64ff567005e6fa4bee93e85'],
       ['body:alias', 'function applyKeyedChatPresentationAliasMigration(', '013e6cad3d3bf432449d48b1488d9f95c9f636caee5dd82cb362bb81bf8741a1'],
     ];

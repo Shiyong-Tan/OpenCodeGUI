@@ -2390,12 +2390,12 @@ function getGoalSendBlock() {
 }
 
 function canEndActiveGoal() {
-    return window.__ocGoalEnd?.canEnd(activeSessionId) === true;
+    return !appendInputMode && window.__ocGoalEnd?.canEnd(activeSessionId) === true;
 }
 
 function handleGoalEndClick(event) {
     const sessionId = activeSessionId;
-    if (!window.__ocGoalEnd?.canEnd(sessionId)) return;
+    if (appendInputMode || !window.__ocGoalEnd?.canEnd(sessionId)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     window.__ocGoalEnd.end(sessionId);
@@ -2435,7 +2435,7 @@ function canSendAppendFromInput() {
 function updateSendGate() {
     if (!sendBtn) return;
     syncSendButtonBusyVisual();
-    const goalBlock = getGoalSendBlock();
+    const goalBlock = appendInputMode ? '' : getGoalSendBlock();
     if (goalBlock) {
         sendBtn.dataset.goalBlocked = 'true';
         const goalEnd = canEndActiveGoal();
@@ -6154,7 +6154,7 @@ document.addEventListener('DOMContentLoaded', () => {
             vscode.postMessage({ type: 'ui-debug', payload: ['[TAB_SWITCH_MODE]', `to=${selectedMode}`, `displayValue=${modeSelect.value}`] });
             vscode.postMessage({ type: 'setMode', value: selectedMode });
         },
-        onSend: () => { if (!getGoalSendBlock()) sendBtn.click(); },
+        onSend: () => { if (appendInputMode || !getGoalSendBlock()) sendBtn.click(); },
         onAppendInputChanged: updateSendGate
     });
     const usageEl = document.getElementById('header-usage');
@@ -14422,7 +14422,7 @@ function appendMessageImages(parentEl, message) {
     };
     function handlePrimarySendClick(goalRequest) {
         const goalAction = goalRequest && ['set', 'resume'].includes(goalRequest.kind) ? goalRequest : undefined;
-        if (!goalAction && getGoalSendBlock()) { updateSendGate(); return; }
+        if (!goalAction && !appendInputMode && getGoalSendBlock()) { updateSendGate(); return; }
         if (appendInputMode) {
             if (!canSendAppendFromInput()) {
                 updateSendGate();

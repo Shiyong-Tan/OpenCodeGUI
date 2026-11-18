@@ -12,7 +12,13 @@ class Element {
     insertBefore(node: Element, before: Element | null = null) { node.remove(); const i = before ? this.children.indexOf(before) : -1; node.parentElement = this; this.children.splice(i < 0 ? this.children.length : i, 0, node); }
     remove() { const p = this.parentElement; if (p) p.children.splice(p.children.indexOf(this), 1); this.parentElement = null; }
     replaceChildren() { for (const c of this.children) c.parentElement = null; this.children = []; }
-    querySelector() { return null; }
+    querySelector(selector: string): Element | null {
+        for (const child of this.children) {
+            if (selector.startsWith('.') && child.className.split(' ').includes(selector.slice(1))) return child;
+            const nested = child.querySelector(selector); if (nested) return nested;
+        }
+        return null;
+    }
 }
 const goal = { id: 'goal_A', objective: '<script> must remain text', status: 'active', rounds: 1, maxRounds: 50, updatedAt: 10 };
 function fixture(saved: Record<string, string> = {}, renderSubagents?: GoalUiHost['renderSubagents'], savedResumes: unknown = []) {
@@ -45,6 +51,18 @@ test('composer End goal uses the card clear command once, scoped to the current 
     expect(f.canEnd()).toBe(false); f.end(); expect(f.send).toHaveBeenCalledTimes(before+1);
     f.answer({ goal:null }); expect(f.canEnd()).toBe(false); expect(f.sendBlock()).toBe('');
     expect(f.start).not.toHaveBeenCalled(); f.mounted.dispose(); expect(f.canEnd()).toBe(false);
+});
+
+test('a running Goal can be edited as a draft while replacement waits for the current turn to finish', () => {
+    const f=fixture({'ses_A:goal_A':'msg_A'}); f.busy(true); f.answer();
+    const card=f.bubble.children[0], actions=card.children.find(c=>c.className==='oc-goal-actions')!;
+    const edit=actions.children.find(c=>c.textContent==='Edit goal')!; expect(edit.disabled).toBe(false); edit.onclick!();
+    const editor=f.composer.children.find(c=>c.className.includes('oc-goal-editor'))!;
+    expect(editor).toBeDefined(); const apply=editor.querySelector('.oc-goal-primary')!; expect(apply.disabled).toBe(true);
+    expect(apply.title).toContain('current turn'); expect(f.start).not.toHaveBeenCalled();
+    apply.onclick!(); expect(f.start).not.toHaveBeenCalled();
+    f.busy(false); jest.advanceTimersByTime(1000); expect(apply.disabled).toBe(false); expect(apply.title).toBe('');
+    f.mounted.dispose();
 });
 test('native Goal execution blocks ordinary sends across idle rounds and reload, and pause or completion releases it', () => {
     const f = fixture({ 'ses_A:goal_A': 'msg_A' });
