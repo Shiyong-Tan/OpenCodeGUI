@@ -1,6 +1,7 @@
 import { GoalResumePresentation, type ResumeHost, type ResumeLink, type GoalReplyView } from './resume-presentation';
 import { GoalProgress, goalProgressLabel } from './progress';
 import { GoalReplyReceiver, type GoalReplyHost } from './reply';
+import { parseGoalHistory } from '../../src/goal/GoalHistoryProtocol';
 import { parseGoal, parseGoalRuntime, goalCommand, type GoalState, type GoalAction, type GoalRuntime, type GoalActivity } from '../../src/goal/GoalProtocol';
 export interface GoalUiHost extends ResumeHost, GoalReplyHost {
     sessionId(): string; busy(): boolean;
@@ -72,6 +73,16 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         if (!goalStateChecked && Object.keys(anchors).some(key => key.startsWith(id + ':'))) return 'Checking Goal status. Wait before sending another message.';
         return '';
     });
+    const restoreHistory = (value: unknown) => {
+        const history = parseGoalHistory(value, sessionId);
+        let changed = false;
+        for (const proof of history) if (proof.kind === 'root' && host.messages().some(m => m.role === 'user' &&
+            (host.canonicalId?.(sessionId, m.id) || m.id) === proof.id) && !anchors[sessionId + ':' + proof.goalId]) {
+            anchors[sessionId + ':' + proof.goalId] = proof.id; changed = true;
+        }
+        if (changed) storage.write(anchors);
+        resumes.restoreHistory(history, sessionId);
+    };
     const generation = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     const nextRequest = () => request = `goal-${generation}-${++serial}`;
     const read = () => {
@@ -81,6 +92,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const root = rootId && (host.canonicalId?.(sessionId, rootId) || rootId);
         replyScopeRead = goal && root?.startsWith('msg_') ? goal.id : undefined;
         send({ type: 'goalRead', sessionId, requestId: nextRequest(),
+            historyUserIds: host.messages().filter(m => m.role === 'user').map(m => host.canonicalId?.(sessionId, m.id) || m.id).filter(id => id.startsWith('msg_')).slice(-32),
             ...(goal && root?.startsWith('msg_') ? { goalId: goal.id, rootId: root, replyVersion: replies.version(goal.id) } : {}) });
     };
     const locate = () => {
@@ -209,11 +221,15 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     receive(value => {
         if (!value || typeof value !== 'object') return;
         const m = value as Record<string, unknown>; select();
+        if (m.type === 'sessionData' && m.sessionId === sessionId) {
+            restoreHistory((m.meta as Record<string, unknown> | undefined)?.goalHistory); lastRead = 0; return;
+        }
         if (m.type === 'goalReplyChanged' && m.sessionId === sessionId) { if (Date.now() - lastRead >= 1000) read(); else lastRead = 0; return; }
         if (m.type !== 'goalState' || m.sessionId !== sessionId || m.requestId !== request) return;
         request = '';
         if (typeof m.error === 'string') { error = m.error; pending = false; starting = false; render(); return; }
         try {
+            restoreHistory(m.goalHistory);
             const next = parseGoal(m.goal);
             if (goal && next?.id === goal.id && next.updatedAt < goal.updatedAt) { read(); return; }
             const acknowledgedStart = !!(pendingAnchor && next && (pendingGoalStart !== undefined

@@ -65,6 +65,14 @@ aliases independently of assistant availability. Their visibility survives reloa
 without transient identity maps; explicit appended user requirements stay visible.
 No message is hidden by matching `/goal resume` text.
 
+`GoalHistoryReader` verifies up to 32 visible native user IDs per observation using
+immutable synthetic-record source/Goal metadata, including after the current Goal
+is cleared. A per-binding cache bounds repeat reads. The snapshot owner retains
+these proofs in `sessionData.meta.goalHistory` without rewriting sealed messages,
+timeline or undo data, and preserves them against stale snapshot writes. Hydration
+restores control visibility and original native Goal anchors even when all VS Code
+Webview state is missing. Ordinary user messages with identical text stay visible.
+
 A native parent may finish its reply while a background child continues.
 `GoalRuntime` reads only
 active sessions with proven workspace/ancestry, projects bounded recent tool names

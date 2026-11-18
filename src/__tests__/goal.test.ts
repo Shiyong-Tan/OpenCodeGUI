@@ -82,3 +82,12 @@ test('capability uses Goal RPC even when command catalog omits it; no session is
     expect(calls[0].body).toEqual({ input: { sessionID: '' } });
     await expect(adapter.command('ses_A', { kind: 'set', objective: 'Work', expectedGoalId: 'old' })).rejects.toThrow('Goal changed');
 });
+
+test('Goal observation bounds candidate IDs and returns historic proof even without a current Goal', async () => {
+    const goalHistory = [{ sessionId:'ses_A', id:'msg_resume', goalId:'goal_old', kind:'resume' as const }];
+    const read = jest.fn(async () => ({ supported:true, goal:null, goalHistory })), post = jest.fn();
+    const controller = new GoalCommandController({ read, command:jest.fn() });
+    await controller.handle({ type:'goalRead', sessionId:'ses_A', requestId:'history', historyUserIds:[false,'bad',...Array.from({length:40},(_,i)=>'msg_'+i)] }, post);
+    expect(read).toHaveBeenCalledWith('ses_A', undefined, Array.from({length:32},(_,i)=>'msg_'+(i+8)));
+    expect(post.mock.calls[0][0].goalHistory).toEqual(goalHistory);
+});

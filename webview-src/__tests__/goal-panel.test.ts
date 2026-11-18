@@ -50,6 +50,14 @@ test('unsupported service does not leave an old saved Goal blocking ordinary mes
     const f = fixture({ 'ses_A:goal_A': 'msg_A' }); f.answer({ supported: false, goal: null });
     expect(f.sendBlock()).toBe(''); f.mounted.dispose();
 });
+
+test('native history restores the Goal root without any saved Webview state and requests its full reply', () => {
+    const f = fixture();
+    f.answer({ replyPending: undefined, goalHistory: [{ sessionId:'ses_A', id:'msg_A', goalId:'goal_A', kind:'root' }] });
+    expect(f.write).toHaveBeenCalledWith({ 'ses_A:goal_A':'msg_A' });
+    expect(f.send.mock.calls.at(-1)![0]).toMatchObject({ goalId:'goal_A', rootId:'msg_A', historyUserIds:['msg_A'] });
+    f.mounted.dispose();
+});
 test('Goal card restores to the original message, uses text content and preserves stable DOM on unchanged reads', () => {
     const f = fixture({ 'ses_A:goal_A': 'local-A' }); f.answer();
     const card = f.bubble.children[0]; expect(card.className).toBe('oc-goal');

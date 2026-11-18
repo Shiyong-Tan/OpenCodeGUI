@@ -53,6 +53,17 @@ test('resume control registration survives reload even before either assistant i
     const links = JSON.parse(JSON.stringify(f.save.mock.calls.at(-1)![0])); f.view.dispose();
     const restored = fixture(links); expect(restored.lookup('ses_A', 'local-resume', 'user')).toBe(true); restored.view.dispose();
 });
+
+test('snapshot-native proof hides a historic resume with completely empty Webview state and no current Goal', () => {
+    const f = fixture(); f.messages([{ id:'msg_goal', role:'user' }, { id:'msg_resume', role:'user', text:'/goal resume' },
+        { id:'msg_manual', role:'user', text:'/goal resume' }]);
+    f.view.restoreHistory([{ sessionId:'ses_A', id:'msg_resume', goalId:'goal_A', kind:'resume' },
+        { sessionId:'ses_A', id:'msg_goal', goalId:'goal_A', kind:'root' }], 'ses_A');
+    expect(f.lookup('ses_A','msg_resume','user')).toBe(true); expect(f.lookup('ses_A','msg_goal','user')).toBe(false);
+    expect(f.lookup('ses_A','msg_manual','user')).toBe(false);
+    f.view.restoreHistory([{ sessionId:'ses_B', id:'msg_manual', goalId:'goal_A', kind:'resume' }], 'ses_B');
+    expect(f.lookup('ses_A','msg_manual','user')).toBe(false); f.view.dispose();
+});
 test('native final replaces all Goal intermediates, survives reload, and unrelated prompts remain independent', () => {
     const f = fixture(); f.view.observe(goal(), 'msg_goal', 1000, 1000);
     f.current('msg_final', 'msg_goal');

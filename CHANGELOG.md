@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Recover historical Goal resume-control identities from native records and retain their verified metadata in session snapshots, so controls remain hidden even when reload loses all Webview state or the current Goal has been cleared.
+
 - Keep the send arrow and button background visible while a running Goal disables sending, including when quota styling is active.
 
 - Keep Goal resume-control messages hidden after reload even when temporary identity mappings are gone or no assistant existed at Continue. Show a disabled waiting send button while the Goal is active, restoring normal sends after pause or completion.

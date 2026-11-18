@@ -1,6 +1,7 @@
 import { supervisorRecoveryCandidate } from './supervisor/SupervisorHistoryRecovery';
 import { appendGoalReply, preserveGoalReplySuffix } from './goal/GoalReplySnapshot';
 import { isPendingGoalReply } from './goal/GoalReplyProtocol';
+import { retainGoalHistory } from './goal/GoalHistoryProtocol';
 import type { SupervisorRound } from './supervisor/SupervisorRoundStore';
 import { SupervisorRoundCoordinator } from './supervisor/SupervisorRoundCoordinator';
 import { SupervisorPanelController } from './supervisor/SupervisorPanelController';
@@ -4829,8 +4830,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             log: (message) => this.uiDebugChannel.appendLine(message)
         });
         this.utilityCommandHandler = createUtilityCommandHandler({
-            goals: { read: async (id, scope) => {
-                    const result = await this.client.readGoal(id, scope);
+            goals: { read: async (id, scope, historyIds) => {
+                    const result = await this.client.readGoal(id, scope, historyIds);
+                    if (result.goalHistory?.length) {
+                        try { await this.getSnapshotStore().updateAtomic(id, snapshot => retainGoalHistory(snapshot, id, result.goalHistory)); }
+                        catch (error) { this.uiDebugChannel.appendLine(`EXT: goal.history.persist.failed | sessionId=${id} | error=${String(error)}`); }
+                    }
                     if (result.reply?.closed) {
                         try { await this.getSnapshotStore().updateAtomic(id, snapshot => appendGoalReply(snapshot, result.reply!)); }
                         catch (error) { this.uiDebugChannel.appendLine(`EXT: goal.reply.persist.failed | sessionId=${id} | error=${String(error)}`); }

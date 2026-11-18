@@ -1,7 +1,7 @@
 import type { GoalAction, GoalSnapshot } from './GoalProtocol';
 import type { GoalReplyScope } from './GoalReplyProtocol';
 export interface GoalCommandHost {
-    read(sessionId: string, scope?: GoalReplyScope): Promise<GoalSnapshot>;
+    read(sessionId: string, scope?: GoalReplyScope, historyIds?: string[]): Promise<GoalSnapshot>;
     command(sessionId: string, action: GoalAction, expectedGoalId?: string): Promise<void>;
 }
 /** Per-session single-flight commands. Selection never owns or cancels server work. */
@@ -27,7 +27,8 @@ export class GoalCommandController {
             const scoped = typeof data.goalId === 'string' && data.goalId.length > 0 && data.goalId.length < 256 &&
                 typeof data.rootId === 'string' && /^msg_[\w-]{1,252}$/.test(data.rootId);
             const scope = scoped ? { goalId: data.goalId as string, rootId: data.rootId as string } : undefined;
-            const snapshot = scope ? await this.host.read(sessionId, scope) : await this.host.read(sessionId);
+            const historyIds = Array.isArray(data.historyUserIds) ? data.historyUserIds.filter((id): id is string => typeof id === 'string' && /^msg_[\w-]{1,252}$/.test(id)).slice(-32) : [];
+            const snapshot = historyIds.length ? await this.host.read(sessionId, scope, historyIds) : scope ? await this.host.read(sessionId, scope) : await this.host.read(sessionId);
             const reply = snapshot.reply?.version === data.replyVersion ? undefined : snapshot.reply;
             post({ type: 'goalState', sessionId, requestId, ...snapshot, ...(snapshot.reply ? { reply, replyPending: !snapshot.reply.closed } : {}) });
         } catch (error) {

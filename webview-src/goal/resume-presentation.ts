@@ -1,5 +1,6 @@
 import type { GoalState } from '../../src/goal/GoalProtocol';
 import type { GoalReply } from '../../src/goal/GoalReplyProtocol';
+import { parseGoalHistory } from '../../src/goal/GoalHistoryProtocol';
 import { formatProcessingDuration } from '../rendering/processing-time';
 import { goalElapsed, observeGoalClock, type GoalClock } from './clock';
 export interface GoalMessage {
@@ -91,6 +92,15 @@ export class GoalResumePresentation {
         const assistantId = this.host.currentAssistantId?.() || undefined;
         this.links.push({ sessionId: this.host.sessionId(), goalId, controlId, previousId, assistantId });
         this.links = this.links.slice(-256); this.save(this.links); this.sync();
+    }
+    restoreHistory(value: unknown, sessionId: string): void {
+        if (sessionId !== this.host.sessionId()) return;
+        let changed = false;
+        for (const proof of parseGoalHistory(value, sessionId)) {
+            if (proof.kind !== 'resume' || this.links.some(l => l.sessionId === sessionId && l.controlId === proof.id)) continue;
+            this.links.push({ sessionId, goalId: proof.goalId, controlId: proof.id }); changed = true;
+        }
+        if (changed) { this.links = this.links.slice(-256); this.save(this.links); this.sync(); this.host.refresh?.(); }
     }
     sync(): void {
         const before = JSON.stringify([this.links, this.views]);

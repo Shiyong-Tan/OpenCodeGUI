@@ -1,4 +1,5 @@
 import type { GoalReply } from './GoalReplyProtocol';
+import type { GoalHistoryIdentity } from './GoalHistoryProtocol';
 /** Server owns execution; these values are read-only UI projections. */
 export interface GoalState {
     id: string; objective: string; status: 'active' | 'paused' | 'complete';
@@ -14,7 +15,7 @@ export interface GoalRuntime {
     goalId: string; observedAt: number; available: boolean; parentRunning: boolean;
     children: GoalActivity[]; parent?: GoalActivity;
 }
-export interface GoalSnapshot { supported: boolean; goal: GoalState | null; runtime?: GoalRuntime; reply?: GoalReply; replyError?: string }
+export interface GoalSnapshot { supported: boolean; goal: GoalState | null; runtime?: GoalRuntime; reply?: GoalReply; replyError?: string; goalHistory?: GoalHistoryIdentity[] }
 export function parseGoal(value: unknown): GoalState | null {
     if (value === null) return null;
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Goal response');

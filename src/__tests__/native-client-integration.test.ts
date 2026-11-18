@@ -541,6 +541,16 @@ test('a completed Goal can read the full later native final without reopening th
     expect(client.turnFinishedBySession.has('ses_A')).toBe(true); expect(start).not.toHaveBeenCalled();
     expect(native.sessions.admit).not.toHaveBeenCalled(); expect(client.requestJson).not.toHaveBeenCalled();
 });
+
+test('cleared Goal still verifies historic native controls without admitting or restarting execution', async () => {
+    const { client, native } = harness();
+    (native.transport as any).request = jest.fn(async () => ({ output: null }));
+    (native.sessions as any).message = jest.fn(async () => message({ id:'msg_resume', type:'synthetic', time:{ created:1000 },
+        metadata:{ source:'goal', goalID:'goal_old' } }, 'ses_A'));
+    const result = await client.readGoal('ses_A', undefined, ['msg_resume']);
+    expect(result).toMatchObject({ goal:null, goalHistory:[{ sessionId:'ses_A', id:'msg_resume', goalId:'goal_old', kind:'resume' }] });
+    expect(native.sessions.admit).not.toHaveBeenCalled();
+});
 test('Goal observations continue after chat final without reopening, polling a model or reviving legacy subagent state', async () => {
     const { client, goal, request } = goalObservationFixture();
     const finished = client.turnFinishedBySession; finished.add('ses_A');
