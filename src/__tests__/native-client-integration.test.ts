@@ -525,6 +525,22 @@ function goalObservationFixture() {
     f.native.controls.active.mockResolvedValue({ ses_child: 'running' });
     return { ...f, goal, request };
 }
+
+test('a completed Goal can read the full later native final without reopening the sealed original turn', async () => {
+    const { client, native } = harness();
+    client.turnFinishedBySession.add('ses_A');
+    const start = jest.spyOn(client, 'startTurnWithOp');
+    (native.transport as any).request = jest.fn(async () => ({ output: { id: 'goal_A', objective: 'Finish', status: 'complete', rounds: 2, maxRounds: 50, updatedAt: 5000 } }));
+    const records = [message({ id: 'msg_root', type: 'synthetic', time: { created: 1000 }, metadata: { source: 'goal', goalID: 'goal_A' } }, 'ses_A'),
+        message({ id: 'msg_final', type: 'assistant', time: { created: 2000 }, content: [{ type: 'text', text: 'The real complete final report.' }] }, 'ses_A'),
+        message({ id: 'msg_idle', type: 'idle', outcome: 'succeeded', time: { created: 3000 } }, 'ses_A')];
+    (native.sessions as any).message = jest.fn(async () => records[0]);
+    (native.sessions as any).messages = jest.fn(async () => ({ items: [...records].reverse() }));
+    const result = await client.readGoal('ses_A', { goalId: 'goal_A', rootId: 'msg_root' });
+    expect(result.reply).toMatchObject({ id: 'msg_final', text: 'The real complete final report.', closed: true });
+    expect(client.turnFinishedBySession.has('ses_A')).toBe(true); expect(start).not.toHaveBeenCalled();
+    expect(native.sessions.admit).not.toHaveBeenCalled(); expect(client.requestJson).not.toHaveBeenCalled();
+});
 test('Goal observations continue after chat final without reopening, polling a model or reviving legacy subagent state', async () => {
     const { client, goal, request } = goalObservationFixture();
     const finished = client.turnFinishedBySession; finished.add('ses_A');

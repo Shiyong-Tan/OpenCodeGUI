@@ -78,6 +78,11 @@ without reviving finalized messages, registering children or changing snapshots.
 Goal reply replacement is keyed by session, Goal and explicit message ancestry;
 it only filters presentation candidates. Clock accounting follows the Goal across
 its turns, excludes observed pauses and never borrows another session's reply time.
+Later native Goal replies are distinct native message identities, not a reopening
+of the sealed original generation. Their full text enters the same message store
+only after explicit session/Goal-root and ordered-suffix proof. Foreground ownership,
+hidden/undo state and request generations reject competing or stale writes. Sealed
+Goal suffix persistence uses the existing snapshot owner and keeps the old prefix.
 
 ### 2.5 Existing feature compatibility
 

@@ -1,4 +1,5 @@
 import { readGoalRuntime } from './goal/GoalRuntime';
+import { GoalReplyReader, type GoalReplyScope } from './goal/GoalReply';
 import { V2GoalAdapter } from './goal/V2GoalAdapter';
 import type { GoalAction, GoalSnapshot, GoalRuntime } from './goal/GoalProtocol';
 import { discoverNativeRequests } from './permissions/NativeRequestDiscovery';
@@ -255,7 +256,7 @@ export type CommitPendingTurnChangesOptions = {
 };
 
 export type ChatEvent = {
-    type: 'text' | 'session' | 'raw' | 'permission' | 'diff' | 'message' | 'appendUserMessage' | 'error' | 'tool' | 'toolPatch' | 'files' | 'assistantMessageMeta' | 'assistantPhase' | 'subagentTerminated' | 'questionOverlay' | 'questionChanged' | 'permissionRequest' | 'permissionReplied' | 'autoResumeStallWarn' | 'autoResumeStallClear' | 'autoResumeHardStop' | 'todoUpdate' | 'sessionUsage' | 'turnInFlight' | 'turnResolved' | 'backgroundActivityPulse' | 'serviceUnavailable' | 'serviceRecovered';
+    type: 'text' | 'session' | 'raw' | 'permission' | 'diff' | 'message' | 'appendUserMessage' | 'error' | 'tool' | 'toolPatch' | 'files' | 'assistantMessageMeta' | 'assistantPhase' | 'subagentTerminated' | 'questionOverlay' | 'questionChanged' | 'permissionRequest' | 'permissionReplied' | 'autoResumeStallWarn' | 'autoResumeStallClear' | 'autoResumeHardStop' | 'todoUpdate' | 'sessionUsage' | 'turnInFlight' | 'turnResolved' | 'backgroundActivityPulse' | 'serviceUnavailable' | 'serviceRecovered' | 'goalReplyChanged';
     text?: string;
     sessionId?: string;
     parentSessionId?: string;
@@ -5377,6 +5378,7 @@ export class OpenCodeClient {
     private protocolBinding?: ProtocolBinding;
     private nativeEvents?: V2EventIntegration;
     private nativeTools = new Map<string, Record<string, unknown>>();
+    private readonly goalReplies = new GoalReplyReader();
     private readonly inboxSteering = new InboxSteering(async () => { await this.ensureServer(); return this.protocolBinding; });
     private readonly nativeCompaction = new NativeCompaction(() => this.protocolBinding);
     public usesBackendCompactionModel(): boolean { return Boolean(this.nativeBackend); }
@@ -5386,6 +5388,7 @@ export class OpenCodeClient {
         this.protocolOwner?.invalidate(); this.protocolBinding = undefined; this.nativeEvents = undefined;
         this.nativeTools?.clear();
         this.nativeTextDeltaLengthsByPart?.clear();
+        this.goalReplies?.clear();
     }
     private async bindBackend(): Promise<void> {
         const directory = this.workspaceRoot, connection = await this.getServerConn();
@@ -5397,6 +5400,7 @@ export class OpenCodeClient {
             isCurrent: binding.isCurrent,
             session: info => this.handleClassifiedServerEvent('session.created', { info }, 'sse', 0),
             accepts: id => !this.turnFinishedBySession.has(id) && (this.turnStateBySession.has(id) || this.subagentToParentSessionMap.has(id)),
+            unowned: event => { if (this.goalReplies.shouldRefresh(event)) this.emitChatEvents([{ type: 'goalReplyChanged', sessionId: event.sessionId }]); },
             step: event => this.acceptNativeStep(event), text: event => this.acceptNativeText(event),
             tool: event => this.acceptNativeTool(event),
             delivered: (id, messageId) => this.acceptNativeDelivered(id, messageId),
@@ -5506,21 +5510,28 @@ export class OpenCodeClient {
             this.setCurrentTurnUserMsgId(sessionId, messageId, 'native-inbox-delivered');
         }
     }
-    public async readGoal(sessionId: string): Promise<GoalSnapshot> {
+    public async readGoal(sessionId: string, replyScope?: GoalReplyScope): Promise<GoalSnapshot> {
         const binding = this.protocolBinding;
         if (!binding) throw new Error('OpenCode service is not connected.');
         if (!binding.native) return { supported: false, goal: null };
         const adapter = new V2GoalAdapter(binding.native.transport);
         const result = await adapter.read(sessionId);
         if (this.protocolBinding !== binding || !binding.isCurrent()) throw new Error('OpenCode service changed; refresh Goal.');
-        if (!result.goal || result.goal.status === 'complete' || !sessionId) return result;
-        let runtime: GoalRuntime;
-        try { runtime = await readGoalRuntime(binding.native, sessionId, result.goal.id); }
-        catch { runtime = { goalId: result.goal.id, observedAt: Date.now(), available: false, parentRunning: false, children: [] }; }
+        if (!result.goal || !sessionId) return result;
+        if (result.goal.status === 'complete' && replyScope?.goalId !== result.goal.id) return result;
+        let runtime: GoalRuntime | undefined, reply: GoalSnapshot['reply'], replyError: string | undefined;
+        if (result.goal.status !== 'complete') {
+            try { runtime = await readGoalRuntime(binding.native, sessionId, result.goal.id); }
+            catch { runtime = { goalId: result.goal.id, observedAt: Date.now(), available: false, parentRunning: false, children: [] }; }
+        }
+        if (replyScope?.goalId === result.goal.id) {
+            try { reply = await this.goalReplies.read(binding.native, sessionId, replyScope); }
+            catch (error) { replyError = 'Goal reply is unavailable; retrying.'; this.logUiDebug(`EXT: goal.reply.read.failed | sessionId=${sessionId} | goalId=${result.goal.id} | error=${String(error)}`); }
+        }
         const latest = await adapter.read(sessionId);
         if (this.protocolBinding !== binding || !binding.isCurrent()) throw new Error('OpenCode service changed; refresh Goal.');
         if (latest.goal?.id !== result.goal.id || latest.goal.updatedAt !== result.goal.updatedAt || latest.goal.status !== result.goal.status) return latest;
-        return { ...latest, runtime };
+        return { ...latest, ...(runtime ? { runtime } : {}), ...(reply ? { reply } : {}), ...(replyError ? { replyError } : {}) };
     }
 
     public async commandGoal(sessionId: string, action: GoalAction, expectedGoalId?: string): Promise<void> {

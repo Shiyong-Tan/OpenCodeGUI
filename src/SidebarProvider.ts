@@ -1,4 +1,6 @@
 import { supervisorRecoveryCandidate } from './supervisor/SupervisorHistoryRecovery';
+import { appendGoalReply, preserveGoalReplySuffix } from './goal/GoalReplySnapshot';
+import { isPendingGoalReply } from './goal/GoalReplyProtocol';
 import type { SupervisorRound } from './supervisor/SupervisorRoundStore';
 import { SupervisorRoundCoordinator } from './supervisor/SupervisorRoundCoordinator';
 import { SupervisorPanelController } from './supervisor/SupervisorPanelController';
@@ -2810,6 +2812,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             this.snapshotStore = new SnapshotStore({
                 getDirectory: () => this.getSnapshotDir(),
                 ensureDir: (directory) => this.ensureDir(directory),
+                preserveBeforeWrite: preserveGoalReplySuffix,
             });
         }
         return this.snapshotStore;
@@ -4826,7 +4829,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             log: (message) => this.uiDebugChannel.appendLine(message)
         });
         this.utilityCommandHandler = createUtilityCommandHandler({
-            goals: { read: id => this.client.readGoal(id),
+            goals: { read: async (id, scope) => {
+                    const result = await this.client.readGoal(id, scope);
+                    if (result.reply?.closed) {
+                        try { await this.getSnapshotStore().updateAtomic(id, snapshot => appendGoalReply(snapshot, result.reply!)); }
+                        catch (error) { this.uiDebugChannel.appendLine(`EXT: goal.reply.persist.failed | sessionId=${id} | error=${String(error)}`); }
+                    }
+                    return result;
+                },
                 command: (id, action, expected) => this.client.commandGoal(id, action, expected) },
             refreshQuestionRequests: scope => this.client.refreshQuestionRequests(scope),
             reviewDisplayedChildCards: (scope, ids) => this.client.reviewDisplayedChildCards(scope, ids),
@@ -6614,6 +6624,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const normalized: SessionMessage[] = [];
         for (const msg of messages) {
             if (!msg || typeof msg.text !== 'string') continue;
+            if (isPendingGoalReply(msg)) continue;
             if (msg.role === 'system') {
                 if (msg.meta?.kind === 'changeList') {
                     normalized.push(msg);

@@ -14322,6 +14322,9 @@ function appendMessageImages(parentEl, message) {
     window.__ocGoalHost = {
         sessionId: () => activeSessionId,
         busy: () => isActiveSessionBusy() || baselinePreparing || !!appendInputMode || isSendBlockedByPendingState(getSessionState(activeSessionId)),
+        foregroundBusy: () => isActiveSessionBusy(),
+        hidden: (sessionId, id) => getSessionState(sessionId, false)?.hiddenSet?.has(id) === true,
+        writeReply: (sessionId, message) => { const s = getSessionState(sessionId, false); if (s) upsertMessage(s, message); },
         messages: () => { const s = getSessionState(activeSessionId, false); return s ? s.timeline.map(id => s.messagesById.get(id)).filter(Boolean) : []; },
         reveal: (id) => window.__oc?.ensureChatWindowKeyMounted?.(id, 'goal'),
         renderSubagents: (container, goalId, sessionId, rows) => {

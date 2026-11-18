@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Recover full main-agent Goal progress and final answers after the first chat round ends. Refresh on later native activity, replace interim text using real message identities, and persist only verified final history suffixes so reload cannot restore an old waiting message as the final answer.
+
 - Display Goal execution like ordinary assistant messages: retain live main-agent status and inline subagent cards, with a compact status badge at the bubble's top left. Make completed user Goal cards read-only and allow a fresh Goal from the toolbar.
 
 - Protect the original Goal user card from resume-control hiding and assistant-progress replacement, including stale persisted links and identity handoff.

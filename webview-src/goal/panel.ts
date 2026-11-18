@@ -1,7 +1,8 @@
 import { GoalResumePresentation, type ResumeHost, type ResumeLink, type GoalReplyView } from './resume-presentation';
 import { GoalProgress, goalProgressLabel } from './progress';
+import { GoalReplyReceiver, type GoalReplyHost } from './reply';
 import { parseGoal, parseGoalRuntime, goalCommand, type GoalState, type GoalAction, type GoalRuntime, type GoalActivity } from '../../src/goal/GoalProtocol';
-export interface GoalUiHost extends ResumeHost {
+export interface GoalUiHost extends ResumeHost, GoalReplyHost {
     sessionId(): string; busy(): boolean;
     messages(): ReturnType<ResumeHost['messages']>;
     start(action: GoalAction): string | false;
@@ -54,17 +55,24 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     let runtime: GoalRuntime | undefined;
     let footerMessageId = '', footerGoalId = '';
     const anchors = storage.read();
+    const replies = new GoalReplyReceiver(host);
     const resumes = new GoalResumePresentation(document, host, storage.readResumes?.(), links => storage.writeResumes?.(links), storage.readViews?.(), views => storage.writeViews?.(views));
     let sessionId = '__unselected__', goal: GoalState | null = null, available = false, error = '', request = '', serial = 0;
     let pending = false, deadline = 0, editor: HTMLElement | undefined, pendingAnchor = '', starting = false;
     let lastRead = 0, disposed = false, startDeadline = 0, rendered = '';
     let pendingGoalStart: number | undefined;
+    let replyPending = false, replyError = '';
+    let replyScopeRead: string | undefined;
     const generation = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     const nextRequest = () => request = `goal-${generation}-${++serial}`;
     const read = () => {
         if (request || disposed) return;
         lastRead = Date.now(); deadline = Date.now() + 20000;
-        send({ type: 'goalRead', sessionId, requestId: nextRequest() });
+        const rootId = goal && anchors[sessionId + ':' + goal.id];
+        const root = rootId && (host.canonicalId?.(sessionId, rootId) || rootId);
+        replyScopeRead = goal && root?.startsWith('msg_') ? goal.id : undefined;
+        send({ type: 'goalRead', sessionId, requestId: nextRequest(),
+            ...(goal && root?.startsWith('msg_') ? { goalId: goal.id, rootId: root, replyVersion: replies.version(goal.id) } : {}) });
     };
     const locate = () => {
         if (!goal || !sessionId || sessionId !== host.sessionId()) { card.remove(); live.element.remove(); live.badge.remove(); return; }
@@ -98,7 +106,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     };
     const render = () => {
         resumes.sync();
-        if (goal) live.update(goal, runtime, error);
+        if (goal) live.update(goal, runtime, error || replyError, Date.now(), replyPending);
         button.dataset.active = String(!!goal && goal.status !== 'complete');
         button.disabled = pending || !!error || !available || (!goal && host.busy());
         button.title = error || (!available ? 'Goal is unavailable in this OpenCode service' : goal?.status === 'complete' ? 'Set a new Goal' : goal ? goalProgressLabel(goal, runtime, !!error) : 'Set a Goal');
@@ -183,12 +191,14 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const id = host.sessionId(); if (id === sessionId) return;
         const retainStart = sessionId === '' && starting;
         sessionId = id; request = ''; goal = null; runtime = undefined; error = ''; available = false;
+        replyPending = false; replyError = '';
         if (!retainStart) { pending = false; starting = false; pendingAnchor = ''; pendingGoalStart = undefined; }
         editor?.remove(); editor = undefined; card.remove(); render(); read();
     };
     receive(value => {
         if (!value || typeof value !== 'object') return;
         const m = value as Record<string, unknown>; select();
+        if (m.type === 'goalReplyChanged' && m.sessionId === sessionId) { if (Date.now() - lastRead >= 1000) read(); else lastRead = 0; return; }
         if (m.type !== 'goalState' || m.sessionId !== sessionId || m.requestId !== request) return;
         request = '';
         if (typeof m.error === 'string') { error = m.error; pending = false; starting = false; render(); return; }
@@ -201,10 +211,22 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
             if (acknowledgedStart && next) {
                 anchors[sessionId + ':' + next.id] ??= pendingAnchor; storage.write(anchors); pendingAnchor = ''; starting = false;
             }
+            if (next?.id !== goal?.id) { replyPending = false; replyError = ''; }
+            const nextRoot = next && anchors[sessionId + ':' + next.id];
+            const canonicalRoot = nextRoot && (host.canonicalId?.(sessionId, nextRoot) || nextRoot);
+            const followup = !!next && replyScopeRead !== next.id && !!canonicalRoot?.startsWith('msg_') && m.replyPending === undefined && !m.reply;
+            if (followup && next.status === 'complete') replyPending = true;
+            if (typeof m.replyPending === 'boolean') replyPending = m.replyPending;
+            replyError = typeof m.replyError === 'string' ? m.replyError : '';
+            if (next && m.reply) {
+                const root = anchors[sessionId + ':' + next.id];
+                if (root) replies.accept(m.reply, next.id, host.canonicalId?.(sessionId, root) || root);
+            }
             resumes.observe(next, next ? anchors[sessionId + ':' + next.id] : undefined, acknowledgedStart ? pendingGoalStart : undefined);
             if (acknowledgedStart) pendingGoalStart = undefined;
             runtime = next ? parseGoalRuntime(m.runtime, next.id, sessionId) : undefined;
             goal = next; available = m.supported === true; error = ''; if (!starting) pending = false; render();
+            if (followup) read();
         } catch { error = 'Invalid Goal state. Refresh to recover.'; pending = false; render(); }
     });
     const timer = setInterval(() => {

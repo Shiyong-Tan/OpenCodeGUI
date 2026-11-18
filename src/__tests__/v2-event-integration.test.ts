@@ -37,6 +37,13 @@ test('service replacement discards queued old events', async () => {
     const f = harness(); f.bridge.receive(event('one', 'session.execution.succeeded')); f.replace(); await flush();
     expect(f.owner.reconcile).not.toHaveBeenCalled();
 });
+
+test('a sealed turn can notify a read-only Goal refresh without admitting its late events to the old turn', async () => {
+    const f = harness(); f.owner.accepts = () => false; f.owner.unowned = jest.fn();
+    const next = event('goal-next', 'session.text.delta', { assistantMessageID: 'msg_next', ordinal: 0, delta: 'New Goal progress' });
+    f.bridge.receive(next); await flush();
+    expect(f.owner.unowned).toHaveBeenCalledWith(next); expect(f.owner.text).not.toHaveBeenCalled(); expect(f.owner.reconcile).not.toHaveBeenCalled();
+});
 test('different sessions make independent progress while one boundary read waits', async () => {
     const f = harness(); let release!: () => void;
     (f.owner.delivered as jest.Mock).mockImplementation(() => new Promise<void>(resolve => { release = resolve; }));

@@ -22,10 +22,10 @@ export class GoalProgress {
         this.element = document.createElement('div'); this.element.className = 'oc-goal-live';
         this.badge = document.createElement('span'); this.badge.className = 'oc-goal-badge';
     }
-    update(goal: GoalState, runtime?: GoalRuntime, error = '', now = Date.now()) {
-        const label = error ? 'Goal status unavailable' : goal.status === 'complete' ? 'Goal completed' : goal.status === 'paused' ? 'Goal paused' : 'Goal running';
+    update(goal: GoalState, runtime?: GoalRuntime, error = '', now = Date.now(), replyPending = false) {
+        const label = error ? 'Goal status unavailable' : goal.status === 'complete' ? replyPending ? 'Goal finishing' : 'Goal completed' : goal.status === 'paused' ? 'Goal paused' : 'Goal running';
         if (this.badge.textContent !== label) this.badge.textContent = label;
-        this.badge.dataset.state = error ? 'unavailable' : goal.status;
+        this.badge.dataset.state = error ? 'unavailable' : goal.status === 'complete' && replyPending ? 'active' : goal.status;
         const fresh = !error && runtime?.available && now - runtime.observedAt <= 20000;
         const rows = fresh && goal.status !== 'complete' ? runtime.children : [];
         const key = JSON.stringify([goal.id, rows]);
@@ -39,7 +39,7 @@ export class GoalProgress {
         if (rows.length) { if (this.cards.parentElement !== this.element) this.element.insertBefore(this.cards, this.element.firstChild); }
         else this.cards.remove();
         const activeTools = fresh && runtime.parentRunning ? runtime.parent?.tools.filter(t => t.status === 'running' || t.status === 'streaming') || [] : [];
-        const text = goal.status === 'complete' ? '' : !fresh ? 'Activity unavailable' : runtime.parentRunning
+        const text = goal.status === 'complete' ? error ? 'Final reply unavailable; retrying...' : replyPending ? 'Waiting for final reply...' : '' : !fresh ? 'Activity unavailable' : runtime.parentRunning
             ? activeTools.length ? 'Running: ' + activeTools.map(t => t.name).join(', ') : 'Thinking...'
             : rows.length ? `Waiting for ${rows.length} background task${rows.length === 1 ? '' : 's'}`
             : goal.status === 'paused' ? 'Paused' : 'Waiting for continuation...';

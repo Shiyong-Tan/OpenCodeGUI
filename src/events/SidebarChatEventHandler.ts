@@ -45,6 +45,10 @@ export async function handleSidebarChatEvent(
         if (host.smartSearchSessions.owns(event.sessionId)) {
             return;
         }
+        if (event.type === 'goalReplyChanged' && event.sessionId) {
+            (host._view?.webview || webview).postMessage({ type: 'goalReplyChanged', sessionId: event.sessionId });
+            return;
+        }
         if ((event.type === 'serviceUnavailable' || event.type === 'serviceRecovered') && event.sessionId) {
             const liveWebview = host._view?.webview || webview;
             liveWebview.postMessage({ type: 'systemNotice', sessionId: event.sessionId,

@@ -1,10 +1,12 @@
 import type { GoalState } from '../../src/goal/GoalProtocol';
+import type { GoalReply } from '../../src/goal/GoalReplyProtocol';
 import { formatProcessingDuration } from '../rendering/processing-time';
 import { goalElapsed, observeGoalClock, type GoalClock } from './clock';
 export interface GoalMessage {
-    id: string; role?: string; parentId?: string; parentID?: string;
+    id: string; role?: string; text?: string; parentId?: string; parentID?: string;
     meta?: { clientId?: string; timeCreated?: number; processingStartedAt?: number; isThinking?: boolean;
         parentID?: string; parentId?: string; parentClientMessageId?: string;
+        goalReply?: Omit<GoalReply, 'text'> & { pending: boolean };
         appendedPrompts?: Array<{ appendUserMsgId?: string; clientMessageId?: string; inboxId?: string }> };
 }
 export interface ResumeLink { sessionId: string; goalId: string; controlId: string; previousId: string; assistantId: string }
@@ -68,6 +70,7 @@ export class GoalResumePresentation {
         if (goal && rootId) {
             let view = this.views.find(v => v.sessionId === session && v.goalId === goal.id);
             if (!view) { view = { sessionId: session, goalId: goal.id, rootId, members: [] }; this.views.push(view); }
+            view.rootId = rootId;
             view.clock = observeGoalClock(view.clock, goal, now, startedAt, this.requests.get(goal.id));
             if (goal.status === 'active') this.requests.delete(goal.id);
         }
@@ -111,7 +114,9 @@ export class GoalResumePresentation {
             for (const m of messages) {
                 const parent = m.parentId || m.parentID || m.meta?.parentID || m.meta?.parentId || m.meta?.parentClientMessageId;
                 const id = this.canonical(session, m.id);
-                if (m.role !== 'assistant' || !(members.has(id) || parent && roots.has(this.canonical(session, parent)))) continue;
+                const receipt = m.meta?.goalReply;
+                const goalOwned = receipt?.goalId === view.goalId && this.canonical(session, receipt.rootId) === view.rootId;
+                if (m.role !== 'assistant' || !(goalOwned || members.has(id) || parent && roots.has(this.canonical(session, parent)))) continue;
                 members.add(id);
                 eligible.push(m);
             }

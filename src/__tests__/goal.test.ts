@@ -60,6 +60,20 @@ test('commands single-flight per session, A and B isolated; reads do not change 
     expect(command).toHaveBeenCalledTimes(2);
 });
 
+test('Goal reply reads keep explicit root ownership and acknowledge unchanged bodies without resending their text', async () => {
+    const reply = { version: 'a'.repeat(64), closed: true, text: 'Full final', sessionId: 'ses_A', goalId: 'goal_A',
+        rootId: 'msg_root', id: 'msg_final', parentId: 'msg_root', createdAt: 1000, observedAt: 2000, completedAt: 1500,
+        precedingIds: ['msg_root', 'msg_final'] };
+    const read = jest.fn(async () => ({ supported: true, goal: parseGoal(goal), reply }));
+    const command = jest.fn(), controller = new GoalCommandController({ read, command }), post = jest.fn();
+    await controller.handle({ type: 'goalRead', sessionId: 'ses_A', requestId: 'reply', goalId: 'goal_A', rootId: 'msg_root' }, post);
+    expect(read).toHaveBeenCalledWith('ses_A', { goalId: 'goal_A', rootId: 'msg_root' });
+    expect(post.mock.calls.at(-1)![0].reply.text).toBe('Full final');
+    await controller.handle({ type: 'goalRead', sessionId: 'ses_A', requestId: 'same', goalId: 'goal_A', rootId: 'msg_root', replyVersion: reply.version }, post);
+    expect(post.mock.calls.at(-1)![0]).toMatchObject({ requestId: 'same', reply: undefined, replyPending: false });
+    expect(command).not.toHaveBeenCalled();
+});
+
 
 test('capability uses Goal RPC even when command catalog omits it; no session is created for a probe', async () => {
     const { adapter, calls } = fixture(() => ({ output: null }));

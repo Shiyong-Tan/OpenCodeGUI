@@ -59,8 +59,8 @@ may finish its reply while a background child continues. `GoalRuntime` reads onl
 active sessions with proven workspace/ancestry, projects bounded recent tool names
 and activity timestamps, and fences results against the same native Goal identity
 and revision. Previous `outcome` values do not hide a currently active session.
-A second active read removes finished children. No monitoring read calls a model,
-registers a child, reopens a finalized chat turn, or writes chat snapshots.
+A second active read removes finished children. Activity reads never call a model,
+register a child, or reopen a finalized chat turn.
 Inside the owning post-kickoff assistant bubble, background observations render
 ordinary inline subagent cards and a normal `message-status` line for the parent:
 active tools, thinking, background waiting, pause or unavailable observation.
@@ -73,8 +73,35 @@ duplicate status lines or a second canonical writer. Completion clears this live
 activity presentation. No-active-workers never implies Goal complete; native state does.
 Completed user Goal cards retain their objective and criteria without action buttons
 or pause/end hints. The toolbar Goal entry opens a fresh Goal editor after completion.
-The Goal bundle budget is 25 KiB / 8.5 KiB gzip for progress, reply projection, timing and child details;
+The Goal bundle budget is 29 KiB / 10 KiB gzip for full native reply ingestion,
+progress, reply projection, timing and child details;
 other bundle budgets remain unchanged.
+
+`src/goal/GoalReply.ts` separately reads complete native assistant text, not the
+bounded 12 KiB activity preview. A validated Goal synthetic root and ordered native
+suffix establish session/Goal ownership. The cached cursor stops incremental reads
+at a known record; ordinary user or foreign control boundaries stop Goal ownership.
+Only an authoritative idle plus fresh execution status seals a native reply.
+Rejected post-final SSE events notify a throttled scoped refresh instead of reopening
+the old turn. A version acknowledgement avoids resending unchanged bodies.
+
+`webview-src/goal/reply.ts` imports these records through the existing canonical
+message store only when the foreground turn owner is inactive. It can adopt a proven
+unsealed hydrated record, update its own pending records, or append a new proven
+native ID; it cannot rewrite an ordinary sealed final. Older pending Goal records
+lose their temporary display flag when replaced but remain excluded from final
+snapshots. The original Goal root and explicit native ownership drive the one-reply
+projection. Goal completion with an unsealed final shows `Goal finishing` until
+the actual complete reply arrives. Initial reload immediately requests that reply.
+
+The Sidebar snapshot owner persists only sealed Goal replies through
+`GoalReplySnapshot.ts`: a visible user root and an ordered native boundary must prove
+a new suffix, or the UI must already declare the exact missing backing record.
+Immutable existing records and undo backing stay intact. `SnapshotStore` serializes
+per-session read/modify/write and normal writes; its preserve hook retains committed
+Goal finals against stale normal payloads, including stale text under the same ID.
+Failures leave the old snapshot readable and permit a later retry. This is an
+explicit native-Goal suffix recovery path, not arbitrary remote history merging.
 
 Goal child observations include bounded recent plain text, actual model identity
 and per-call tool identities/input summaries after ancestry/workspace checks.

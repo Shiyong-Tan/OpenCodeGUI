@@ -26,7 +26,7 @@ function fixture(saved: Record<string, string> = {}, renderSubagents?: GoalUiHos
     const append = jest.fn(), send = jest.fn(), write = jest.fn(), writeResumes = jest.fn(), start = jest.fn(() => 'local-A');
     const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, currentAssistantId: () => 'tmp:new', canAppend: () => appendAllowed, append, renderSubagents, start }, send,
         handler => receive = handler, { read: () => ({ ...saved }), write, writeResumes, readResumes: () => savedResumes });
-    const answer = (fields: Record<string, unknown> = {}) => receive({ ...send.mock.calls.at(-1)![0], goal, supported: true, ...fields, type: 'goalState' });
+    const answer = (fields: Record<string, unknown> = {}) => receive({ ...send.mock.calls.at(-1)![0], goal, supported: true, replyPending: false, ...fields, type: 'goalState' });
     return { body, composer, chat, bubble, element: () => new Element(), send, write, writeResumes, start, append, allowAppend(value: boolean) { appendAllowed = value; }, mounted, answer, receive,
         select(id: string) { sessionId = id; }, busy(value: boolean) { busy = value; }, messages(value: typeof messages) { messages = value.map(m => m.role === 'assistant' && !m.parentId && !m.parentID && !m.meta?.parentID ? { ...m, meta: { ...m.meta, parentID: 'msg_A' } } : m); } };
 }
@@ -344,4 +344,15 @@ test('a compact top-left Goal badge follows the owning reply through running, pa
     expect(reply.children.find(n => n.className === 'oc-goal-live')!.children).toHaveLength(0);
     f.select('ses_B'); jest.advanceTimersByTime(1000);
     expect(reply.children.includes(badge)).toBe(false); f.mounted.dispose();
+});
+
+test('reload immediately requests the scoped full reply and does not label an old body complete before it arrives', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }), reply = f.element();
+    reply.dataset.messageId = 'msg_reply'; f.chat.append(reply);
+    f.messages([{ id: 'msg_A', role: 'user' }, { id: 'msg_reply', role: 'assistant', text: 'Waiting for coder' }]);
+    f.answer({ goal: { ...goal, status: 'complete', updatedAt: 11 }, replyPending: undefined });
+    expect(f.send.mock.calls.at(-1)![0]).toMatchObject({ type: 'goalRead', sessionId: 'ses_A', goalId: 'goal_A', rootId: 'msg_A' });
+    expect(reply.children[0].textContent).toBe('Goal finishing');
+    f.answer({ goal: { ...goal, status: 'complete', updatedAt: 11 }, replyPending: true });
+    expect(reply.children[0].textContent).toBe('Goal finishing'); f.mounted.dispose();
 });
