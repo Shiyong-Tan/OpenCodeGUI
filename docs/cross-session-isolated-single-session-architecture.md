@@ -844,3 +844,10 @@ state:
   `[EXT][SESSION_ACTOR_ERROR]` output;
 - only after zero unexplained divergence, remove the shadow path and remaining
   compatibility writers in a separate reversible commit.
+
+Missing original Goal user roots may be repaired only with native session/Goal
+identity and a contiguous transcript proof of their visible insertion gap. Existing
+messages, their relative order, Append metadata and undo segments remain unchanged.
+A root present in backing/undo state cannot be restored to visibility. The existing
+canonical hydration and SnapshotStore owners apply this same bounded preservation
+rule to late stale payloads and writes; selection itself never initiates execution.

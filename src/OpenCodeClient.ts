@@ -1,6 +1,7 @@
 import { readGoalRuntime } from './goal/GoalRuntime';
 import { GoalReplyReader, type GoalReplyScope } from './goal/GoalReply';
 import { GoalHistoryReader } from './goal/GoalHistory';
+import { GoalRootReader } from './goal/GoalRootReader';
 import { V2GoalAdapter } from './goal/V2GoalAdapter';
 import type { GoalAction, GoalSnapshot, GoalRuntime } from './goal/GoalProtocol';
 import { discoverNativeRequests } from './permissions/NativeRequestDiscovery';
@@ -5381,6 +5382,7 @@ export class OpenCodeClient {
     private nativeTools = new Map<string, Record<string, unknown>>();
     private readonly goalReplies = new GoalReplyReader();
     private readonly goalHistory = new GoalHistoryReader();
+    private readonly goalRoots = new GoalRootReader();
     private readonly inboxSteering = new InboxSteering(async () => { await this.ensureServer(); return this.protocolBinding; });
     private readonly nativeCompaction = new NativeCompaction(() => this.protocolBinding);
     public usesBackendCompactionModel(): boolean { return Boolean(this.nativeBackend); }
@@ -5522,6 +5524,17 @@ export class OpenCodeClient {
         if (historyIds?.length && sessionId) {
             const history = await this.goalHistory.read(binding.native, sessionId, historyIds);
             if (history.length) result.goalHistory = history;
+            if (result.goal && !history.some(v => v.kind === 'root' && v.goalId === result.goal!.id)) {
+                try { result.goalRoot = await this.goalRoots.read(binding.native, sessionId, result.goal, historyIds); }
+                catch (error) { this.logUiDebug(`EXT: goal.root.recovery.failed | sessionId=${sessionId} | error=${String(error)}`); }
+                if (result.goalRoot) {
+                    const current = await adapter.read(sessionId);
+                    if (current.goal?.id !== result.goal.id || current.goal.updatedAt !== result.goal.updatedAt || current.goal.status !== result.goal.status) {
+                        if (this.protocolBinding !== binding || !binding.isCurrent()) throw new Error('OpenCode service changed; refresh Goal.');
+                        return { ...current, goalHistory: result.goalHistory };
+                    }
+                }
+            }
         }
         if (this.protocolBinding !== binding || !binding.isCurrent()) throw new Error('OpenCode service changed; refresh Goal.');
         if (!result.goal || !sessionId) return result;
@@ -5538,7 +5551,7 @@ export class OpenCodeClient {
         const latest = await adapter.read(sessionId);
         if (this.protocolBinding !== binding || !binding.isCurrent()) throw new Error('OpenCode service changed; refresh Goal.');
         if (latest.goal?.id !== result.goal.id || latest.goal.updatedAt !== result.goal.updatedAt || latest.goal.status !== result.goal.status) return { ...latest, goalHistory: result.goalHistory };
-        return { ...latest, goalHistory: result.goalHistory, ...(runtime ? { runtime } : {}), ...(reply ? { reply } : {}), ...(replyError ? { replyError } : {}) };
+        return { ...latest, goalHistory: result.goalHistory, ...(result.goalRoot ? { goalRoot: result.goalRoot } : {}), ...(runtime ? { runtime } : {}), ...(reply ? { reply } : {}), ...(replyError ? { replyError } : {}) };
     }
 
     public async commandGoal(sessionId: string, action: GoalAction, expectedGoalId?: string): Promise<void> {

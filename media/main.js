@@ -3429,6 +3429,15 @@ function placeMessageAfterAnchor(session, messageId, anchorMessageId, source) {
     return true;
 }
 
+function placeMessageBeforeAnchor(session, messageId, anchorMessageId) {
+    const anchor = toStableMessageKey(session, anchorMessageId) || anchorMessageId;
+    if (!session?.messagesById?.has(messageId) || !session.timeline.includes(anchor) || messageId === anchor) return false;
+    session.timeline = session.timeline.filter(id => id !== messageId);
+    session.timeline.splice(session.timeline.indexOf(anchor), 0, messageId);
+    logTimelineSnapshot('before-anchor', session.timeline, `key=${messageId} anchor=${anchor}`);
+    return true;
+}
+
 function isChangeListSessionMessage(item) {
     if (!item || typeof item.id !== 'string' || !item.id.length) return false;
     return item.meta?.kind === 'changeList' || item.id.startsWith('system:changeList:');
@@ -14361,6 +14370,12 @@ function appendMessageImages(parentEl, message) {
         foregroundBusy: () => isActiveSessionBusy(),
         hidden: (sessionId, id) => getSessionState(sessionId, false)?.hiddenSet?.has(id) === true,
         writeReply: (sessionId, message) => { const s = getSessionState(sessionId, false); if (s) upsertMessage(s, message); },
+        writeGoalRoot: (sessionId, message, afterId) => {
+            const s = getSessionState(sessionId, false);
+            if (!s || s.messagesById.has(message.id) || afterId && !s.timeline.includes(afterId)) return false;
+            upsertMessage(s, message);
+            return !afterId || placeMessageBeforeAnchor(s, message.id, afterId);
+        },
         messages: () => { const s = getSessionState(activeSessionId, false); return s ? s.timeline.map(id => s.messagesById.get(id)).filter(Boolean) : []; },
         reveal: (id) => window.__oc?.ensureChatWindowKeyMounted?.(id, 'goal'),
         renderSubagents: (container, goalId, sessionId, rows) => {
@@ -14390,6 +14405,10 @@ function appendMessageImages(parentEl, message) {
             return () => { if (window.__ocGoalSendBlock === lookup) { delete window.__ocGoalSendBlock; delete window.__ocGoalEnd; updateSendGate(); } };
         },
         refreshSendGate: () => updateSendGate(),
+        setRootHydrator: (preserve) => {
+            window.__ocGoalRootHydrate = preserve;
+            return () => { if (window.__ocGoalRootHydrate === preserve) delete window.__ocGoalRootHydrate; };
+        },
         setUserCardRenderer: (prepare) => {
             window.__ocGoalPrepareRoot = prepare;
             return () => { if (window.__ocGoalPrepareRoot === prepare) delete window.__ocGoalPrepareRoot; };
@@ -15245,7 +15264,8 @@ function appendMessageImages(parentEl, message) {
     }
 
  window.addEventListener('message', (event) => {
-        const message = event.data || {};
+        let message = event.data || {};
+        if (message.type === 'sessionData') message = window.__ocGoalRootHydrate?.(message) || message;
         vscode.postMessage({
             type: 'ui-debug',
             payload: ['WV', 'recv', 'type', message.type || 'null', 'sessionId', message.sessionId || message.sessionID || 'null', 'hasMessages', Array.isArray(message.messages), 'messagesLen', message.messages?.length ?? 0, 'hasSegments', Array.isArray(message.segments), 'segmentsLen', message.segments?.length ?? 0]

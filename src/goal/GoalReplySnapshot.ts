@@ -1,6 +1,7 @@
 import type { SessionMessage } from '../changes/ChangeListInjection';
 import { goalReplyMessage, parseGoalReply, type GoalReply } from './GoalReplyProtocol';
 import { retainGoalHistory } from './GoalHistoryProtocol';
+import { preserveGoalRoots } from './GoalRootSnapshot';
 interface Document {
     sessionId?: string; exportedAt?: number;
     sessionData?: { messages?: SessionMessage[]; meta?: Record<string, unknown>; segments?: unknown[]; [key: string]: unknown };
@@ -29,7 +30,8 @@ export function appendGoalReply(snapshot: unknown, reply: GoalReply): unknown {
 /** A stale normal snapshot write must retain a concurrently committed, proven Goal suffix. */
 export function preserveGoalReplySuffix(previous: unknown, next: unknown): unknown {
     const previousDoc = previous as Document | null;
-    const retained = previousDoc?.sessionId ? retainGoalHistory(next, previousDoc.sessionId, previousDoc.sessionData?.meta?.goalHistory) : next;
+    const withRoots = preserveGoalRoots(previous, next);
+    const retained = previousDoc?.sessionId ? retainGoalHistory(withRoots, previousDoc.sessionId, previousDoc.sessionData?.meta?.goalHistory) : withRoots;
     const records = (previous as Document | null)?.sessionData?.messages;
     if (!Array.isArray(records)) return retained;
     let result = retained;

@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Recover missing original Goal user cards after reload using verified native Goal identity and ordered transcript boundaries. Preserve later Append messages, existing history and undo state, including when an older hydration payload arrives after recovery.
+
 - Prepare user Goal cards before message-root measurement so ordinary redraws cannot briefly collapse them into plain-text previews and trigger scroll compensation. Preserve render rollback and scoped card actions.
 
 - Restore normal send/keyboard behavior in explicit Goal Append mode without ending the Goal. Allow opening Edit goal during execution while clearly blocking replacement until the current turn is idle.

@@ -3,9 +3,10 @@ import { GoalProgress, goalProgressLabel } from './progress';
 import { GoalReplyReceiver, type GoalReplyHost } from './reply';
 import { parseGoalHistory } from '../../src/goal/GoalHistoryProtocol';
 import { GoalUserCardProjection } from './user-card';
+import { receiveGoalRoot, preserveVisibleGoalRoots, type GoalRootHost } from './root';
 import { parseGoal, parseGoalRuntime, goalCommand, type GoalState, type GoalAction, type GoalRuntime, type GoalActivity } from '../../src/goal/GoalProtocol';
 export interface GoalEndAction { canEnd(sessionId: string): boolean; end(sessionId: string): void }
-export interface GoalUiHost extends ResumeHost, GoalReplyHost {
+export interface GoalUiHost extends ResumeHost, GoalReplyHost, GoalRootHost {
     sessionId(): string; busy(): boolean;
     messages(): ReturnType<ResumeHost['messages']>;
     start(action: GoalAction): string | false;
@@ -75,6 +76,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         return goal && rootId && sessionId === host.sessionId() ? { sessionId, goalId: goal.id,
             rootId: host.canonicalId?.(sessionId, rootId) || rootId, card } : undefined;
     }, (session, id) => host.canonicalId?.(session, id) || id);
+    const detachRootHydrator = host.setRootHydrator?.(payload => preserveVisibleGoalRoots(host,payload));
     const detachUserCards = host.setUserCardRenderer?.((root, session) => userCards.prepare(root, session));
     const canEnd = (id: string) => id === sessionId && goal?.status === 'active' && available && !pending && !starting && !error;
     const detachSendBlock = host.setSendBlock?.(id => {
@@ -101,8 +103,9 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const rootId = goal && anchors[sessionId + ':' + goal.id];
         const root = rootId && (host.canonicalId?.(sessionId, rootId) || rootId);
         replyScopeRead = goal && root?.startsWith('msg_') ? goal.id : undefined;
+        const users = host.messages().filter(m=>m.role==='user').map(m=>host.canonicalId?.(sessionId,m.id)||m.id).filter(id=>id.startsWith('msg_'));
         send({ type: 'goalRead', sessionId, requestId: nextRequest(),
-            historyUserIds: host.messages().filter(m => m.role === 'user').map(m => host.canonicalId?.(sessionId, m.id) || m.id).filter(id => id.startsWith('msg_')).slice(-32),
+            historyUserIds: [...users.filter(id => id !== root).slice(-31), ...(root && users.includes(root) ? [root] : [])],
             ...(goal && root?.startsWith('msg_') ? { goalId: goal.id, rootId: root, replyVersion: replies.version(goal.id) } : {}) });
     };
     const locate = () => {
@@ -254,6 +257,12 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
             restoreHistory(m.goalHistory);
             const next = parseGoal(m.goal);
             if (goal && next?.id === goal.id && next.updatedAt < goal.updatedAt) { read(); return; }
+            let rootRestored = false;
+            if (next && m.goalRoot) {
+                const root = receiveGoalRoot(host, m.goalRoot, next.id), key = sessionId + ':' + next.id;
+                rootRestored = root?.restored === true;
+                if (root && anchors[key] !== root.id) { anchors[key] = root.id; storage.write(anchors); replyScopeRead = undefined; }
+            }
             const acknowledgedStart = !!(pendingAnchor && next && (pendingGoalStart !== undefined
                 ? !goal || next.id !== goal.id
                 : next.status !== 'paused' && (!goal || next.id !== goal.id || next.updatedAt > goal.updatedAt)));
@@ -275,6 +284,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
             if (acknowledgedStart) pendingGoalStart = undefined;
             runtime = next ? parseGoalRuntime(m.runtime, next.id, sessionId) : undefined;
             goal = next; available = m.supported === true; goalStateChecked = true; error = ''; if (!starting) pending = false; render();
+            if (rootRestored) host.refresh?.();
             if (followup) read();
         } catch { error = 'Invalid Goal state. Refresh to recover.'; pending = false; render(); }
     });
@@ -292,5 +302,5 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     });
     if (chat) observer?.observe(chat, { childList: true, subtree: true });
     select();
-    return { dispose() { disposed = true; detachUserCards?.(); detachSendBlock?.(); resumes.dispose(); clearInterval(timer); observer?.disconnect(); editor?.remove(); card.remove(); live.element.remove(); live.badge.remove(); button.remove(); style.remove(); } };
+    return { dispose() { disposed = true; detachRootHydrator?.(); detachUserCards?.(); detachSendBlock?.(); resumes.dispose(); clearInterval(timer); observer?.disconnect(); editor?.remove(); card.remove(); live.element.remove(); live.badge.remove(); button.remove(); style.remove(); } };
 }

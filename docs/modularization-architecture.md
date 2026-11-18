@@ -108,7 +108,7 @@ duplicate status lines or a second canonical writer. Completion clears this live
 activity presentation. No-active-workers never implies Goal complete; native state does.
 Completed user Goal cards retain their objective and criteria without action buttons
 or pause/end hints. The toolbar Goal entry opens a fresh Goal editor after completion.
-The Goal bundle budget is 31 KiB / 10 KiB gzip for full native reply ingestion,
+The Goal bundle budget is 35 KiB / 12 KiB gzip for full native reply ingestion,
 progress, reply projection, timing and child details;
 other bundle budgets remain unchanged.
 
@@ -719,3 +719,23 @@ failure from a verified new completed summary, regardless of HTTP success.
 transport generations only; OpenCodeClient and the existing session owners retain
 history, finality and UI mutation authority. Native controls and typed interactions
 do not create a second lifecycle pipeline.
+
+### Verified missing Goal user-root repair
+
+`GoalRootReader` reads bounded native transcript pages to identify the current Goal's
+synthetic root by session, Goal ID, source metadata and description. A second native
+Goal read fences concurrent replacement. `GoalRootProtocol` proves the insertion
+position from contiguous native IDs and visible neighbors; text similarity never
+establishes identity. This narrowly permits repairing one missing root inside a
+snapshot boundary, while preserving every existing record and their relative order.
+`GoalRootSnapshot` refuses hidden/backing records or roots present in undo segments.
+It records the native root identity and uses the existing SnapshotStore serialized
+write/preservation path, so a stale export cannot erase the repaired root.
+
+The Goal Webview receiver delegates insertion to the existing canonical upsert and
+placement owner. Before ordinary sessionData hydration, the same pure preservation
+function retains only verified visible roots at proven gaps, closing the late-payload
+race. It does not merge arbitrary remote history or mutate undo, Append, assistant
+finality or another session. Anchor and detached card template preparation precede
+refresh, keeping the viewport measurement contract. The Goal bundle budget is
+35 KiB raw / 12 KiB gzip, including this bounded recovery protocol.

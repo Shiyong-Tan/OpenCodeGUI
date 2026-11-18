@@ -526,6 +526,21 @@ function goalObservationFixture() {
     return { ...f, goal, request };
 }
 
+test('missing Goal root recovery verifies the native identity without dispatching or reopening a final turn', async () => {
+    const {client,native,goal,request}=goalObservationFixture();
+    client.turnFinishedBySession.add('ses_A');
+    const records=[message({id:'msg_old',type:'user',time:{created:100}},'ses_A'),
+        message({id:'msg_root',type:'synthetic',description:'Goal: Finish',metadata:{source:'goal',goalID:goal.id},time:{created:200}},'ses_A'),
+        message({id:'msg_append',type:'user',time:{created:300}},'ses_A')];
+    (native.sessions as any).message=jest.fn(async (_s:string,id:string)=>records.find(m=>m.id===id));
+    (native.sessions as any).messages=jest.fn(async()=>({items:[...records].reverse()}));
+    const result=await client.readGoal('ses_A',undefined,['msg_old','msg_append']);
+    expect(result.goalRoot).toMatchObject({sessionId:'ses_A',goalId:goal.id,id:'msg_root',text:'Finish',orderedIds:['msg_old','msg_root','msg_append']});
+    expect(client.turnFinishedBySession.has('ses_A')).toBe(true);expect(native.sessions.admit).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce({output:goal}).mockResolvedValueOnce({output:{...goal,id:'goal_B'}});
+    expect((await client.readGoal('ses_A',undefined,['msg_old'])).goalRoot).toBeUndefined();
+});
+
 test('a completed Goal can read the full later native final without reopening the sealed original turn', async () => {
     const { client, native } = harness();
     client.turnFinishedBySession.add('ses_A');
