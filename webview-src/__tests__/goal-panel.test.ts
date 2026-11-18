@@ -123,14 +123,14 @@ test('after parent final, Goal retains a live footer with the running child unti
     const observation = { goalId: 'goal_A', observedAt: Date.now(), available: true, parentRunning: false,
         children: [{ sessionId: 'ses_child', title: 'Implement CSV utility', agent: 'coder', lastActivityAt: Date.now() - 2000, tools: [{ name: 'patch', status: 'completed' }] }] };
     f.answer({ runtime: observation });
-    const footer = final.children[0];
-    expect(footer.className).toBe('oc-goal-live'); expect(footer.children[0].textContent).toContain('waiting for 1 background task');
-    expect(footer.children[2].children[0].textContent).toContain('coder: Implement CSV utility');
+    const footer = final.children.find(n => n.className === 'oc-goal-live')!;
+    expect(footer.className).toBe('oc-goal-live'); expect(footer.children.at(-1)!.textContent).toBe('Waiting for 1 background task');
+    expect(footer.children[0].children[0].textContent).toBe('coder: Implement CSV utility');
     jest.advanceTimersByTime(6000); f.answer({ runtime: { ...observation, observedAt: Date.now(), children: [] } });
-    expect(footer.children[0].textContent).toBe('Goal active - awaiting continuation');
-    expect(footer.children).toHaveLength(2);
+    expect(footer.children[0].textContent).toBe('Waiting for continuation...');
+    expect(footer.children).toHaveLength(1);
     jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'complete', updatedAt: 11, reason: 'All criteria verified' } });
-    expect(footer.children[0].textContent).toBe('Goal completed'); expect(footer.children[1].textContent).toBe('All criteria verified');
+    expect(footer.children).toHaveLength(0);
     expect(f.start).not.toHaveBeenCalled(); f.mounted.dispose();
 });
 
@@ -139,12 +139,12 @@ test('completed Goal footer stays with its owning reply rather than tagging late
     const f = fixture({ 'ses_A:goal_A': 'msg_A' }), final = f.element(), later = f.element();
     final.dataset.messageId = 'msg_final'; later.dataset.messageId = 'msg_later'; f.chat.append(final, later);
     f.messages([{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } }, { id: 'msg_final', role: 'assistant', meta: { clientId: '' } }]);
-    f.answer(); const footer = final.children[0];
+    f.answer(); const footer = final.children.find(n => n.className === 'oc-goal-live')!;
     jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'complete', updatedAt: 11 } });
     f.messages([{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } },
         { id: 'msg_final', role: 'assistant', meta: { clientId: '' } }, { id: 'msg_later', role: 'assistant', meta: { clientId: '', parentID: 'msg_other' } }]);
     jest.advanceTimersByTime(1000);
-    expect(final.children[0]).toBe(footer); expect(later.children).toHaveLength(0); f.mounted.dispose();
+    expect(final.children.find(n => n.className === 'oc-goal-live')!).toBe(footer); expect(later.children).toHaveLength(0); f.mounted.dispose();
 });
 
 
@@ -250,10 +250,98 @@ test('post-final Goal child details reuse the subagent renderer and observation-
     const runtime = { goalId: 'goal_A', observedAt: Date.now(), available: true, parentRunning: false, children: [child] };
     f.answer({ runtime });
     expect(render).toHaveBeenCalledWith(expect.anything(), 'goal_A', 'ses_A', [child]);
-    const cards = final.children[0].children[2], card = cards.children[0];
+    const cards = final.children.find(n => n.className === 'oc-goal-live')!.children[0], card = cards.children[0];
     jest.advanceTimersByTime(1000);
     expect(render).toHaveBeenCalledTimes(1); expect(cards.children[0]).toBe(card);
     jest.advanceTimersByTime(5000); f.answer({ runtime: { ...runtime, observedAt: Date.now(), children: [] } });
-    expect(cards.children).toHaveLength(0); expect(final.children[0].children).toHaveLength(2);
+    expect(cards.children).toHaveLength(0); expect(final.children.find(n => n.className === 'oc-goal-live')!.children).toHaveLength(1);
     f.mounted.dispose();
+});
+
+test('Goal progress renders only child cards while parent text and tools remain owned by the normal reply', () => {
+    const render = jest.fn((container: HTMLElement) => { (container as unknown as Element).appendChild(new Element()); return true; });
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }, render), reply = f.element();
+    reply.dataset.messageId = 'msg_reply'; reply.textContent = 'Main agent is waiting for independent review.'; f.chat.append(reply);
+    f.messages([{ id: 'msg_A', role: 'user' }, { id: 'msg_reply', role: 'assistant' }]);
+    const parent = { sessionId: 'ses_A', title: 'Test section', agent: 'researcher', text: 'Main activity', lastActivityAt: Date.now(), tools: [{ name: 'subagent', status: 'running' }] };
+    const child = { sessionId: 'ses_child', title: 'Review JSONL summary', agent: 'reviewer', tools: [] };
+    const runtime = { goalId: 'goal_A', available: true, observedAt: Date.now(), parentRunning: true, parent, children: [child] };
+    f.answer({ runtime }); const footer = reply.children.find(n => n.className === 'oc-goal-live')!, status = footer.children[1];
+    expect(footer.children).toHaveLength(2); expect(status.className).toBe('message-status'); expect(status.textContent).toBe('Running: subagent');
+    expect(render).toHaveBeenCalledWith(expect.anything(), 'goal_A', 'ses_A', [child]);
+    expect(footer.children.some(n => n.className === 'oc-goal-task')).toBe(false);
+    expect(reply.textContent).toBe('Main agent is waiting for independent review.');
+    jest.advanceTimersByTime(6000);
+    f.answer({ runtime: { ...runtime, observedAt: Date.now(), parent: { ...parent, lastActivityAt: Date.now(), text: 'New main activity' } } });
+    expect(footer.children[1]).toBe(status); expect(render).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(6000); f.answer({ runtime: { ...runtime, observedAt: Date.now(), parentRunning: false, children: [] } });
+    expect(footer.children).toHaveLength(1); // no duplicate main-agent activity row
+    f.mounted.dispose();
+});
+
+test('child-only fallback never turns the main researcher into a subagent card', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }), reply = f.element();
+    reply.dataset.messageId = 'msg_reply'; f.chat.append(reply);
+    f.messages([{ id: 'msg_A', role: 'user' }, { id: 'msg_reply', role: 'assistant' }]);
+    f.answer({ runtime: { goalId: 'goal_A', observedAt: Date.now(), available: true, parentRunning: true,
+        parent: { sessionId: 'ses_A', title: 'Main task', agent: 'researcher', tools: [] },
+        children: [{ sessionId: 'ses_child', title: 'Review', agent: 'reviewer', tools: [] }] } });
+    const entries = reply.children.find(n => n.className === 'oc-goal-live')!.children[0].children;
+    expect(entries).toHaveLength(1); expect(entries[0].textContent).toBe('reviewer: Review');
+    f.mounted.dispose();
+});
+
+test('completed Goal user cards are read-only after completion and reload; toolbar starts a new Goal', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }); f.answer();
+    expect(f.bubble.children[0].children[2].children.map(b => b.textContent)).toEqual(['Pause', 'Edit goal', 'End goal']);
+    jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'complete', updatedAt: 11 } });
+    const card = f.bubble.children[0]; expect(card.children).toHaveLength(2);
+    expect(card.children[1].textContent).toBe(goal.objective);
+    const toolbar = f.body.children.find(n => n.id === 'goal-enable')!;
+    expect(toolbar.title).toBe('Set a new Goal'); toolbar.onclick!();
+    const editor = f.composer.children[0]; expect(editor.children[0].textContent).toBe('New Goal');
+    expect(editor.children[1].children[0].value).toBe(''); expect(editor.children[2].children[0].value).toBe('');
+    editor.children[1].children[0].value = 'A fresh objective'; editor.children.at(-1)!.children[0].onclick!();
+    expect(f.start).toHaveBeenCalledWith({ kind: 'set', objective: 'A fresh objective', criteria: '', expectedGoalId: 'goal_A' });
+    f.mounted.dispose();
+    const reload = fixture({ 'ses_A:goal_A': 'msg_A' }); reload.answer({ goal: { ...goal, status: 'complete', updatedAt: 11 } });
+    expect(reload.bubble.children[0].children).toHaveLength(2); reload.mounted.dispose();
+});
+
+test('ordinary main status keeps live tools, suppresses stale completed tools, and yields to foreground status', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }), reply = f.element();
+    reply.dataset.messageId = 'msg_reply'; f.chat.append(reply);
+    f.messages([{ id: 'msg_A', role: 'user' }, { id: 'msg_reply', role: 'assistant' }]);
+    const runtime = { goalId: 'goal_A', observedAt: Date.now(), available: true, parentRunning: true, children: [],
+        parent: { sessionId: 'ses_A', title: 'Main task', agent: 'researcher', tools: [
+            { name: 'read', status: 'running' }, { name: 'patch', status: 'streaming' }, { name: 'old_tool', status: 'completed' }] } };
+    f.busy(true); f.answer({ runtime }); expect(reply.children.map(n => n.className)).toEqual(['oc-goal-badge']);
+    f.busy(false); jest.advanceTimersByTime(1000);
+    const activity = reply.children.find(n => n.className === 'oc-goal-live')!, status = activity.children[0];
+    expect(status.className).toBe('message-status'); expect(status.textContent).toBe('Running: read, patch');
+    jest.advanceTimersByTime(5000); f.answer({ runtime: { ...runtime, observedAt: Date.now(), parent: { ...runtime.parent,
+        tools: runtime.parent.tools.map(t => ({ ...t, status: 'completed' })) } } });
+    expect(activity.children[0]).toBe(status); expect(status.textContent).toBe('Thinking...');
+    jest.advanceTimersByTime(21000); expect(status.textContent).toBe('Activity unavailable');
+    f.answer({ goal: { ...goal, status: 'complete', updatedAt: 11 } });
+    expect(activity.children).toHaveLength(0); f.mounted.dispose();
+});
+
+test('a compact top-left Goal badge follows the owning reply through running, pause, completion and selection', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }), reply = f.element();
+    reply.dataset.messageId = 'msg_reply'; f.chat.append(reply);
+    f.messages([{ id: 'msg_A', role: 'user' }, { id: 'msg_reply', role: 'assistant' }]);
+    f.busy(true); f.answer();
+    const badge = reply.children[0]; expect(badge.className).toBe('oc-goal-badge');
+    expect(badge.textContent).toBe('Goal running'); expect(badge.dataset.state).toBe('active');
+    f.busy(false); jest.advanceTimersByTime(6000);
+    f.answer({ goal: { ...goal, status: 'paused', updatedAt: 11 } });
+    expect(reply.children[0]).toBe(badge); expect(badge.textContent).toBe('Goal paused');
+    jest.advanceTimersByTime(6000); f.answer({ error: 'Unavailable' });
+    expect(badge.textContent).toBe('Goal status unavailable');
+    jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'complete', updatedAt: 12 } });
+    expect(badge.textContent).toBe('Goal completed'); expect(badge.dataset.state).toBe('complete');
+    expect(reply.children.find(n => n.className === 'oc-goal-live')!.children).toHaveLength(0);
+    f.select('ses_B'); jest.advanceTimersByTime(1000);
+    expect(reply.children.includes(badge)).toBe(false); f.mounted.dispose();
 });

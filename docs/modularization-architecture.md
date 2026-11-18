@@ -61,9 +61,18 @@ and activity timestamps, and fences results against the same native Goal identit
 and revision. Previous `outcome` values do not hide a currently active session.
 A second active read removes finished children. No monitoring read calls a model,
 registers a child, reopens a finalized chat turn, or writes chat snapshots.
-Only a compact footer inside the owning post-kickoff assistant bubble
-shows this projection even after chat final, with explicit completed/paused/unknown
-states. No-active-workers never implies Goal complete. Only native Goal state does.
+Inside the owning post-kickoff assistant bubble, background observations render
+ordinary inline subagent cards and a normal `message-status` line for the parent:
+active tools, thinking, background waiting, pause or unavailable observation.
+There is no separate Goal region or observation timestamp, and the parent is never
+rendered as a subagent card. A compact badge at the top left of the owning assistant
+bubble shows native Goal running, paused or completed state (unavailable on read
+failure), including during foreground execution. Foreground chat owns its existing
+status; the observation view mounts only after that turn finishes, preventing
+duplicate status lines or a second canonical writer. Completion clears this live
+activity presentation. No-active-workers never implies Goal complete; native state does.
+Completed user Goal cards retain their objective and criteria without action buttons
+or pause/end hints. The toolbar Goal entry opens a fresh Goal editor after completion.
 The Goal bundle budget is 25 KiB / 8.5 KiB gzip for progress, reply projection, timing and child details;
 other bundle budgets remain unchanged.
 

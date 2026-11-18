@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Display Goal execution like ordinary assistant messages: retain live main-agent status and inline subagent cards, with a compact status badge at the bubble's top left. Make completed user Goal cards read-only and allow a fresh Goal from the toolbar.
+
 - Protect the original Goal user card from resume-control hiding and assistant-progress replacement, including stale persisted links and identity handoff.
 
 - Replace previous Goal progress with the latest temporary reply after Continue, and replace it with the final answer on completion, without concatenating bubbles or rewriting canonical history.
@@ -20,7 +22,7 @@ All notable changes to this project will be documented in this file.
 
 - Consolidate Goal user messages into one card using the user bubble color, show progress only in assistant replies, and embed Goal creation/editing in the composer while preserving ordinary drafts and attachments.
 
-- Keep live Goal progress visible after a parent reply finishes while native background subagents continue. Show active child tools, activity/observation ages and an explicit native Goal completion footer without reopening finalized chat turns.
+- Keep live activity visible after a parent reply finishes while native background subagents continue. Show main-agent status, inline child tools and a native Goal completion badge without reopening finalized chat turns.
 
 - Mount the Goal entry after composer initialization so its icon appears beside Supervisor during normal Webview startup.
 
