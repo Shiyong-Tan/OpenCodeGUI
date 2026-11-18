@@ -19,19 +19,37 @@ function fixture(saved: Record<string, string> = {}, renderSubagents?: GoalUiHos
     const body = new Element(), head = new Element(), composer = new Element(), chat = new Element(), bubble = new Element();
     body.append(composer, chat); bubble.dataset.messageId = 'msg_A'; chat.append(bubble);
     let sessionId = 'ses_A', busy = false, appendAllowed = false;
+    let sendBlock: ((id: string) => string) | undefined;
     let messages: ReturnType<GoalUiHost['messages']> = [{ id: 'msg_A', role: 'user', meta: { clientId: 'local-A' } }];
     const document = { head, body, createElement: () => new Element(), querySelector: () => composer,
         getElementById: () => chat, querySelectorAll: () => chat.children.filter(n => n !== composer) } as unknown as Document;
     let receive!: (value: unknown) => void;
     const append = jest.fn(), send = jest.fn(), write = jest.fn(), writeResumes = jest.fn(), start = jest.fn(() => 'local-A');
-    const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, currentAssistantId: () => 'tmp:new', canAppend: () => appendAllowed, append, renderSubagents, start }, send,
+    const mounted = mountGoal(document, { sessionId: () => sessionId, busy: () => busy, messages: () => messages, currentAssistantId: () => 'tmp:new', canAppend: () => appendAllowed, append, renderSubagents, start,
+        setSendBlock: lookup => { sendBlock = lookup; return () => { sendBlock = undefined; }; } }, send,
         handler => receive = handler, { read: () => ({ ...saved }), write, writeResumes, readResumes: () => savedResumes });
     const answer = (fields: Record<string, unknown> = {}) => receive({ ...send.mock.calls.at(-1)![0], goal, supported: true, replyPending: false, ...fields, type: 'goalState' });
-    return { body, composer, chat, bubble, element: () => new Element(), send, write, writeResumes, start, append, allowAppend(value: boolean) { appendAllowed = value; }, mounted, answer, receive,
+    return { body, composer, chat, bubble, element: () => new Element(), send, write, writeResumes, start, append, sendBlock: (id = sessionId) => sendBlock?.(id) || '', allowAppend(value: boolean) { appendAllowed = value; }, mounted, answer, receive,
         select(id: string) { sessionId = id; }, busy(value: boolean) { busy = value; }, messages(value: typeof messages) { messages = value.map(m => m.role === 'assistant' && !m.parentId && !m.parentID && !m.meta?.parentID ? { ...m, meta: { ...m.meta, parentID: 'msg_A' } } : m); } };
 }
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
+test('native Goal execution blocks ordinary sends across idle rounds and reload, and pause or completion releases it', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' });
+    expect(f.sendBlock()).toContain('Checking Goal status'); f.answer();
+    expect(f.sendBlock()).toContain('Goal is running'); expect(f.sendBlock('ses_B')).toBe('');
+    jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'paused', updatedAt: 20 }, replyPending: true });
+    expect(f.sendBlock()).toBe('');
+    jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'complete', updatedAt: 30 }, replyPending: true });
+    expect(f.sendBlock()).toContain('Goal is running');
+    jest.advanceTimersByTime(6000); f.answer({ goal: { ...goal, status: 'complete', updatedAt: 30 } });
+    expect(f.sendBlock()).toBe(''); f.mounted.dispose(); expect(f.sendBlock()).toBe('');
+});
+
+test('unsupported service does not leave an old saved Goal blocking ordinary messages', () => {
+    const f = fixture({ 'ses_A:goal_A': 'msg_A' }); f.answer({ supported: false, goal: null });
+    expect(f.sendBlock()).toBe(''); f.mounted.dispose();
+});
 test('Goal card restores to the original message, uses text content and preserves stable DOM on unchanged reads', () => {
     const f = fixture({ 'ses_A:goal_A': 'local-A' }); f.answer();
     const card = f.bubble.children[0]; expect(card.className).toBe('oc-goal');

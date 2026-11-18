@@ -9,7 +9,7 @@ export interface GoalMessage {
         goalReply?: Omit<GoalReply, 'text'> & { pending: boolean };
         appendedPrompts?: Array<{ appendUserMsgId?: string; clientMessageId?: string; inboxId?: string }> };
 }
-export interface ResumeLink { sessionId: string; goalId: string; controlId: string; previousId: string; assistantId: string }
+export interface ResumeLink { sessionId: string; goalId: string; controlId: string; previousId?: string; assistantId?: string; controlAliases?: string[] }
 export interface GoalReplyView {
     sessionId: string; goalId: string; rootId: string; members: string[]; displayId?: string;
     clock?: GoalClock; closedAt?: number;
@@ -30,12 +30,16 @@ export class GoalResumePresentation {
     private views: GoalReplyView[];
     private readonly detach?: () => void;
     private hidden = new Set<string>();
+    private clientSession = '';
+    private clientIds = new Map<string, string>();
     private requests = new Map<string, { pause?: number; resume?: number }>();
     constructor(private readonly document: Document, private readonly host: ResumeHost,
         saved: unknown, private readonly save: (links: ResumeLink[]) => void,
         savedViews?: unknown, private readonly saveViews: (views: GoalReplyView[]) => void = () => {}) {
         this.links = Array.isArray(saved) ? saved.filter((v): v is ResumeLink => !!v &&
-            ['sessionId', 'goalId', 'controlId', 'previousId', 'assistantId'].every(k => validId(v[k]))).slice(-256) : [];
+            ['sessionId', 'goalId', 'controlId'].every(k => validId(v[k])) &&
+            ['previousId', 'assistantId'].every(k => v[k] === undefined || validId(v[k])) &&
+            (v.controlAliases === undefined || Array.isArray(v.controlAliases) && v.controlAliases.length <= 8 && v.controlAliases.every(validId))).slice(-256) : [];
         this.views = Array.isArray(savedViews) ? savedViews.filter((v): v is GoalReplyView => !!v &&
             validId(v.sessionId) && validId(v.goalId) && validId(v.rootId) && Array.isArray(v.members) &&
             v.members.length <= 4096 && v.members.every(validId) && (v.displayId === undefined || validId(v.displayId)) &&
@@ -45,11 +49,18 @@ export class GoalResumePresentation {
                 ['startedAt', 'pausedAt', 'completedAt'].every(k => v.clock[k] === undefined || typeof v.clock[k] === 'number' && Number.isFinite(v.clock[k]) && v.clock[k] > 0))).slice(-128) : [];
         this.detach = host.setResumeHidden?.((session, id, clientId, role) => !this.isRoot(session, id, clientId) &&
             (role !== 'user' && this.hidden.has(session + ':' + this.canonical(session, id)) ||
-            this.links.some(link => link.sessionId === session &&
-                (this.canonical(session, link.controlId) === this.canonical(session, id) || link.controlId === clientId) &&
-                !host.hasControlAppend?.(session, link.controlId))));
+            this.isControl(session, id, clientId)));
     }
     private canonical(session: string, id: string): string { return this.host.canonicalId?.(session, id) || id; }
+    private isControl(session: string, id: string, clientId?: string): boolean {
+        return this.links.some(link => {
+            if (link.sessionId !== session) return false;
+            const aliases = [link.controlId, ...(link.controlAliases || [])];
+            const localId = clientId || (session === this.clientSession ? this.clientIds.get(id) : undefined);
+            const matches = aliases.some(key => this.canonical(session, key) === this.canonical(session, id) || key === localId);
+            return matches && ![id, ...aliases].some(key => this.host.hasControlAppend?.(session, key));
+        });
+    }
     private isRoot(session: string, id: string, clientId?: string): boolean {
         return this.views.some(v => v.sessionId === session &&
             (this.canonical(session, v.rootId) === this.canonical(session, id) || v.rootId === clientId));
@@ -77,25 +88,30 @@ export class GoalResumePresentation {
         this.views = this.views.slice(-128); this.saveViews(this.views); this.sync();
     }
     add(goalId: string, controlId: string, previousId?: string): void {
-        const assistantId = this.host.currentAssistantId?.();
-        if (!previousId || !assistantId) return;
+        const assistantId = this.host.currentAssistantId?.() || undefined;
         this.links.push({ sessionId: this.host.sessionId(), goalId, controlId, previousId, assistantId });
         this.links = this.links.slice(-256); this.save(this.links); this.sync();
     }
     sync(): void {
         const before = JSON.stringify([this.links, this.views]);
         for (const link of this.links) {
+            link.controlAliases = [...new Set([...(link.controlAliases || []), link.controlId, this.canonical(link.sessionId, link.controlId)])].slice(-8);
             link.assistantId = this.host.assistantForControl?.(link.sessionId, link.controlId) || link.assistantId;
-            for (const key of ['controlId', 'previousId', 'assistantId'] as const) link[key] = this.canonical(link.sessionId, link[key]);
+            for (const key of ['controlId', 'previousId', 'assistantId'] as const) if (link[key]) link[key] = this.canonical(link.sessionId, link[key]!);
         }
         const session = this.host.sessionId(), messages = this.host.messages();
+        this.clientSession = session;
+        this.clientIds = new Map(messages.filter(m => !!m.meta?.clientId).map(m => [m.id, m.meta!.clientId!]));
         for (const view of this.views.filter(v => v.sessionId === session)) {
             const rootMessage = messages.find(m => m.role === 'user' && (m.id === view.rootId || m.meta?.clientId === view.rootId));
             view.rootId = this.canonical(session, rootMessage?.id || view.rootId);
             const roots = new Set([view.rootId]);
             const members = new Set(view.members.map(id => this.canonical(session, id)));
             for (const link of this.links.filter(l => l.sessionId === session && l.goalId === view.goalId)) {
-                roots.add(link.controlId); members.add(link.previousId); members.add(link.assistantId);
+                roots.add(link.controlId);
+                for (const alias of link.controlAliases || []) roots.add(this.canonical(session, alias));
+                if (link.previousId) members.add(link.previousId);
+                if (link.assistantId) members.add(link.assistantId);
             }
             // Expand only explicit Append parentage, never text or whichever reply is last.
             for (let pass = 0; pass < 32; pass++) {
@@ -136,7 +152,7 @@ export class GoalResumePresentation {
         for (const node of Array.from(this.document.querySelectorAll<HTMLElement>('#chat .message[data-message-id]'))) {
             const view = this.views.find(v => v.sessionId === session && v.displayId === node.dataset.messageId);
             const row = node.closest<HTMLElement>('.message-row');
-            node.classList.toggle('oc-goal-resume-control', !this.isRoot(session, node.dataset.messageId || '') && this.links.some(l => l.sessionId === session && l.controlId === node.dataset.messageId));
+            node.classList.toggle('oc-goal-resume-control', !this.isRoot(session, node.dataset.messageId || '') && this.isControl(session, node.dataset.messageId || ''));
             if (!row) continue;
             row.classList.toggle('oc-goal-view-row', !!view);
             if (!view) { row.querySelector('.oc-goal-time')?.remove(); continue; }

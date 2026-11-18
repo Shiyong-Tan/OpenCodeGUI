@@ -8,6 +8,8 @@ export interface GoalUiHost extends ResumeHost, GoalReplyHost {
     start(action: GoalAction): string | false;
     reveal?(messageId: string): void;
     canAppend?(controlId: string): boolean;
+    setSendBlock?(lookup: (sessionId: string) => string): () => void;
+    refreshSendGate?(): void;
     append?(controlId: string): void;
     renderSubagents?(container: HTMLElement, goalId: string, sessionId: string, rows: GoalActivity[]): boolean;
 }
@@ -63,6 +65,13 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     let pendingGoalStart: number | undefined;
     let replyPending = false, replyError = '';
     let replyScopeRead: string | undefined;
+    let goalStateChecked = false;
+    const detachSendBlock = host.setSendBlock?.(id => {
+        if (id !== sessionId) return '';
+        if (pending || starting || goal?.status === 'active' || (goal?.status === 'complete' && replyPending)) return 'Goal is running. Pause the Goal before sending another message.';
+        if (!goalStateChecked && Object.keys(anchors).some(key => key.startsWith(id + ':'))) return 'Checking Goal status. Wait before sending another message.';
+        return '';
+    });
     const generation = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     const nextRequest = () => request = `goal-${generation}-${++serial}`;
     const read = () => {
@@ -106,6 +115,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     };
     const render = () => {
         resumes.sync();
+        host.refreshSendGate?.();
         if (goal) live.update(goal, runtime, error || replyError, Date.now(), replyPending);
         button.dataset.active = String(!!goal && goal.status !== 'complete');
         button.disabled = pending || !!error || !available || (!goal && host.busy());
@@ -191,6 +201,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const id = host.sessionId(); if (id === sessionId) return;
         const retainStart = sessionId === '' && starting;
         sessionId = id; request = ''; goal = null; runtime = undefined; error = ''; available = false;
+        goalStateChecked = false;
         replyPending = false; replyError = '';
         if (!retainStart) { pending = false; starting = false; pendingAnchor = ''; pendingGoalStart = undefined; }
         editor?.remove(); editor = undefined; card.remove(); render(); read();
@@ -225,7 +236,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
             resumes.observe(next, next ? anchors[sessionId + ':' + next.id] : undefined, acknowledgedStart ? pendingGoalStart : undefined);
             if (acknowledgedStart) pendingGoalStart = undefined;
             runtime = next ? parseGoalRuntime(m.runtime, next.id, sessionId) : undefined;
-            goal = next; available = m.supported === true; error = ''; if (!starting) pending = false; render();
+            goal = next; available = m.supported === true; goalStateChecked = true; error = ''; if (!starting) pending = false; render();
             if (followup) read();
         } catch { error = 'Invalid Goal state. Refresh to recover.'; pending = false; render(); }
     });
@@ -243,5 +254,5 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     });
     if (chat) observer?.observe(chat, { childList: true, subtree: true });
     select();
-    return { dispose() { disposed = true; resumes.dispose(); clearInterval(timer); observer?.disconnect(); editor?.remove(); card.remove(); live.element.remove(); live.badge.remove(); button.remove(); style.remove(); } };
+    return { dispose() { disposed = true; detachSendBlock?.(); resumes.dispose(); clearInterval(timer); observer?.disconnect(); editor?.remove(); card.remove(); live.element.remove(); live.badge.remove(); button.remove(); style.remove(); } };
 }

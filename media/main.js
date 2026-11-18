@@ -2385,12 +2385,17 @@ function isActiveSessionBusy() {
     return isSessionBusy(activeSessionId);
 }
 
+function getGoalSendBlock() {
+    return window.__ocGoalSendBlock?.(activeSessionId) || '';
+}
+
 function syncSendButtonBusyVisual() {
     if (!sendBtn || !sendButtonSendIconHtml || !sendButtonStopIconHtml) return;
     const activeBusy = isActiveSessionBusy();
     const showsStopIcon = activeBusy && !appendInputMode;
-    sendBtn.innerHTML = showsStopIcon ? sendButtonStopIconHtml : sendButtonSendIconHtml;
-    sendBtn.classList.toggle('is-busy', showsStopIcon);
+    const goalWaiting = !!getGoalSendBlock();
+    sendBtn.innerHTML = goalWaiting ? '<span class="codicon codicon-history" aria-hidden="true"></span>' : showsStopIcon ? sendButtonStopIconHtml : sendButtonSendIconHtml;
+    sendBtn.classList.toggle('is-busy', showsStopIcon && !goalWaiting);
     if (showsStopIcon) {
         sendBtn.classList.remove('has-quota');
     }
@@ -2416,6 +2421,21 @@ function canSendAppendFromInput() {
 function updateSendGate() {
     if (!sendBtn) return;
     syncSendButtonBusyVisual();
+    const goalBlock = getGoalSendBlock();
+    if (goalBlock) {
+        sendBtn.dataset.goalBlocked = 'true';
+        sendBtn.disabled = true;
+        sendBtn.title = goalBlock;
+        sendBtn.setAttribute('aria-label', goalBlock);
+        setSendBlockedNotice(goalBlock);
+        return;
+    }
+    if (sendBtn.dataset.goalBlocked === 'true') {
+        delete sendBtn.dataset.goalBlocked;
+        sendBtn.title = '';
+        sendBtn.removeAttribute('aria-label');
+        setSendBlockedNotice('');
+    }
     if (appendInputMode) {
         const allowed = canSendAppendFromInput();
         sendBtn.disabled = !allowed;
@@ -14349,6 +14369,8 @@ function appendMessageImages(parentEl, message) {
         },
         hasMessage: (sessionId, id) => getSessionState(sessionId, false)?.messagesById?.has(id) === true,
         setResumeHidden: (lookup) => { window.__ocGoalResumeHidden = lookup; return () => { if (window.__ocGoalResumeHidden === lookup) delete window.__ocGoalResumeHidden; }; },
+        setSendBlock: (lookup) => { window.__ocGoalSendBlock = lookup; return () => { if (window.__ocGoalSendBlock === lookup) { delete window.__ocGoalSendBlock; updateSendGate(); } }; },
+        refreshSendGate: () => updateSendGate(),
         refresh: () => window.__oc?.renderFromState?.('goal-resume-presentation'),
         hasControlAppend: (sessionId, id) => {
             const s = getSessionState(sessionId, false), canonical = window.__ocGoalHost.canonicalId(sessionId, id);
@@ -14382,6 +14404,7 @@ function appendMessageImages(parentEl, message) {
     };
     function handlePrimarySendClick(goalRequest) {
         const goalAction = goalRequest && ['set', 'resume'].includes(goalRequest.kind) ? goalRequest : undefined;
+        if (!goalAction && getGoalSendBlock()) { updateSendGate(); return; }
         if (appendInputMode) {
             if (!canSendAppendFromInput()) {
                 updateSendGate();

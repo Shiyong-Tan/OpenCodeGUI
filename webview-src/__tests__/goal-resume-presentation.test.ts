@@ -28,6 +28,31 @@ test('Continue replaces the previous progress with the current temporary reply w
     expect(f.lookup('ses_A', 'tmp:new')).toBe(false); expect(f.view.display('goal_A')).toBe('tmp:new');
     expect(old.meta.isThinking).toBe(false); f.view.dispose();
 });
+
+test('resume control keeps its local identity through promotion and reload without an alias map', () => {
+    const f = fixture(); f.view.observe(goal(), 'msg_goal'); f.current('tmp:new', 'local-resume');
+    f.view.add('goal_A', 'local-resume', 'msg_old');
+    f.aliases.set('local-resume', 'msg_resume'); f.view.sync();
+    const links = JSON.parse(JSON.stringify(f.save.mock.calls.at(-1)![0]));
+    const views = JSON.parse(JSON.stringify(f.saveViews.mock.calls.at(-1)![0])); f.view.dispose();
+    const restored = fixture(links, views);
+    restored.messages([{ id: 'msg_goal', role: 'user' }, { id: 'local-resume', role: 'user', text: '/goal resume' },
+        { id: 'msg_hydrated', role: 'user', text: '/goal resume', meta: { clientId: 'local-resume' } },
+        { id: 'msg_manual', role: 'user', text: '/goal resume' }]); restored.view.sync();
+    expect(restored.lookup('ses_A', 'local-resume', 'user')).toBe(true);
+    expect(restored.lookup('ses_A', 'msg_hydrated', 'user')).toBe(true);
+    expect(restored.lookup('ses_A', 'msg_manual', 'user')).toBe(false);
+    expect(restored.lookup('ses_B', 'local-resume', 'user')).toBe(false);
+    restored.appended.add('msg_hydrated'); expect(restored.lookup('ses_A', 'msg_hydrated', 'user')).toBe(false);
+    expect(restored.lookup('ses_A', 'msg_goal', 'user')).toBe(false); restored.view.dispose();
+});
+
+test('resume control registration survives reload even before either assistant identity exists', () => {
+    const f = fixture(); f.current('', 'local-resume'); f.view.add('goal_A', 'local-resume');
+    expect(f.lookup('ses_A', 'local-resume', 'user')).toBe(true);
+    const links = JSON.parse(JSON.stringify(f.save.mock.calls.at(-1)![0])); f.view.dispose();
+    const restored = fixture(links); expect(restored.lookup('ses_A', 'local-resume', 'user')).toBe(true); restored.view.dispose();
+});
 test('native final replaces all Goal intermediates, survives reload, and unrelated prompts remain independent', () => {
     const f = fixture(); f.view.observe(goal(), 'msg_goal', 1000, 1000);
     f.current('msg_final', 'msg_goal');

@@ -384,7 +384,7 @@ function runPrimaryOwner() {
   let gateCalls = 0;
   executeNamedOwner(WORKFLOW_OWNER_NAMES.primary, {
     appendInputMode: { sessionId: 'session-a', rootUserKey: 'root' }, activeSessionId: 'session-a',
-    canSendAppendFromInput: () => false, updateSendGate: () => { gateCalls += 1; },
+    getGoalSendBlock: () => '', canSendAppendFromInput: () => false, updateSendGate: () => { gateCalls += 1; },
   });
   return `gate:${gateCalls}`;
 }

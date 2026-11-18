@@ -1,6 +1,32 @@
 import vm from 'vm';
 const { extractCurrentMainFunction } = require('../../scripts/chat-window-adaptive-range-harness.js');
 
+test('the actual send guard blocks keyboard and button submissions during a Goal without cancelling its execution', () => {
+    const gate = jest.fn(), post = jest.fn(), cancel = jest.fn();
+    const context = vm.createContext({ getGoalSendBlock: () => 'Goal is running', updateSendGate: gate,
+        vscode: { postMessage: post }, cancelLocalTurn: cancel });
+    vm.runInContext(extractCurrentMainFunction('    function handlePrimarySendClick('), context);
+    context.handlePrimarySendClick(); expect(gate).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled(); expect(cancel).not.toHaveBeenCalled();
+});
+
+test('the actual send button shows a disabled waiting icon then restores the ordinary send state', () => {
+    let block = 'Goal is running'; const attributes = new Map<string, string>();
+    const button = { innerHTML: '', disabled: false, title: '', dataset: {} as Record<string,string>,
+        classList: { toggle: jest.fn(), remove: jest.fn() },
+        setAttribute: (k: string,v: string) => attributes.set(k,v), removeAttribute: (k: string) => attributes.delete(k) };
+    const context = vm.createContext({ sendBtn: button, sendButtonSendIconHtml: 'SEND', sendButtonStopIconHtml: 'STOP',
+        getGoalSendBlock: () => block, isActiveSessionBusy: () => false, appendInputMode: null,
+        setSendBlockedNotice: jest.fn(), baselinePreparing: false,
+        getModelStateController: () => ({ getModels: () => ['model'] }), getSessionState: () => ({}),
+        activeSessionId: 'ses_A', getHeaderStateController: () => ({ isCompacting: () => false }), isSendBlockedByPendingState: () => false,
+        SEND_BLOCK_NOTICE: 'pending', BASELINE_PREPARING_NOTICE: 'baseline', COMPACTION_RUNNING_NOTICE: 'compacting' });
+    vm.runInContext(extractCurrentMainFunction('function syncSendButtonBusyVisual(') + '\n' + extractCurrentMainFunction('function updateSendGate('), context);
+    context.updateSendGate(); expect(button.disabled).toBe(true); expect(button.innerHTML).toContain('codicon-history');
+    expect(button.title).toBe(block); block = ''; context.updateSendGate();
+    expect(button.disabled).toBe(false); expect(button.innerHTML).toBe('SEND'); expect(button.title).toBe(''); expect(attributes.has('aria-label')).toBe(false);
+});
+
 test('the actual render projection suppresses retired Goal progress and the linked resume control, leaving canonical history intact', () => {
     const records = [{ id: 'msg_goal', role: 'user', text: 'Goal' }, { id: 'msg_old', role: 'assistant', text: 'Original final' },
         { id: 'msg_resume', role: 'user', text: '/goal resume' }, { id: 'msg_new', role: 'assistant', text: 'Continuation' },

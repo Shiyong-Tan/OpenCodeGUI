@@ -55,7 +55,18 @@ the native current-state-only API. The timer never reopens a finalized chat turn
 
 
 Goal progress is independent of the chat turn's terminal lifecycle. A native parent
-may finish its reply while a background child continues. `GoalRuntime` reads only
+may finish a round while its Goal remains active. The Goal panel supplies a scoped,
+read-only send-block predicate to the ordinary composer gate. Active Goals and
+pending controls/final replies disable ordinary submission, including keyboard
+submission, without cancelling execution or disabling draft editing. Confirmed
+pause/completion releases the predicate; a saved Goal waits for its initial native
+status read after reload. Continue control identities retain bounded local/native
+aliases independently of assistant availability. Their visibility survives reload
+without transient identity maps; explicit appended user requirements stay visible.
+No message is hidden by matching `/goal resume` text.
+
+A native parent may finish its reply while a background child continues.
+`GoalRuntime` reads only
 active sessions with proven workspace/ancestry, projects bounded recent tool names
 and activity timestamps, and fences results against the same native Goal identity
 and revision. Previous `outcome` values do not hide a currently active session.

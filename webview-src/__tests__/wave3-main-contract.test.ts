@@ -1048,7 +1048,7 @@ describe('B4S-R3 self-contained owner behavior matrices', () => {
       const trace: string[] = [];
       const session = { activeTurnOpId: 'op-active', segmentsByNoticeKey: new Map(), hiddenSet: new Set(), thinkingId: 'tmp', inputDraft: 'draft' };
       const sandbox = executeRecoveredFunction('owner', 'goalRequest', body, {
-        appendInputMode: null, canSendAppendFromInput: () => true, updateSendGate: () => trace.push('gate'),
+        getGoalSendBlock: () => '', appendInputMode: null, canSendAppendFromInput: () => true, updateSendGate: () => trace.push('gate'),
         submitAppendMessage: () => { trace.push('append'); return true; }, input: { value: '' },
         exitAppendInputMode: () => trace.push('exitAppend'), isActiveSessionBusy: () => false,
         activeSessionId: 's', cancelLocalTurn: () => trace.push('cancelLocal'),
@@ -1092,7 +1092,7 @@ describe('B4S-R3 self-contained owner behavior matrices', () => {
       const trace: string[] = [];
       const session = { activeTurnOpId: null, segmentsByNoticeKey: new Map(), hiddenSet: new Set(), thinkingId: 'tmp', inputDraft: 'draft' };
       const sandbox = executeRecoveredFunction('owner', 'goalRequest', body, {
-        appendInputMode: null, canSendAppendFromInput: () => true, updateSendGate: () => trace.push('gate'),
+        getGoalSendBlock: () => '', appendInputMode: null, canSendAppendFromInput: () => true, updateSendGate: () => trace.push('gate'),
         submitAppendMessage: () => false, input: { value: 'hello' }, exitAppendInputMode: () => undefined,
         isActiveSessionBusy: () => false, activeSessionId, cancelLocalTurn: () => undefined,
         getSessionState: () => session, vscode: { postMessage: (message: any) => trace.push(`post:${message.type}`) },
@@ -1188,8 +1188,8 @@ describe('B4S-E4 named owner mutation rejection', () => {
     if (!sessionBody.includes('transitionActiveSessionPresentationOwner(prevSessionId, sessionId);')) errors.push('transition:session');
     if (!/rekeyKeyedChatPresentation = \(oldKey, newKey, sessionId\) => \{\s*return applyKeyedChatPresentationAliasMigration\(oldKey, newKey, sessionId\);\s*\};/.test(candidate)) errors.push('assignment:alias-boolean');
     const frozen = [
-      // Goal adds an optional submission descriptor; the normal-send behavior matrices remain unchanged.
-      ['body:primary', 'function handlePrimarySendClick(goalRequest)', 'e9be60827c28da8e0198461edbdc3e4d6cddd0e097ed8a121b11adf0b284b7a8'],
+      // Goal blocks ordinary submissions between execution rounds; normal-send matrices remain unchanged.
+      ['body:primary', 'function handlePrimarySendClick(goalRequest)', 'e1f240e02640be6e3af255ddc82be076511f299b876a06be1f467670b9c2a284'],
       ['body:scroll', 'function handleChatContainerScroll()', '37199bab4bed5022e619960dd29f95f5b1ebffa4c64ff567005e6fa4bee93e85'],
       ['body:alias', 'function applyKeyedChatPresentationAliasMigration(', '013e6cad3d3bf432449d48b1488d9f95c9f636caee5dd82cb362bb81bf8741a1'],
     ];
