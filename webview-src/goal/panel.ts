@@ -1,3 +1,4 @@
+import { GoalAssistantCardProjection } from './assistant-card';
 import { GoalResumePresentation, type ResumeHost, type ResumeLink, type GoalReplyView } from './resume-presentation';
 import { GoalProgress, goalProgressLabel } from './progress';
 import { GoalReplyReceiver, type GoalReplyHost } from './reply';
@@ -57,8 +58,9 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
 .oc-goal-badge[data-state=unavailable]{color:var(--vscode-descriptionForeground);background:var(--vscode-toolbar-hoverBackground)}
 `; document.head.append(style);
     let card = document.createElement('section'); card.className = 'oc-goal'; card.setAttribute('aria-label', 'Session Goal');
-    const live = new GoalProgress(document, host.renderSubagents ? (container, goalId, rows) =>
+    const createProgress = () => new GoalProgress(document, host.renderSubagents ? (container, goalId, rows) =>
         host.renderSubagents!(container, goalId, host.sessionId(), rows) : undefined);
+    let live = createProgress();
     let runtime: GoalRuntime | undefined;
     let footerMessageId = '', footerGoalId = '';
     const anchors = storage.read();
@@ -76,8 +78,17 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         return goal && rootId && sessionId === host.sessionId() ? { sessionId, goalId: goal.id,
             rootId: host.canonicalId?.(sessionId, rootId) || rootId, card } : undefined;
     }, (session, id) => host.canonicalId?.(session, id) || id);
+    const assistantCards = new GoalAssistantCardProjection(() => {
+        const id = goal && resumes.display(goal.id);
+        return goal && id && sessionId === host.sessionId() ? { sessionId, goalId: goal.id,
+            messageId: host.canonicalId?.(sessionId, id) || id, activity: !host.busy() } : undefined;
+    }, (session, id) => host.canonicalId?.(session, id) || id, () => {
+        const prepared = createProgress();
+        if (goal) prepared.update(goal, runtime, error || replyError, Date.now(), replyPending);
+        return prepared;
+    });
     const detachRootHydrator = host.setRootHydrator?.(payload => preserveVisibleGoalRoots(host,payload));
-    const detachUserCards = host.setUserCardRenderer?.((root, session) => userCards.prepare(root, session));
+    const detachUserCards = host.setUserCardRenderer?.((root, session) => { resumes.prepare(root, session); userCards.prepare(root, session); assistantCards.prepare(root, session); });
     const canEnd = (id: string) => id === sessionId && goal?.status === 'active' && available && !pending && !starting && !error;
     const detachSendBlock = host.setSendBlock?.(id => {
         if (id !== sessionId) return '';
@@ -128,6 +139,8 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const displayId = resumes.display(goal.id);
         const assistant = displayId ? messages.find(m => m.id === displayId || m.meta?.clientId === displayId) : undefined;
         const bubble = assistant && Array.from(document.querySelectorAll<HTMLElement>('#chat .message[data-message-id]')).find(el => el.dataset.messageId === assistant.id);
+        const preparedLive = bubble && assistantCards.adopt(bubble, goal.id);
+        if (preparedLive && preparedLive !== live) { live.element.remove(); live.badge.remove(); live = preparedLive; live.update(goal, runtime, error || replyError, Date.now(), replyPending); }
         const target = bubble?.querySelector('.message-content') || bubble;
         if (bubble) { if (live.badge.parentElement !== bubble) bubble.insertBefore(live.badge, bubble.firstChild); }
         else live.badge.remove();

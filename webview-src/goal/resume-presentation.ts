@@ -159,21 +159,29 @@ export class GoalResumePresentation {
         if (before !== JSON.stringify([this.links, this.views])) { this.save(this.links); this.saveViews(this.views); }
         if (visibilityChanged) this.host.refresh?.();
         if (!this.host.setResumeHidden) return;
-        for (const node of Array.from(this.document.querySelectorAll<HTMLElement>('#chat .message[data-message-id]'))) {
-            const view = this.views.find(v => v.sessionId === session && v.displayId === node.dataset.messageId);
-            const row = node.closest<HTMLElement>('.message-row');
-            node.classList.toggle('oc-goal-resume-control', !this.isRoot(session, node.dataset.messageId || '') && this.isControl(session, node.dataset.messageId || ''));
-            if (!row) continue;
-            row.classList.toggle('oc-goal-view-row', !!view);
-            if (!view) { row.querySelector('.oc-goal-time')?.remove(); continue; }
-            let timer = row.querySelector<HTMLElement>('.oc-goal-time');
-            if (!timer) { timer = this.document.createElement('div'); timer.className = 'oc-goal-time'; row.appendChild(timer); }
-            const elapsed = goalElapsed(view.clock, view.closedAt ?? Date.now());
-            const text = elapsed === undefined ? 'Goal time unavailable' : formatProcessingDuration(elapsed);
-            if (timer.textContent !== text) timer.textContent = text;
-            timer.title = 'Goal elapsed time; paused intervals excluded, background waiting included';
-        }
+        for (const node of Array.from(this.document.querySelectorAll<HTMLElement>('#chat .message[data-message-id]'))) this.prepareNode(node, session);
     }
+    /** Apply existing visibility/clock projection before a detached root is measured. */
+    prepare(root: HTMLElement, session: string): void {
+        if (!this.host.setResumeHidden || session !== this.host.sessionId()) return;
+        const node = root.matches('.message[data-message-id]') ? root : root.querySelector<HTMLElement>(':scope > .message[data-message-id]');
+        if (node) this.prepareNode(node, session);
+    }
+    private prepareNode(node: HTMLElement, session: string): void {
+        const view = this.views.find(v => v.sessionId === session && v.displayId === node.dataset.messageId);
+        const row = node.closest<HTMLElement>('.message-row');
+        node.classList.toggle('oc-goal-resume-control', !this.isRoot(session, node.dataset.messageId || '') && this.isControl(session, node.dataset.messageId || ''));
+        if (!row) return;
+        row.classList.toggle('oc-goal-view-row', !!view);
+        if (!view) { row.querySelector('.oc-goal-time')?.remove(); return; }
+        let timer = row.querySelector<HTMLElement>('.oc-goal-time');
+        if (!timer) { timer = this.document.createElement('div'); timer.className = 'oc-goal-time'; row.appendChild(timer); }
+        const elapsed = goalElapsed(view.clock, view.closedAt ?? Date.now());
+        const text = elapsed === undefined ? 'Goal time unavailable' : formatProcessingDuration(elapsed);
+        if (timer.textContent !== text) timer.textContent = text;
+        timer.title = 'Goal elapsed time; paused intervals excluded, background waiting included';
+    }
+
     dispose(): void {
         this.detach?.();
         if (!this.host.setResumeHidden) return;

@@ -1,5 +1,20 @@
 import { GoalResumePresentation, type GoalMessage, type GoalReplyView, type ResumeHost, type ResumeLink } from '../goal/resume-presentation';
 const goal = (status: 'active' | 'paused' | 'complete' = 'active', updatedAt = 1000) => ({ id: 'goal_A', objective: 'Work', status, updatedAt, rounds: 1, maxRounds: 50 });
+test('detached Goal timing is prepared without advancing clock, membership or persisted state', () => {
+    const timer={className:'',textContent:'',title:''},row={classList:{toggle:jest.fn()},querySelector:jest.fn(()=>null as unknown),appendChild:jest.fn()};
+    row.querySelector.mockImplementation(()=>row.appendChild.mock.calls.length?timer:null);
+    const node={dataset:{messageId:'msg_reply'},classList:{toggle:jest.fn()},closest:()=>row,matches:()=>true};
+    const save=jest.fn(),saveViews=jest.fn(),messages=[{id:'msg_goal',role:'user'},{id:'msg_reply',role:'assistant',meta:{parentID:'msg_goal'}}];
+    const host:ResumeHost={sessionId:()=> 'ses_A',messages:()=>messages,setResumeHidden:()=>jest.fn()};
+    const document={querySelectorAll:()=>[],createElement:()=>timer} as unknown as Document;
+    const view=new GoalResumePresentation(document,host,[],save,[],saveViews);view.observe(goal(),'msg_goal',1000,1000);
+    const saved=JSON.stringify([save.mock.calls,saveViews.mock.calls]);
+    view.prepare(node as unknown as HTMLElement,'ses_B');expect(row.appendChild).not.toHaveBeenCalled();
+    view.prepare(node as unknown as HTMLElement,'ses_A');view.prepare(node as unknown as HTMLElement,'ses_A');
+    expect(row.classList.toggle).toHaveBeenCalledWith('oc-goal-view-row',true);expect(row.appendChild).toHaveBeenCalledTimes(1);
+    expect(timer.className).toBe('oc-goal-time');expect(timer.textContent).not.toBe('');
+    expect(JSON.stringify([save.mock.calls,saveViews.mock.calls])).toBe(saved);view.dispose();
+});
 function fixture(links: ResumeLink[] = [], views: GoalReplyView[] = []) {
     let session = 'ses_A', current = 'msg_old', control = 'msg_goal';
     let messages: GoalMessage[] = [{ id: 'msg_goal', role: 'user' }, { id: 'msg_old', role: 'assistant', meta: { parentID: 'msg_goal' } }];

@@ -108,7 +108,7 @@ duplicate status lines or a second canonical writer. Completion clears this live
 activity presentation. No-active-workers never implies Goal complete; native state does.
 Completed user Goal cards retain their objective and criteria without action buttons
 or pause/end hints. The toolbar Goal entry opens a fresh Goal editor after completion.
-The Goal bundle budget is 35 KiB / 12 KiB gzip for full native reply ingestion,
+The Goal bundle budget is 36 KiB / 12 KiB gzip for full native reply ingestion,
 progress, reply projection, timing and child details;
 other bundle budgets remain unchanged.
 
@@ -738,4 +738,17 @@ function retains only verified visible roots at proven gaps, closing the late-pa
 race. It does not merge arbitrary remote history or mutate undo, Append, assistant
 finality or another session. Anchor and detached card template preparation precede
 refresh, keeping the viewport measurement contract. The Goal bundle budget is
-35 KiB raw / 12 KiB gzip, including this bounded recovery protocol.
+36 KiB raw / 12 KiB gzip, including this bounded recovery protocol.
+
+`GoalAssistantCardProjection` applies the same detached preparation contract to the
+Goal assistant badge and background activity. Each candidate owns a fresh progress
+projection with normal subagent controls, and the panel adopts only a published
+bubble with the same Goal identity. Aborting preparation cannot move accepted live
+nodes. Badge/activity are present before viewport capture and measurement, avoiding
+an apparent shrink/grow cycle on otherwise unchanged redraws. Foreground tools and
+canonical message text remain owned by the ordinary message renderer.
+
+The existing Goal resume/clock owner also prepares the same detached root before
+measurement, including its timing column and control visibility. Preparation reuses
+the ordinary sync projection; it does not advance clock accounting or change saved
+Goal/message membership. The raw Goal bundle budget is 36 KiB (12 KiB gzip).
