@@ -62,6 +62,13 @@ test('prompt context retains the selected excerpt and treats side history as quo
     const prompt=sidePrompt(thread,'Why?');expect(prompt).toContain(source.quote);expect(prompt).toContain('reference data');expect(prompt.length).toBeLessThan(100000);
 });
 
+test('a side model and variant override do not change the main selection',async()=>{
+    const f=fixture(),main={model:'openai/main',variant:'medium'};f.host.selection=()=>main;await f.create();
+    const pending=f.service.handle({type:'sideQuestionSend',id:'side_A',requestId:'side_override',text:'Explain',model:'openai/side',variant:'high'},f.reply);await f.flush();
+    expect(f.client.chat.mock.calls[0][1]).toMatchObject({model:'openai/side',variant:'high',sessionId:'ses_side1'});expect(main).toEqual({model:'openai/main',variant:'medium'});
+    f.completions.get('ses_side1')!();await pending;expect(f.state()).toMatchObject({model:'openai/side',variant:'high'});await f.service.dispose();
+});
+
 test('failed discussion deletion retains the canonical discussion for a subsequent read',async()=>{
     const f=fixture();await f.create();f.host.save.mockRejectedValueOnce(new Error('save failed'));
     await f.service.handle({type:'sideQuestionDelete',id:'side_A'},f.reply);

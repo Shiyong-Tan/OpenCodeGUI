@@ -45,9 +45,11 @@ export class SideQuestionService {
             const request=sideId(input.requestId),question=sideQuestionText(input.text);
             if(this.requests.get(id)===request)return;
             if(this.runs.has(id))throw Error('This side question is still answering.');
-            const selection=this.host.selection(),prompt=sidePrompt(t,question);
+            const selection={...this.host.selection()},prompt=sidePrompt(t,question);
+            if(input.model!==undefined){if(typeof input.model!=='string'||input.model.length>256||input.model.indexOf('/')<1)throw Error('Invalid side question model');selection.model=input.model;}
+            if(input.variant!==undefined){if(typeof input.variant!=='string'||input.variant.length>96)throw Error('Invalid side question variant');selection.variant=input.variant;}
             this.requests.set(id,request);if(!t.messages.length)t.title=question.replace(/\s+/g,' ').slice(0,60);
-            t.model=selection.model;t.running=true;t.messages.push({id:request,role:'user',text:question},{id:request+'_answer',role:'assistant',text:''});
+            t.model=selection.model;t.variant=selection.variant;t.running=true;t.messages.push({id:request,role:'user',text:question},{id:request+'_answer',role:'assistant',text:''});
             let cancel!:()=>void;const cancelled=new Promise<void>(resolve=>{cancel=resolve;});
             const controller=new AbortController();
             const run:Run={stopped:false,done:Promise.resolve(),cancelled,signal:controller.signal,cancel:()=>{controller.abort();cancel();}};this.runs.set(id,run);this.emit(t);

@@ -377,6 +377,33 @@ body {
     cursor: not-allowed;
 }
 
+/* A proportional context ring; expand the same compact action on hover/focus. */
+.header-usage { --context-accent:#10b981; width:22px; height:22px; border-color:transparent; background:transparent; transition:width 150ms ease,border-color 150ms ease,background 150ms ease; }
+.header-usage-ring { position:absolute; inset:0; width:20px; height:20px; margin:auto; transform:rotate(-90deg); transition:opacity 100ms ease; }
+.header-usage-track,.header-usage-arc { fill:none; stroke-width:2.4; }
+.header-usage-track { stroke:var(--vscode-foreground); opacity:.22; }
+.header-usage-arc { stroke:var(--context-accent); stroke-dasharray:var(--context-percent,0) 100; }
+.header-usage.usage-high,.header-usage.usage-compact-running { --context-accent:#f59e0b; }
+.header-usage:not(:hover):not(:focus-visible):not(.usage-expanded) { border-color:transparent; background:transparent; }
+.header-usage .header-usage-fill,.header-usage .header-usage-label { opacity:0; pointer-events:none; transition:opacity 100ms ease; }
+.header-usage:is(:hover,:focus-visible,.usage-expanded) { width:112px; border-color:color-mix(in srgb,var(--vscode-widget-border) 35%,var(--vscode-foreground)); }
+.header-usage:is(:hover,:focus-visible,.usage-expanded) .header-usage-ring { opacity:0; }
+.header-usage:is(:hover,:focus-visible,.usage-expanded) .header-usage-fill { opacity:.25; }
+.header-usage:is(:hover,:focus-visible,.usage-expanded) .header-usage-label { opacity:1; }
+.ui-settings-panel { position:fixed; z-index:10010; box-sizing:border-box; width:310px; max-width:calc(100vw - 16px); padding:6px; border:1px solid var(--vscode-widget-border,#454545); border-radius:9px; background:var(--vscode-editorWidget-background,var(--vscode-editor-background)); box-shadow:0 5px 22px #0005; color:var(--vscode-foreground); font-size:var(--vscode-font-size,13px); }
+.ui-settings-panel[hidden] { display:none; }
+.ui-settings-panel label { display:flex; align-items:center; gap:14px; padding:10px; cursor:pointer; }
+.ui-settings-panel label > span { flex:1; min-width:0; }
+.ui-settings-panel small { display:block; margin-top:4px; color:var(--vscode-descriptionForeground); font-size:.88em; line-height:1.45; }
+.ui-settings-panel input[role="switch"] { appearance:none; position:relative; flex:0 0 auto; width:30px; height:17px; border:1px solid var(--vscode-widget-border,#777); border-radius:10px; padding:0; margin:0; background:var(--vscode-input-background,#555); cursor:pointer; }
+.ui-settings-panel input[role="switch"]::after { content:''; position:absolute; top:2px; left:2px; width:11px; height:11px; border-radius:50%; background:var(--vscode-foreground); transition:transform 120ms ease; }
+.ui-settings-panel input[role="switch"]:checked { background:var(--vscode-button-background,#0e639c); }
+.ui-settings-panel input[role="switch"]:checked::after { transform:translateX(13px); background:var(--vscode-button-foreground,#fff); }
+.ui-settings-panel input:focus-visible { outline:1px solid var(--vscode-focusBorder); outline-offset:2px; }
+.ui-settings-panel input:disabled { opacity:.5; }
+.ui-settings-error:not(:empty) { padding:6px 10px; color:var(--vscode-errorForeground); }
+@media(prefers-reduced-motion:reduce) { .header-usage,.header-usage *,.ui-settings-panel input::after { transition:none!important; } }
+
 /* --- Sessions Panel --- */
 .panel-backdrop {
     position: absolute;
@@ -1955,7 +1982,8 @@ body {
 /* Independent side discussion: only the wide layout reserves main-view space. */
 body { --sq-width: clamp(360px, 42vw, 620px); }
 body.side-question-split { box-sizing: border-box; padding-right: var(--sq-width); }
-.side-question-panel { position: fixed; z-index: 800; inset: 46px 10px 10px; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--vscode-widget-border, #454545); border-radius: 12px; box-shadow: 0 10px 36px #0006; background: var(--vscode-editor-background, #202020); color: var(--vscode-foreground, #ccc); font-size: var(--vscode-font-size, 13px); }
+body.side-question-split > .session-header { margin-right:calc(-1 * var(--sq-width)); }
+.side-question-panel { --sq-panel-width:min(480px,calc(100vw - 12px)); position: fixed; z-index: 9500; inset: 46px 0 10px auto; width:var(--sq-panel-width); display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--vscode-widget-border, #454545); border-radius: 12px 0 0 12px; box-shadow: 0 10px 36px #0006; background: var(--vscode-editor-background, #202020); color: var(--vscode-foreground, #ccc); font-size: var(--vscode-font-size, 13px); }
 .side-question-panel[hidden], .side-question-panel [hidden] { display: none !important; }
 .sq-header { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--vscode-widget-border, #454545); }
 .sq-heading { flex: 1; font-weight: 600; }
@@ -1985,12 +2013,12 @@ body.side-question-split { box-sizing: border-box; padding-right: var(--sq-width
 .sq-composer:focus-within { border-color: var(--vscode-focusBorder, #3794ff); }
 .sq-composer textarea { display: block; width: 100%; box-sizing: border-box; min-height: 58px; max-height: 160px; padding: 4px; margin: 0; border: 0; outline: 0; resize: vertical; scrollbar-width: thin; background: transparent; color: inherit; font: inherit; line-height: 1.5; }
 .sq-composer-footer { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
-.sq-model { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-descriptionForeground, #aaa); font-size: .85em; }
-.sq-send { width: auto; flex-shrink: 0; padding: 5px 12px; margin: 0; border: 1px solid transparent; border-radius: 5px; background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #fff); font: inherit; cursor: pointer; }
-.sq-send:disabled { opacity: .5; cursor: default; }
-.sq-send.is-stop { background: transparent; border-color: var(--vscode-errorForeground, #f48771); color: var(--vscode-errorForeground, #f48771); }
+.sq-composer-footer .left-tools { flex:1; min-width:0; gap:4px; }
+.side-question-panel .model-wrapper { min-width:0; max-width:calc(var(--sq-panel-width) - 150px); }
+.side-question-panel .dropdown-panel { min-width:0!important; max-width:calc(var(--sq-panel-width) - 32px); }
+button.sq-send.send-btn { padding:0; margin:0; flex-shrink:0; }
 .side-question-panel button:focus-visible, .sq-tabs button:focus-visible { outline: 1px solid var(--vscode-focusBorder, #3794ff); outline-offset: -1px; }
-@media (min-width: 1000px) { .side-question-panel { inset: 0 0 0 auto; width: var(--sq-width); box-sizing: border-box; border-radius: 0; border-width: 0 0 0 1px; box-shadow: none; } }
+@media (min-width: 1000px) { .side-question-panel { --sq-panel-width:var(--sq-width); inset: var(--sq-header-height,41px) 0 0 auto; width: var(--sq-width); box-sizing: border-box; border-radius: 0; border-width: 0 0 0 1px; box-shadow: none; } }
 
 .session-search-hit {
     background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 196, 0, 0.35));

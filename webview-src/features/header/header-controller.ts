@@ -118,8 +118,11 @@ export function createHeaderUiController(options: {
     usageElement.classList.toggle('usage-high', presentation.high);
     usageElement.classList.toggle('usage-compact-mode', presentation.compactMode);
     usageElement.classList.toggle('usage-compact-running', presentation.compactRunning);
+    usageElement.classList.toggle('usage-expanded',state.isCompactHoverActive());
+    usageElement.setAttribute('aria-label',`Context usage ${Math.round(presentation.percent)}%. ${presentation.compactRunning?'Compaction running':'Compact context'}`);
+    usageElement.style?.setProperty?.('--context-percent',String(presentation.percent));
     usageFillElement.style.width = presentation.fillWidth;
-    usageLabelElement.textContent = presentation.label;
+    usageLabelElement.textContent = presentation.compactMode&&!presentation.compactRunning?`${Math.round(presentation.percent)}% · ${presentation.label}`:presentation.label;
     usageElement.classList.remove('hidden');
   };
 
@@ -146,6 +149,8 @@ export function createHeaderUiController(options: {
       state.setCompactHover(true);
       renderUsage();
     });
+    usageElement.addEventListener('focus',()=>{state.setCompactHover(true);renderUsage();});
+    usageElement.addEventListener('blur',()=>{state.setCompactHover(false);renderUsage();});
     usageElement.addEventListener('mouseleave', () => {
       state.setCompactHover(false);
       renderUsage();

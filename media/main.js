@@ -3896,6 +3896,7 @@ function replaceKeyEverywhere(oldId, newId, sessionId, options = {}) {
         return;
     }
     getSessionSearchState(sessionId, false)?.rekey(oldId, newId);
+    if(typeof window!=='undefined')window.__ocUiPreferences?.history.rekey(sessionId,oldId,newId);
     if (typeof subagentTextExpandedByKey !== 'undefined' && subagentTextExpandedByKey instanceof Map) {
         const expansionNeedle = `:${oldId}:`;
         for (const [key, expanded] of Array.from(subagentTextExpandedByKey.entries())) {
@@ -7055,7 +7056,8 @@ const renderMessageElementHost = Object.freeze({
 function renderMessageElement(message, renderedSet) {
     const session = getSessionState(activeSessionId, false);
     if (session && (session.backgroundRounds?.length || message.meta?.backgroundReply) && window.__ocContinuation.isBackgroundBacking(session, message)) { renderedSet.add(message.id); return; }
-    const projected = session?.backgroundRounds?.length ? window.__ocContinuation.projectBackgroundMessage(session, message) : message;
+    let projected = session?.backgroundRounds?.length ? window.__ocContinuation.projectBackgroundMessage(session, message) : message;
+    projected=window.__ocUiPreferences?.project(activeSessionId,projected)||projected;
     return window.__ocRendering.renderMessageElement(renderMessageElementHost, projected, renderedSet);
 }
 
@@ -8755,7 +8757,8 @@ function shouldHideDcpUiMessage(message) {
             };
         }
         const sourceMessage = unit.value?.message;
-        const message = sourceMessage && session?.backgroundRounds?.length ? window.__ocContinuation.projectBackgroundMessage(session, sourceMessage) : sourceMessage;
+        let message = sourceMessage && session?.backgroundRounds?.length ? window.__ocContinuation.projectBackgroundMessage(session, sourceMessage) : sourceMessage;
+        if(message&&typeof window!=='undefined')message=window.__ocUiPreferences?.project(activeSessionId,message)||message;
         return {
             sessionId: activeSessionId || '', key: unit.key, role: message?.role, text: message?.text,
             parentId: message?.parentId || message?.parentID, meta: message?.meta || {}, appendItems: getAppendItems(message),
@@ -13921,6 +13924,7 @@ function handleAssistantMeta(sessionId, message, options = {}) {
                 }
             });
             session.thinkingId = thinking.id;
+            if(!message.isStatusUpdate&&typeof window!=='undefined')window.__ocUiPreferences?.history.record(sessionId,thinking.id,backendId||thinking.id,message.lastText);
             syncInteractiveProcessingPause(sessionId, 'assistant-created-during-interactive-wait');
             if (typeof message.lastText === 'string' && message.lastText.trim().length > 0) {
                 markVolatileAssistantPresentation(thinking);
@@ -13951,6 +13955,7 @@ function handleAssistantMeta(sessionId, message, options = {}) {
                 return;
             }
             if (message?.isStatusUpdate) {
+                if(typeof window!=='undefined')window.__ocUiPreferences?.history.status(sessionId,targetId);
                 const previousText = typeof target.text === 'string' ? target.text : '';
                 const previousStatusText = typeof target.meta?.statusText === 'string' ? target.meta.statusText : '';
                 const previousThinking = target.meta?.isThinking === true;
@@ -13992,6 +13997,7 @@ function handleAssistantMeta(sessionId, message, options = {}) {
                 const previousThinking = target.meta?.isThinking === true;
                 const hasNonEmptyLastText = typeof message.lastText === 'string' && message.lastText.trim().length > 0;
                 const nextText = hasNonEmptyLastText ? message.lastText : target.text;
+                if(hasNonEmptyLastText&&typeof window!=='undefined')window.__ocUiPreferences?.history.record(sessionId,targetId,backendId||targetId,nextText);
                 const normalized = typeof nextText === 'string' ? nextText.trim() : '';
                 const hasStatusChange = normalized.length > 0 && normalized !== 'Thinking...';
                 if (hasStatusChange) {
@@ -14102,6 +14108,7 @@ function handleChatChunk(sessionId, message) {
             }
             if (!target.meta) target.meta = {};
             if (!target.meta.textSegments) { target.meta.textSegments = []; target.meta.currentSegment = ''; }
+            if(typeof window!=='undefined')window.__ocUiPreferences?.history.record(sessionId,targetId,backendId||targetId,chunkText);
             // Keep only latest chunk (no accumulation)
             target.meta.currentSegment = chunkText;
             target.text = target.meta.currentSegment || '';
@@ -14183,6 +14190,7 @@ function handleChatDone(sessionId, message) {
             }
         }
         msg.meta.isThinking = false;
+        if(typeof window!=='undefined')window.__ocUiPreferences?.history.finish(sessionId,msg.id);
         // Clear statusText when streaming finishes.
         msg.meta.statusText = null;
         if (msg.text === 'Thinking...') {
@@ -14401,6 +14409,11 @@ function appendMessageImages(parentEl, message) {
     }
 
     window.__ocSideQuestionHost = {
+        sendIcon,stopIcon,
+        models:{
+            catalog:()=>({models:modelUiController.state.getModels(),selectedModel:modelUiController.state.getSelectedModel(),selectedVariant:modelUiController.state.getSelectedVariant()}),
+            create:options=>createModelUiController({...options,state:window.__ocFeatures.createModelState(),document,window,renderSimpleSelect,computePanelWidth:computeModelPanelWidthPx,getChevronSvg}),
+        },
         renderMarkdown: (element, text) => renderMarkdownInto(element, text),
         reveal: (sessionId, messageId) => {
             pendingBackgroundReveal = {sessionId, anchorId:messageId};
@@ -14408,6 +14421,7 @@ function appendMessageImages(parentEl, message) {
             revealBackgroundAnchor(sessionId);
         },
     };
+    window.__ocUiPreferencesHost={refresh:()=>scheduleRenderFromState('ui-preferences')};
     window.__ocGoalHost = {
         sessionId: () => activeSessionId,
         busy: () => isActiveSessionBusy() || baselinePreparing || !!appendInputMode || isSendBlockedByPendingState(getSessionState(activeSessionId)),
@@ -15909,6 +15923,7 @@ function appendMessageImages(parentEl, message) {
                         upsertMessage(session, item);
                         if (afterId) placeMessageBeforeAnchor(session, item.id, afterId);
                     });
+                    if(accepted){const round=message.round,key='background:'+round.anchorId;if(round.phase==='complete'||round.phase==='failed')window.__ocUiPreferences?.history.finish(sessionId,key);else window.__ocUiPreferences?.history.record(sessionId,key,round.replyId,round.text);}
                     if (accepted && sessionId === activeSessionId) scheduleRenderFromState('background-round');
                 } catch (error) { console.warn('[Background] Invalid round', String(error)); }
                 break;

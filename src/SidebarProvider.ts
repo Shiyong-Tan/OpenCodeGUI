@@ -25,6 +25,7 @@ import { AttachmentStorageService } from './attachments/AttachmentStorageService
 import type { AttachmentPayload, SavedAttachment } from './attachments/AttachmentStorageService';
 import { SmartSearchSessionRegistry } from './search/SmartSearchSessionRegistry';
 import { SideQuestionService } from './side-question/SideQuestionService';
+import { UiPreferencesController } from './preferences/UiPreferences';
 import { SmartSearchService } from './search/SmartSearchService';
 import { handleSidebarChatEvent } from './events/SidebarChatEventHandler';
 import { initializeSidebarSession } from './history/SidebarSessionInitializer';
@@ -719,6 +720,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     private readonly attachmentStorage: AttachmentStorageService;
     private readonly smartSearchSessions: SmartSearchSessionRegistry;
     private readonly sideQuestions: SideQuestionService;
+    private readonly uiPreferences=new UiPreferencesController(()=>({
+        get:<T>(key:string,fallback:T)=>vscode.workspace.getConfiguration?.('opencode')?.get<T>(key,fallback)??fallback,
+        update:(key,value)=>{const config=vscode.workspace.getConfiguration('opencode'),target=config.inspect(key)?.workspaceValue===undefined?vscode.ConfigurationTarget.Global:vscode.ConfigurationTarget.Workspace;return Promise.resolve(config.update(key,value,target));},
+    }));
+    public refreshUiPreferences():void {this._view?.webview.postMessage({type:'uiPreferences',preferences:this.uiPreferences.read()});}
     private readonly smartSearch: SmartSearchService;
     private readonly utilityCommandHandler: UtilityCommandHandler;
     private readonly sessionCommandHandler: SessionCommandHandler;
@@ -4883,6 +4889,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             log:message=>this.uiDebugChannel.appendLine(message),
         });
         this.utilityCommandHandler = createUtilityCommandHandler({
+            uiPreferences:this.uiPreferences,
             sideQuestions:this.sideQuestions,
             discoverBackgroundRounds: async scopes => {
                 if (!this.client.supportsIndependentBackgroundTasks) return;
@@ -6485,6 +6492,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
 
     private tryOpenDiffForEventFile(rawFile: any, webview: vscode.Webview, index: number, sessionId: string, lane: 'main' | 'subagent'): void {
+        if(this.uiPreferences?.read().autoOpenDiff===false)return;
         if (!this.hasRenderableDiffPayload(rawFile)) {
             this.uiDebugChannel.appendLine(`subagent.diff.skipped | lane=${lane} | reason=no-renderable-payload`);
             return;
@@ -6515,6 +6523,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
 
     private openDiffForFileChange(file: FileSnapshot, webview: vscode.Webview, index: number): void {
+        if(this.uiPreferences?.read().autoOpenDiff===false)return;
         void webview;
         // Only auto-open diff for file changes produced by tool_use write/edit/apply_patch.
         // Ignore session-wide diffs (e.g. session.diff) which can be emitted during read-only work.
@@ -7241,6 +7250,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         );
         const goalScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "goal.bundle.js"));
         const sideScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "side-question.bundle.js"));
+        const preferencesScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "preferences.bundle.js"));
         const supervisorScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "supervisor.bundle.js"));
         const scriptUri = webview.asWebviewUri(
             vscode.Uri.joinPath(this._extensionUri, "media", "main.js")
@@ -7319,10 +7329,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                         <span class="undo-status hidden" id="undo-status">Undo not available</span>
                     </div>
                     <div class="session-controls">
-                        <button class="icon-btn" id="side-question-toggle" title="Side questions" aria-label="Side questions" aria-expanded="false">
-                            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M12 3v14" stroke="currentColor" stroke-width="1.4"/></svg>
-                        </button>
                         <button class="header-usage hidden" id="header-usage" aria-label="Session context usage">
+                            <svg class="header-usage-ring" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle class="header-usage-track" cx="12" cy="12" r="9"/><circle class="header-usage-arc" cx="12" cy="12" r="9" pathLength="100"/></svg>
                             <span class="header-usage-fill" id="header-usage-fill"></span>
                             <span class="header-usage-label" id="header-usage-label">0%</span>
                         </button>
@@ -7337,6 +7345,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                         </button>
                         <button class="icon-btn" id="search-btn" title="Search current session" aria-label="Search current session">
                             <svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM1.5 7a5.5 5.5 0 1 1 9.77 3.47l3.13 3.13-.8.8-3.13-3.13A5.5 5.5 0 0 1 1.5 7z"/></svg>
+                        </button>
+                        <button class="icon-btn" id="ui-settings-toggle" title="Chat display settings" aria-label="Chat display settings" aria-expanded="false">
+                            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m8 2-.5 2-1.7 1-2-.5-2 3 1.5 1.5v2L1.8 13l2 3 2-.5 1.7 1L8 18h4l.5-1.5 1.7-1 2 .5 2-3-1.5-2V9l1.5-1.5-2-3-2 .5-1.7-1L12 2H8Z" stroke="currentColor" stroke-width="1.1"/><circle cx="10" cy="10" r="3" stroke="currentColor" stroke-width="1.2"/></svg>
+                        </button>
+                        <button class="icon-btn" id="side-question-toggle" title="Side questions" aria-label="Side questions" aria-expanded="false">
+                            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M12 3v14" stroke="currentColor" stroke-width="1.4"/></svg>
                         </button>
                     </div>
                 </div>
@@ -7424,6 +7438,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 <script src="${undoScriptUri}"></script>
                 <script src="${continuationScriptUri}"></script>
                 <script src="${scriptUri}"></script>
+                <script src="${preferencesScriptUri}"></script>
                 <script src="${goalScriptUri}"></script>
                 <script src="${sideScriptUri}"></script>
                 ${this.supervisorPanel ? `<script src="${supervisorScriptUri}" data-supervisor-status="${this.client.getSupervisorStatus?.() ?? ''}"></script>` : ''}

@@ -108,6 +108,16 @@
     "configuration": {
       "title": "OpenCode",
       "properties": {
+        "opencode.diff.autoOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically open code diff editors for assistant file changes. Change tracking and manual diff links remain available when disabled."
+        },
+        "opencode.chat.temporaryHistory": {
+          "type": "boolean",
+          "default": false,
+          "description": "Keep earlier temporary assistant text visible during a running turn. When disabled, show only the latest temporary text. Final replies always replace temporary history."
+        },
         "opencode.supervisor.enabled": {
           "type": "boolean",
           "default": false,

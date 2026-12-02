@@ -632,6 +632,44 @@ anchor, safe-shell, recovery, and prepare/commit/abort coordinators remain froze
 
 ## Side questions
 
+The rightmost header entry toggles the panel in both directions. A pointer-down
+intent survives focus changes during a header click, and internal pointer/focus
+transfers never count as leaving the panel. `SidePanelVisibility` owns the animated
+visibility epoch, respects reduced motion and bounds completion when a backgrounded
+Webview defers animation callbacks. Interrupted close animations cannot hide a
+reopened panel. Model and variant controls reuse the public model controller with
+a separate model state and intercepted local selection messages; they never send
+the main window's setModel/setVariant commands. Choices are scoped to a discussion,
+persisted with drafts and passed explicitly to its next model call. Send/stop reuse
+the main icons and button classes. Collapsing does not cancel generation.
+
+### Display preferences
+
+`src/preferences/UiPreferences.ts` owns validated, serialized VS Code configuration
+updates for `opencode.diff.autoOpen` (default true) and
+`opencode.chat.temporaryHistory` (default false). The header dropdown immediately
+projects effective settings, including external configuration changes. Automatic
+diff entry points and late-event fallback consult the setting before opening or
+marking a preview shown. File tracking, commits, changelists, manual diff links and
+rollback retain their existing behavior.
+
+`webview-src/preferences/temporary-history.ts` owns only window-local active
+presentation fragments, keyed by explicit session/message and backend generation.
+Streaming snapshots replace the same phase; accepted alias handoffs migrate the
+view, and tool statuses never become assistant prose. The renderer and keyed
+fingerprint both use the same derived display. Both modes discard temporary text
+on authoritative finalization; sealed text, snapshots, turn flags and native
+history never acquire this display buffer. Independent background rounds use a
+separate presentation key and close on their own final. No model requests are
+introduced by these settings. The separate preference bundle is capped at 16 KiB
+/ 6 KiB gzip and participates in deterministic builds and VSIX content checks.
+
+The existing header usage owner writes the actual bounded percentage to an SVG
+path-length ring. Hover or keyboard focus expands the same button into percentage
+and Compact; disabled/running compaction gates remain authoritative.
+This adds 256 bytes of gzip allowance to the feature bundle (20.25 KiB total),
+while retaining its existing 61 KiB raw ceiling.
+
 The Side question action captures the selected assistant excerpt and its explicit
 source session/message IDs. It never submits a prompt into the source session or
 changes its selection, busy flags, canonical history, undo or snapshot data.

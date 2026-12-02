@@ -804,7 +804,7 @@ export async function handleSidebarChatEvent(
                     } catch (error) {
                         host.uiDebugChannel.appendLine(`[LATE_DIFF] commit pending failed | sessionId=${sessionId} err=${String(error)}`);
                     }
-                    if (!host.hasRenderableDiffPayload(active)) {
+                    if (!host.hasRenderableDiffPayload(active) && host.uiPreferences?.read().autoOpenDiff !== false) {
                         try {
                             await host.openGitDiffForFile(sessionId, active.filePath, liveWebview);
                             host.uiDebugChannel.appendLine(`[LATE_DIFF] opened git diff | sessionId=${sessionId} file=${active.filePath}`);

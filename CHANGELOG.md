@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Add a settings dropdown beside the rightmost Side question button, with persistent switches for automatic code-diff popups and temporary assistant reply history. Final replies always replace temporary text, and manual diff links remain available. Show proportional context usage as a ring that expands to percentage and Compact on hover or keyboard focus.
+- Refine Side question with right-edge slide-in/slide-out animation, reliable repeated toggling and internal focus handling. Reuse the main model/variant pickers and send/stop controls with independent selections for each side discussion.
+
 - Add Side question beside Quote for selected assistant text. Discuss excerpts in independent tabs without appending to or moving the original conversation. Use a collapsible floating panel in narrow views and a split pane in wide views; restore it from the header, retain drafts and completed discussions across reloads, and mark unseen replies. Reuse the current model, chat transport, Markdown rendering and temporary-session cleanup.
 
 - Keep native background subagents visible in their original reply after an early final, while allowing new prompts. Route later child-triggered summaries to that same bubble, persist results across reloads, and notify once with a Show result action. Keep original final records, newer prompts and undo state independent.

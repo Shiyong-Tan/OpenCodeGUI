@@ -65,6 +65,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((event) => {
+            if(event.affectsConfiguration('opencode.diff.autoOpen')||event.affectsConfiguration('opencode.chat.temporaryHistory'))sidebarProvider.refreshUiPreferences();
             if (event.affectsConfiguration('opencode.supervisor.enabled')) sidebarProvider.refreshSupervisorConfiguration();
             if (event.affectsConfiguration('opencode.autoEditorContext.enabled')) {
                 sidebarProvider.scheduleAutoEditorContextRefresh(0);

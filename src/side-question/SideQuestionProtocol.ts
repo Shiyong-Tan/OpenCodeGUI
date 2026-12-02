@@ -1,6 +1,6 @@
 export interface SideSource { sessionId:string; messageId:string; quote:string; context:string }
 export interface SideMessage { id:string; role:'user'|'assistant'; text:string; error?:string }
-export interface SideThread { id:string; title:string; source:SideSource; messages:SideMessage[]; revision:number; running:boolean; model?:string }
+export interface SideThread { id:string; title:string; source:SideSource; messages:SideMessage[]; revision:number; running:boolean; model?:string;variant?:string }
 export type SideView = Omit<SideThread,'source'> & {source:Omit<SideSource,'context'>};
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 export function sideId(v:unknown):string {if(typeof v!=='string'||!/^side_[\w-]{1,100}$/.test(v))throw Error('Invalid side question identity');return v;}
@@ -20,7 +20,7 @@ export function restoreSideThreads(value:unknown):SideThread[]{
             return {id:m.id,role:m.role as SideMessage['role'],text:m.text,...(typeof m.error==='string'?{error:m.error}:{})};
         });
         if(r.running&&messages.at(-1)?.role==='assistant')messages.at(-1)!.error='Response interrupted by window reload. Send a follow-up to continue.';
-        return [{id,source,title:text(r.title,120),messages,revision:Number(r.revision)+1,running:false,...(typeof r.model==='string'?{model:r.model}:{})}];
+        return [{id,source,title:text(r.title,120),messages,revision:Number(r.revision)+1,running:false,...(typeof r.model==='string'?{model:r.model}:{}),...(typeof r.variant==='string'?{variant:r.variant}:{})}];
     }catch{return [];}});
 }
 /** Selected excerpt stays intact; surrounding text and older answers have a bounded context budget. */

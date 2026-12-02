@@ -11,7 +11,8 @@ const text = fs.readFileSync(file, 'utf8');
 const minifiedBytes = Buffer.byteLength(text);
 const gzipBytes = zlib.gzipSync(text).length;
 // Chat selection clipboard routing adds <2 KiB; see production-bundle-compaction.md.
-const limits = { minified: 62464, gzip: 20480 };
+// Includes the proportional context ring and keyboard-accessible compact state.
+const limits = { minified: 62464, gzip: 20736 };
 if (!text.includes('__ocFeatures')) throw new Error('Versioned feature facade is missing');
 if (minifiedBytes > limits.minified || gzipBytes > limits.gzip) {
   throw new Error(`Feature bundle exceeds size limit: ${JSON.stringify({ minifiedBytes, gzipBytes, limits })}`);

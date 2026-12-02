@@ -1,4 +1,5 @@
 import { parseBackgroundScope, type BackgroundScope } from '../../background/BackgroundProtocol';
+import type { UiPreferences } from '../../preferences/UiPreferences';
 import { GoalCommandController } from '../../goal/GoalCommandController';
 import type { GoalCommandHost } from '../../goal/GoalCommandController';
 import * as fs from 'fs';
@@ -15,6 +16,7 @@ type UtilityMessage = Record<string, any>;
 type LocalQuestionResolution = { resolved: boolean; sessionId?: string };
 
 export interface UtilityCommandHost {
+    uiPreferences?:{read():UiPreferences;set(key:unknown,value:unknown):Promise<UiPreferences>};
     sideQuestions?:{handle(data:Record<string,unknown>,reply:(value:unknown)=>void):Promise<void>};
     discoverBackgroundRounds?(scopes:BackgroundScope[]): Promise<void>;
     goals?: GoalCommandHost;
@@ -92,6 +94,7 @@ export type UtilityCommandHandler = (
 ) => false | Promise<boolean>;
 
 const UTILITY_COMMANDS = new Set([
+    'getUiPreferences','setUiPreference',
     'sideQuestionRead','sideQuestionCreate','sideQuestionSend','sideQuestionStop','sideQuestionDelete',
     'backgroundDiscover',
     'goalRead', 'goalCommand',
@@ -149,6 +152,12 @@ export class UtilityCommandController {
         if (!UTILITY_COMMANDS.has(data?.type)) return false;
 
         switch (data.type) {
+            case 'getUiPreferences':case 'setUiPreference': {
+                if(!this.host.uiPreferences)return true;
+                let error:string|undefined;
+                try{if(data.type==='setUiPreference')await this.host.uiPreferences.set(data.key,data.value);}catch(e){error=String(e instanceof Error?e.message:e);}
+                void activeWebview.postMessage({type:'uiPreferences',preferences:this.host.uiPreferences.read(),...(error?{error}:{})});return true;
+            }
             case 'sideQuestionRead':case 'sideQuestionCreate':case 'sideQuestionSend':case 'sideQuestionStop':case 'sideQuestionDelete':
                 await this.host.sideQuestions?.handle(data,value=>{void activeWebview.postMessage(value);});return true;
             case 'backgroundDiscover': {
