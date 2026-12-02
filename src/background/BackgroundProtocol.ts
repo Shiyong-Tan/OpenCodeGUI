@@ -1,0 +1,29 @@
+import { parseGoalRuntime } from '../goal/GoalProtocol';
+import type { GoalActivity } from '../goal/GoalProtocol';
+export interface BackgroundScope { sessionId: string; rootId: string; anchorId: string; waitingReplyId?: string }
+export interface BackgroundRound extends BackgroundScope {
+    observedAt: number; version: string; phase: 'working' | 'summarizing' | 'complete' | 'failed';
+    replyId: string; parentId: string; text: string; createdAt: number; completedAt?: number; replySealed?: boolean;
+    orderedIds: string[]; childIds: string[]; children: GoalActivity[];
+}
+const nativeId = (v: unknown, prefix: string) => typeof v === 'string' && new RegExp('^'+prefix+'[\\w-]{1,252}$').test(v);
+export function parseBackgroundScope(value: unknown): BackgroundScope {
+    const s=value as BackgroundScope;
+    if(!s||s.waitingReplyId!==undefined&&!nativeId(s.waitingReplyId,'msg_')||!nativeId(s.sessionId,'ses_')||!nativeId(s.rootId,'msg_')||!nativeId(s.anchorId,'msg_'))throw Error('Invalid background scope');
+    return {sessionId:s.sessionId,rootId:s.rootId,anchorId:s.anchorId,...(s.waitingReplyId?{waitingReplyId:s.waitingReplyId}:{})};
+}
+export function parseBackgroundRound(value: unknown): BackgroundRound {
+    const r=value as BackgroundRound;parseBackgroundScope(r);
+    if(r.replySealed!==undefined&&typeof r.replySealed!=='boolean'||!nativeId(r.parentId,'msg_')||!nativeId(r.replyId,'msg_')||!['working','summarizing','complete','failed'].includes(r.phase)||typeof r.text!=='string'||
+        ![r.observedAt,r.createdAt].every(n=>Number.isFinite(n)&&n>0)||!Array.isArray(r.orderedIds)||r.orderedIds.length>4096||
+        !r.orderedIds.every(id=>nativeId(id,'msg_'))||new Set(r.orderedIds).size!==r.orderedIds.length||
+        ![r.rootId,r.anchorId,r.replyId].every(id=>r.orderedIds.includes(id))||!Array.isArray(r.childIds)||r.childIds.length>128||
+        !r.childIds.every(id=>nativeId(id,'ses_'))||!Array.isArray(r.children)||r.children.length>128||
+        r.children.some(c=>!r.childIds.includes(c.sessionId))||typeof r.version!=='string'||!/^[a-f0-9]{64}$/.test(r.version)||
+        r.completedAt!==undefined&&(!Number.isFinite(r.completedAt)||r.completedAt<=0)||
+        ['complete','failed'].includes(r.phase)&&r.completedAt===undefined)throw Error('Invalid background round');
+    parseGoalRuntime({goalId:r.anchorId,observedAt:r.observedAt,available:true,parentRunning:false,children:r.children},r.anchorId,r.sessionId);
+    if(r.orderedIds.indexOf(r.rootId)>=r.orderedIds.indexOf(r.anchorId)||r.orderedIds.indexOf(r.anchorId)>r.orderedIds.indexOf(r.replyId))throw Error('Invalid background reply order');
+    return r;
+}
+export const backgroundKey = (scope: BackgroundScope) => scope.sessionId+':'+scope.anchorId;

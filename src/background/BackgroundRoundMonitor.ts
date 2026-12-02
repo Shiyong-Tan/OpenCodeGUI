@@ -1,0 +1,63 @@
+import { backgroundKey, parseBackgroundScope, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
+interface Checkpoint { scope:BackgroundScope; version?:string; pending:boolean; notified?:string }
+export interface BackgroundMonitorHost {
+    read(scopes:BackgroundScope[]):Promise<BackgroundRound[]>;
+    publish(round:BackgroundRound):Promise<boolean|'unread'>;
+    load():unknown; save(value:Checkpoint[]):Promise<void>;
+    notify(round:BackgroundRound):void;
+    log(message:string):void;
+}
+/** Workspace-scoped read monitor. Independent of composer and foreground turn ownership. */
+export class BackgroundRoundMonitor {
+    private readonly entries=new Map<string,Checkpoint>();
+    private timer:ReturnType<typeof setTimeout>|undefined;
+    private saveTail:Promise<void>=Promise.resolve();
+    private readonly errors=new Map<string,string>();
+    private running=false;private disposed=false;
+    constructor(private readonly host:BackgroundMonitorHost){
+        const stored=host.load();if(Array.isArray(stored))for(const v of stored.slice(-32))try{
+            const scope=parseBackgroundScope(v.scope);this.entries.set(backgroundKey(scope),{scope,pending:v.pending===true,notified:typeof v.notified==='string'?v.notified:undefined});
+        }catch{/* Restore routing hints only; reads must re-prove native ownership. */}
+        if(this.entries.size)this.schedule();
+    }
+    async track(scope:BackgroundScope,pending=true):Promise<void>{
+        scope=parseBackgroundScope(scope);const key=backgroundKey(scope);
+        if(this.entries.has(key))return;
+        if(this.entries.size>=32){this.host.log('EXT: background.track.blocked | reason=capacity');return;}
+        this.entries.set(key,{scope,pending});try{await this.persist();}finally{this.schedule(0);}
+    }
+    private schedule(delay=3000){if(this.disposed||this.timer)return;this.timer=setTimeout(()=>{this.timer=undefined;void this.tick();},delay);this.timer.unref?.();}
+    async tick():Promise<void>{
+        if(this.running||this.disposed)return;this.running=true;
+        try{
+            const sessions=[...new Set([...this.entries.values()].map(e=>e.scope.sessionId))];
+            for(const sessionId of sessions){
+                if(this.disposed)return;
+                const entries=[...this.entries.values()].filter(e=>e.scope.sessionId===sessionId);
+                try{
+                    const rounds=await this.host.read(entries.map(e=>e.scope));if(this.disposed)return;this.errors.delete(sessionId);
+                    for(const entry of entries){
+                        const key=backgroundKey(entry.scope),round=rounds.find(r=>backgroundKey(r)===key);
+                        if(!round){this.entries.delete(key);continue;}
+                        const complete=round.phase==='complete'||round.phase==='failed';
+                        let unread=false;
+                        if(entry.version!==round.version){
+                            const published=await this.host.publish(round);unread=published==='unread';
+                            if(!published) {this.entries.delete(key);continue;}
+                            if(this.disposed)return;
+                            this.host.log(`EXT: background.round | sessionId=${sessionId} | anchorId=${round.anchorId} | replyId=${round.replyId} | phase=${round.phase}`);
+                            entry.version=round.version;
+                        }
+                        if(complete){
+                            if((entry.pending||unread)&&entry.notified!==round.version){entry.notified=round.version;await this.persist();if(!this.disposed)this.host.notify(round);}
+                            this.entries.delete(key);
+                        }else {entry.pending=true;if(round.children.length&&round.replySealed)entry.scope={...entry.scope,waitingReplyId:round.replyId};}
+                    }
+                    await this.persist();
+                }catch(e){const error=String(e);if(this.errors.get(sessionId)!==error){this.errors.set(sessionId,error);this.host.log(`EXT: background.read.failed | sessionId=${sessionId} | error=${error}`);}}
+            }
+        }finally{this.running=false;if(this.entries.size)this.schedule();}
+    }
+    private persist(){const value=[...this.entries.values()].map(e=>({...e,scope:{...e.scope}}));const write=this.saveTail.catch(()=>undefined).then(()=>this.host.save(value));this.saveTail=write;return write;}
+    dispose(){this.disposed=true;if(this.timer)clearTimeout(this.timer);this.timer=undefined;}
+}

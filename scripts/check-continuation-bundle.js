@@ -10,8 +10,8 @@ if (!fs.existsSync(file)) throw new Error('Build media/continuation.bundle.js fi
 const text = fs.readFileSync(file, 'utf8');
 const minifiedBytes = Buffer.byteLength(text);
 const gzipBytes = zlib.gzipSync(text).length;
-// Includes the scoped permission review projection and multi-request controls.
-const limits = { minified: 61_440, gzip: 18_000 };
+// Includes independent background-round receipt validation, hydration and display projection.
+const limits = { minified: 69_632, gzip: 20_480 };
 if (!text.includes('__ocContinuation')) throw new Error('Versioned continuation facade is missing');
 if (minifiedBytes > limits.minified || gzipBytes > limits.gzip) {
   throw new Error(`Continuation bundle exceeds size limit: ${JSON.stringify({ minifiedBytes, gzipBytes, limits })}`);

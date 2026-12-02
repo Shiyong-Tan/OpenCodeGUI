@@ -1,3 +1,4 @@
+import { discoverBackgroundScopes, acceptBackgroundRound, hydrateBackgroundRounds, projectBackgroundMessage, isBackgroundBacking } from './background-presentation';
 import { createAppendSnapshotController } from './append-snapshot-controller';
 import { createSessionState, createSessionStore } from './session-store';
 import { createHydrationStateController } from './hydration-state-controller';
@@ -22,6 +23,7 @@ import { isEmptyFailedPlaceholder } from './failed-placeholder';
 export const CONTINUATION_FACADE_VERSION = 1 as const;
 
 const facade = Object.freeze({
+  discoverBackgroundScopes, acceptBackgroundRound, hydrateBackgroundRounds, projectBackgroundMessage, isBackgroundBacking,
   isEmptyFailedPlaceholder,
   version: CONTINUATION_FACADE_VERSION,
   createAppendSnapshotController,

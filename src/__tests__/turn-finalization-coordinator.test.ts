@@ -24,6 +24,7 @@ describe('TurnFinalizationCoordinator', () => {
             consolidateContinuationOwner: async () => { calls.push('consolidate'); },
             emitChangeList: async (identity) => { calls.push(`changes:${identity.commitResult?.status}`); },
             writeSnapshot: async () => { calls.push('snapshot'); },
+            trackBackgroundRound: async () => { calls.push('background'); },
             clearSendInFlight: () => { calls.push('clear-in-flight'); },
             finishTurn: () => { calls.push('finish'); },
             syncTurnInFlight: () => { calls.push('sync-in-flight'); },
@@ -47,7 +48,7 @@ describe('TurnFinalizationCoordinator', () => {
         expect(calls).toEqual([
             'read:session-a:msg_assistant', 'phase:stream_done', 'index:session-a', 'commit:msg_assistant', 'binding',
             'phase:commit_done', 'upgrade', 'phase:upgrade_done', 'promote', 'consolidate',
-            'index:session-a', 'changes:committed', 'snapshot', 'clear-in-flight', 'finish',
+            'index:session-a', 'changes:committed', 'snapshot', 'background', 'clear-in-flight', 'finish',
             'sync-in-flight', 'phase:finalize_done', 'compensation',
         ]);
     });

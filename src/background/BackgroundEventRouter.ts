@@ -1,0 +1,41 @@
+import type { BackendEvent } from '../transport/protocol/V2EventAdapter';
+import type { BackendMessage } from '../transport/protocol/BackendContract';
+interface Owner { rootId?:string; background:boolean; inputId:string }
+/** Routes native notification executions without borrowing the foreground prompt's identity. */
+export class BackgroundEventRouter {
+    private epoch=0;
+    private readonly inputs=new Map<string,Owner>();
+    private readonly messages=new Map<string,Owner>();
+    constructor(private readonly host:{
+        message(sessionId:string,id:string):Promise<BackendMessage>;
+        reportRoot(sessionId:string,childId:string):string|undefined;
+        messageRoot(sessionId:string,id:string):string|undefined;
+        foregroundRoot(sessionId:string):string|undefined;
+    }){}
+    async accepts(event:BackendEvent):Promise<boolean>{
+        const session=event.sessionId;if(!session)return true;
+        if(event.type==='session.inbox.delivered'){
+            const id=event.payload.inboxID;if(typeof id!=='string')return true;
+            const epoch=this.epoch,record=await this.host.message(session,id);if(epoch!==this.epoch)return false;
+            const meta=record.native.metadata as Record<string,unknown>|undefined;
+            const root=record.kind==='synthetic'&&meta?.source==='subagent'&&typeof meta.childID==='string'?(this.host.messageRoot(session,id)||this.host.reportRoot(session,meta.childID)):undefined;
+            const owner={rootId:root,background:!!root&&root!==this.host.foregroundRoot(session),inputId:id};
+            this.inputs.set(session,owner);this.bound(this.inputs,128);return !owner.background;
+        }
+        if(event.assistantMessageId){
+            const key=session+':'+event.assistantMessageId;
+            let owner=this.messages.get(key);
+            if(!owner){
+                const root=this.host.messageRoot(session,event.assistantMessageId);
+                owner=root?{rootId:root,background:root!==this.host.foregroundRoot(session),inputId:''}:this.inputs.get(session);
+                if(owner){this.messages.set(key,owner);this.bound(this.messages,4096);}
+            }
+            if(owner?.background&&['text','reasoning','step','tool'].includes(event.category))return false;
+        }
+        if(event.category==='execution'&&this.inputs.get(session)?.background)return false;
+        return true;
+    }
+    isBackgroundExecution(session:string):boolean{return this.inputs.get(session)?.background===true;}
+    clear(){this.epoch++;this.inputs.clear();this.messages.clear();}
+    private bound<T>(map:Map<string,T>,limit:number){while(map.size>limit)map.delete(map.keys().next().value!);}
+}

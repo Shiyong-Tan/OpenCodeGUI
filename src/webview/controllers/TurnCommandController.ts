@@ -67,6 +67,8 @@ type TurnContextItem = {
 };
 
 export interface TurnCommandHost {
+    supportsIndependentBackgroundTasks?(): boolean;
+    trackBackgroundRound?(identity: FinalizeTurnIdentity): Promise<void>;
     readonly client: TurnCommandClient;
     readonly attachments: TurnAttachmentStorage;
     getLiveWebview(fallback: vscode.Webview): vscode.Webview;
@@ -463,13 +465,16 @@ ${attachmentLines.join('\n')}`
                     await host.emitDiffFileListWithRetry(finalizeIdentity, liveWebview);
                     host.log(`[EXT][SESSION_ROUTE] event=sendMessage phase=diff_list_done reqId=${reqId} payloadSessionId=${payloadSessionId || 'none'} currentSessionId=${currentSessionIdAtSend || 'none'} targetSessionId=${targetSessionId} routeSource=${routeSource}`);
                     await host.writeFinalizeSnapshotFromCurrentTurn(finalizeIdentity);
+                    const independentBackground = host.supportsIndependentBackgroundTasks?.() === true;
+                    await host.trackBackgroundRound?.(finalizeIdentity);
                     host.client.finishTurn(targetSessionId);
                     host.clearPostFinalWatchDiffFocus(targetSessionId);
-                    // Do not force "done" from main finalize; only subagent final-accepted can set done.
-                    // Any still-active subagents at this point are treated as cancelled.
-                    host.markSubagentsTerminalForParent(targetSessionId, 'cancelled', 'main-finalize-cancel-active');
-                    host.emitSubagentStatus();
-                    host.clearSubagentSessionsForParent(targetSessionId, 'main-finalize-cancel-active');
+                    // Native children may outlive this reply; main final is not a child cancellation.
+                    if (!independentBackground) {
+                        host.markSubagentsTerminalForParent(targetSessionId, 'cancelled', 'main-finalize-cancel-active');
+                        host.emitSubagentStatus();
+                        host.clearSubagentSessionsForParent(targetSessionId, 'main-finalize-cancel-active');
+                    }
                     host.log(`[EXT][SESSION_ROUTE] event=sendMessage phase=finalize_done reqId=${reqId} payloadSessionId=${payloadSessionId || 'none'} currentSessionId=${currentSessionIdAtSend || 'none'} targetSessionId=${targetSessionId} routeSource=${routeSource}`);
                     host.log(`[EXT][TURN_BIND] phase=finalize_done reqId=${reqId} payloadSessionId=${payloadSessionId || 'none'} currentSessionId=${currentSessionIdAtSend || 'none'} targetSessionId=${targetSessionId} routeSource=${routeSource} clientMessageId=${clientMessageId} assistantMsgId=${doneAssistantMsgId || 'none'} tmpAssistantKey=${tmpAssistantKey || 'none'}`);
                     host.emitTurnFinalizePhase(liveWebview, targetSessionId, 'finalize_done');

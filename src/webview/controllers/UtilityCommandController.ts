@@ -1,3 +1,4 @@
+import { parseBackgroundScope, type BackgroundScope } from '../../background/BackgroundProtocol';
 import { GoalCommandController } from '../../goal/GoalCommandController';
 import type { GoalCommandHost } from '../../goal/GoalCommandController';
 import * as fs from 'fs';
@@ -14,6 +15,7 @@ type UtilityMessage = Record<string, any>;
 type LocalQuestionResolution = { resolved: boolean; sessionId?: string };
 
 export interface UtilityCommandHost {
+    discoverBackgroundRounds?(scopes:BackgroundScope[]): Promise<void>;
     goals?: GoalCommandHost;
     reviewDisplayedChildCards?(scope: string, ids: string[]): Promise<import('../../events/ChildCardReview').ChildCardTerminal[]>;
     refreshQuestionRequests?(scope: string): Promise<PermissionSnapshot>;
@@ -89,6 +91,7 @@ export type UtilityCommandHandler = (
 ) => false | Promise<boolean>;
 
 const UTILITY_COMMANDS = new Set([
+    'backgroundDiscover',
     'goalRead', 'goalCommand',
     'setModel',
     'compactSession',
@@ -144,6 +147,14 @@ export class UtilityCommandController {
         if (!UTILITY_COMMANDS.has(data?.type)) return false;
 
         switch (data.type) {
+            case 'backgroundDiscover': {
+                if (typeof data.sessionId !== 'string' || !Array.isArray(data.scopes) || data.scopes.length > 32) return true;
+                try {
+                    const scopes = data.scopes.map(parseBackgroundScope).filter(s => s.sessionId === data.sessionId);
+                    await this.host.discoverBackgroundRounds?.(scopes);
+                } catch(error) { this.host.log(`EXT: background.discovery.failed | error=${String(error)}`); }
+                return true;
+            }
             case 'goalRead':
             case 'goalCommand':
                 await this.goals?.handle(data, value => { void activeWebview.postMessage(value); });

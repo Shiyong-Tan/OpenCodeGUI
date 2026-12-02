@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Keep native background subagents visible in their original reply after an early final, while allowing new prompts. Route later child-triggered summaries to that same bubble, persist results across reloads, and notify once with a Show result action. Keep original final records, newer prompts and undo state independent.
+
 - Prepare assistant Goal badges, background subagent activity and timing columns before message measurement, preventing repeated redraws from collapsing and re-expanding the active reply and shifting the viewport.
 
 - Recover missing original Goal user cards after reload using verified native Goal identity and ordered transcript boundaries. Preserve later Append messages, existing history and undo state, including when an older hydration payload arrives after recovery.

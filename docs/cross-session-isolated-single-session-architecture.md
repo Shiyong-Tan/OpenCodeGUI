@@ -66,7 +66,7 @@ Cross-session code must not redefine any of these behaviors.
 
 - Main-assistant lifecycle is the authority for the session turn.
 - When the main assistant is final, the turn is final.
-- Subagents are expected to be terminal by main-assistant finalization.
+- Native subagents may outlive main-assistant finalization. A sealed turn remains sealed; an independently owned background projection may continue in its original bubble.
 - A late subagent event cannot move a finalized main turn back to active.
 - A finalized assistant cannot become temporary, thinking, streaming, or
   finalizing after hydration, reload, or delayed events.
@@ -851,3 +851,24 @@ messages, their relative order, Append metadata and undo segments remain unchang
 A root present in backing/undo state cannot be restored to visibility. The existing
 canonical hydration and SnapshotStore owners apply this same bounded preservation
 rule to late stale payloads and writes; selection itself never initiates execution.
+
+### Independent background reply projection
+
+User-approved behavior permits a native early final to release the composer while
+its original bubble keeps showing background children. `BackgroundRoundReader`
+proves each user-root/anchor/child association from native tool metadata and child
+ancestry, then follows only explicit `source=subagent, childID` reports. A real user
+prompt changes native ownership; its replies never become another task's summary.
+`BackgroundEventRouter` separates those report executions before foreground event
+integration. It does not reopen sealed turn generations. An explicitly requested
+new prompt queues if a background report execution currently owns the parent.
+
+`BackgroundRoundMonitor` owns only bounded workspace read scopes and notification
+checkpoints. It never dispatches work or calls a model. The SnapshotStore remains
+the sole persistence writer: old final text and order remain intact, and verified
+later native finals are separate backing records. A display projection uses the
+original bubble key with current text/cards; its temporary appearance never changes
+canonical `isThinking`, composer state or the active prompt. Completed backing
+records are suppressed as duplicate top-level bubbles. Hidden/undo ranges cannot
+be resurrected by recovery. Reload re-proves native scopes before monitoring and
+restores the same display from persisted projection receipts.

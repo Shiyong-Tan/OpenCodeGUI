@@ -1,0 +1,38 @@
+import { acceptBackgroundRound, hydrateBackgroundRounds, projectBackgroundMessage, isBackgroundBacking, discoverBackgroundScopes } from '../continuation/background-presentation';
+import type { BackgroundRound } from '../../src/background/BackgroundProtocol';
+const working:BackgroundRound={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA',replyId:'msg_anchorA',parentId:'msg_A',phase:'working',text:'Working in background',createdAt:100,observedAt:200,
+    version:'a'.repeat(64),orderedIds:['msg_A','msg_anchorA','msg_B','msg_replyB'],childIds:['ses_childA'],children:[{sessionId:'ses_childA',title:'Make PPT',text:'Writing slides',tools:[]}]};
+function fixture(){
+    const messages=[{id:'msg_A',role:'user',text:'Make PPT'}, {id:'msg_anchorA',role:'assistant',text:'Working in background',meta:{isThinking:false,timeCreated:100}},
+        {id:'msg_B',role:'user',text:'New task'}, {id:'msg_replyB',role:'assistant',text:'B progress',meta:{isThinking:true}}];
+    const s={timeline:messages.map(m=>m.id),messagesById:new Map(messages.map(m=>[m.id,m])),hiddenSet:new Set<string>(),segmentsByNoticeKey:new Map(),inFlight:true,thinkingId:'msg_replyB'};
+    const write=jest.fn((m:any,after?:string)=>{s.messagesById.set(m.id,m);s.timeline.splice(after?s.timeline.indexOf(after):s.timeline.length,0,m.id);});
+    return {s,write};
+}
+test('one original bubble keeps background cards while a new foreground prompt and send state remain independent',()=>{
+    const f=fixture(),anchor=f.s.messagesById.get('msg_anchorA')!,foreground=f.s.messagesById.get('msg_replyB')!;
+    expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(true);
+    expect(projectBackgroundMessage(f.s,anchor)).toMatchObject({id:'msg_anchorA',text:working.text,meta:{isThinking:true,subagents:[{agentSessionId:'ses_childA'}]}});
+    expect(anchor.meta!.isThinking).toBe(false);expect(projectBackgroundMessage(f.s,foreground)).toBe(foreground);expect(f.s.thinkingId).toBe('msg_replyB');expect(f.s.inFlight).toBe(true);
+    const final:BackgroundRound={...working,phase:'complete',replyId:'msg_resultA',parentId:'msg_reportA',text:'[Download PPT](Reports/result.pptx)',completedAt:350,observedAt:400,
+        version:'b'.repeat(64),orderedIds:[...working.orderedIds,'msg_reportA','msg_resultA'],children:[]};
+    expect(acceptBackgroundRound('ses_A',f.s,final,f.write)).toBe(true);
+    expect(projectBackgroundMessage(f.s,anchor)).toMatchObject({id:'msg_anchorA',text:final.text,meta:{isThinking:false,subagents:[]}});
+    expect(isBackgroundBacking(f.s,f.s.messagesById.get('msg_resultA')!)).toBe(true);expect(f.s.messagesById.get('msg_replyB')).toBe(foreground);
+    expect(anchor.text).toBe('Working in background');expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(false);
+});
+
+test('migration discovers only visible explicit native user-parent bindings',()=>{
+    const f=fixture();f.s.messagesById.get('msg_anchorA')!.meta= {isThinking:false,parentID:'msg_A'} as any;
+    expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([{sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA'}]);
+    f.s.hiddenSet.add('msg_A');expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([]);
+    f.s.hiddenSet.clear();f.s.messagesById.get('msg_anchorA')!.meta={backgroundReply:{anchorId:'msg_old'},parentID:'msg_A'} as any;
+    expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([]);
+});
+test('reload restores the same projection and hidden anchors never acquire updates',()=>{
+    const f=fixture();hydrateBackgroundRounds('ses_A',f.s,[working]);
+    expect(projectBackgroundMessage(f.s,f.s.messagesById.get('msg_anchorA')!).meta!.isThinking).toBe(true);
+    f.s.hiddenSet.add('msg_anchorA');expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(false);
+    expect(projectBackgroundMessage(f.s,f.s.messagesById.get('msg_anchorA')!).meta!.isThinking).toBe(false);
+    const other=fixture();hydrateBackgroundRounds('ses_other',other.s,[working]);expect(projectBackgroundMessage(other.s,other.s.messagesById.get('msg_anchorA')!).meta!.isThinking).toBe(false);
+});

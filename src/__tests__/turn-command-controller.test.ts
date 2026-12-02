@@ -135,6 +135,15 @@ describe('TurnCommandController runtime protocol', () => {
     }
     const send = { type: 'sendMessage', sessionId: 'session-A', value: 'hello', clientMessageId: 'local-A', tmpKey: 'tmp:A', opId: 'op-A' };
 
+    test('native early final releases the composer and retains independently running subagents', async () => {
+        const h=sendHarness();h.host.supportsIndependentBackgroundTasks=()=>true;h.host.trackBackgroundRound=jest.fn(async()=>undefined);
+        await h.handler(send,h.activeWebview,h.activeWebview);
+        expect(h.host.trackBackgroundRound).toHaveBeenCalled();
+        expect(h.host.trackBackgroundRound.mock.invocationCallOrder[0]).toBeLessThan(h.host.client.finishTurn.mock.invocationCallOrder[0]);
+        expect(h.host.markSubagentsTerminalForParent).not.toHaveBeenCalled();expect(h.host.clearSubagentSessionsForParent).not.toHaveBeenCalled();
+        expect(h.posts).toContainEqual({type:'turnInFlight',sessionId:'session-A',inFlight:false});
+    });
+
     test('late backend final after a stall notice still emits chatDone and writes the owning snapshot', async () => {
         const h = sendHarness();
         const prototype = SidebarProvider.prototype as any;

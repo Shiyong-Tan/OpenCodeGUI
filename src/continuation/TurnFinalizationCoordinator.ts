@@ -23,6 +23,7 @@ export class TurnFinalizationCoordinator {
         emitChangeList(identity: FinalizeTurnIdentity, target: TurnFinalizationTarget): Promise<void>;
         writeSnapshot(identity: FinalizeTurnIdentity): Promise<void>;
         clearSendInFlight(sessionId: string): void;
+        trackBackgroundRound?(identity: FinalizeTurnIdentity): Promise<void>;
         finishTurn(sessionId: string): void;
         syncTurnInFlight(sessionId: string, target: TurnFinalizationTarget, reason: string): void;
         runSendInitCompensation(sessionId: string, target: TurnFinalizationTarget, reason: string): Promise<void>;
@@ -69,6 +70,7 @@ export class TurnFinalizationCoordinator {
         });
         await this.options.emitChangeList(identity, target);
         await this.options.writeSnapshot(identity);
+        await this.options.trackBackgroundRound?.(identity);
         this.options.clearSendInFlight(sessionId);
         target.postMessage({ type: 'turnInFlight', sessionId, inFlight: false });
         this.options.finishTurn(sessionId);

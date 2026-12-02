@@ -4,7 +4,7 @@ import type { BackendSession, BackendPage, BackendMessage } from '../transport/p
 import type { GoalActivity, GoalRuntime } from './GoalProtocol';
 const directoryKey = (value: unknown) => typeof value === 'string' ? value.replace(/\\/g, '/').replace(/\/+$/, '').replace(/^([a-z]):/i, drive => drive.toUpperCase()) : '';
 /** A read-only Goal view, independent of finalized chat turns. Never register or resume work. */
-export async function readGoalRuntime(backend: V2Backend, scope: string, goalId: string): Promise<GoalRuntime> {
+export async function readSessionRuntime(backend: V2Backend, scope: string, goalId: string): Promise<GoalRuntime> {
     const [root, active] = await Promise.all([backend.sessions.getSession(scope), backend.controls.active()]);
     const ids = Object.keys(active);
     if (ids.length > 128 || root.id !== scope || !directoryKey(root.location.directory) || directoryKey(root.location.directory) !== directoryKey(backend.transport.connection.directory)) throw new Error('Goal observation scope unavailable');
@@ -76,3 +76,5 @@ export async function readGoalRuntime(backend: V2Backend, scope: string, goalId:
     return { goalId, observedAt: Date.now(), available: true, parentRunning: latest[scope] === 'running',
         parent, children: visible.filter(row => row.sessionId !== scope) };
 }
+
+export const readGoalRuntime = readSessionRuntime;

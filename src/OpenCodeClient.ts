@@ -1,3 +1,6 @@
+import { BackgroundEventRouter } from './background/BackgroundEventRouter';
+import { BackgroundRoundReader } from './background/BackgroundRoundReader';
+import type { BackgroundScope } from './background/BackgroundProtocol';
 import { readGoalRuntime } from './goal/GoalRuntime';
 import { GoalReplyReader, type GoalReplyScope } from './goal/GoalReply';
 import { GoalHistoryReader } from './goal/GoalHistory';
@@ -5394,6 +5397,23 @@ export class OpenCodeClient {
         this.nativeTextDeltaLengthsByPart?.clear();
         this.goalReplies?.clear();
         this.goalHistory?.clear();
+        this.backgroundRouter?.clear();this.backgroundReader?.clearRouting();
+    }
+    private readonly backgroundRouter = new BackgroundEventRouter({
+        message: async (session,id) => { const backend=this.protocolBinding?.native; if(!backend)throw Error('Native service unavailable'); return backend.sessions.message(session,id); },
+        reportRoot: (session,child) => this.backgroundReader.reportRoot(session,child),
+        messageRoot: (session,id) => this.backgroundReader.messageRoot(session,id),
+        foregroundRoot: session => this.currentTurnUserMsgIdBySession.get(session),
+    });
+    private readonly backgroundReader = new BackgroundRoundReader();
+    public get supportsIndependentBackgroundTasks(): boolean { return !!this.nativeBackend; }
+    public async readBackgroundRounds(scopes: BackgroundScope[]) {
+        const binding = this.protocolBinding;
+        if (!binding) throw new Error('OpenCode service is not connected.');
+        if (!binding.native) return [];
+        const result = await this.backgroundReader.read(binding.native, scopes);
+        if (binding !== this.protocolBinding || !binding.isCurrent()) throw new Error('Background service changed.');
+        return result;
     }
     private async bindBackend(): Promise<void> {
         const directory = this.workspaceRoot, connection = await this.getServerConn();
@@ -5404,6 +5424,7 @@ export class OpenCodeClient {
         if (binding.native) this.nativeEvents = new V2EventIntegration(binding.native, {
             isCurrent: binding.isCurrent,
             session: info => this.handleClassifiedServerEvent('session.created', { info }, 'sse', 0),
+            route: event => this.backgroundRouter.accepts(event),
             accepts: id => !this.turnFinishedBySession.has(id) && (this.turnStateBySession.has(id) || this.subagentToParentSessionMap.has(id)),
             unowned: event => { if (this.goalReplies.shouldRefresh(event)) this.emitChatEvents([{ type: 'goalReplyChanged', sessionId: event.sessionId }]); },
             step: event => this.acceptNativeStep(event), text: event => this.acceptNativeText(event),
@@ -7111,7 +7132,7 @@ export class OpenCodeClient {
                     await new V2GoalAdapter(native.transport).command(sessionId, options.nativeGoal);
                 } else {
                 this.setCurrentTurnUserMsgId(sessionId, id, 'native-admission-owner');
-                await native.sessions.admit(sessionId, { id, text: message, delivery: 'steer', files: options.files?.map(file =>
+                await native.sessions.admit(sessionId, { id, text: message, delivery: this.backgroundRouter.isBackgroundExecution(sessionId) ? 'queue' : 'steer', files: options.files?.map(file =>
                     ({ uri: typeof file === 'string' ? vscode.Uri.file(file).toString() : file.url })) });
                 this.handleClassifiedServerEvent('message.updated', { info: { id, sessionID: sessionId, role: 'user', time: { created: Date.now() } } }, 'sse', 0);
                 }

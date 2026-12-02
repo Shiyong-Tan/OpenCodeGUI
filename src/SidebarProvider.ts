@@ -1,3 +1,6 @@
+import { BackgroundRoundMonitor } from './background/BackgroundRoundMonitor';
+import { applyBackgroundRound } from './background/BackgroundSnapshot';
+import type { BackgroundRound } from './background/BackgroundProtocol';
 import { supervisorRecoveryCandidate } from './supervisor/SupervisorHistoryRecovery';
 import { appendGoalReply, preserveGoalReplySuffix } from './goal/GoalReplySnapshot';
 import { isPendingGoalReply } from './goal/GoalReplyProtocol';
@@ -322,6 +325,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     private task1FalseDoneEvents = 0;
     private appendSubmitInFlightBySession = new Set<string>();
     private readonly appendSnapshotMetaStore: AppendSnapshotMetaStore;
+    private readonly backgroundRounds: BackgroundRoundMonitor;
     private readonly turnFinalizationCoordinator: TurnFinalizationCoordinator;
 
     private cleanSubagentTitle(title?: string): string {
@@ -659,6 +663,16 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         webview.postMessage({ type: 'turnFinalizePhase', sessionId, phase, ts: Date.now() });
     }
 
+    private async trackBackgroundRound(identity: FinalizeTurnIdentity): Promise<void> {
+        if (!this.client.supportsIndependentBackgroundTasks || !identity.userMessageId || !identity.assistantMessageId) return;
+        try {
+            const scope={sessionId:identity.sessionId,rootId:identity.userMessageId,anchorId:identity.assistantMessageId};
+            // Prove notification routing before releasing this turn to another prompt.
+            try { await this.client.readBackgroundRounds([scope]); }
+            finally { await this.backgroundRounds.track(scope); }
+        }
+        catch(error) { this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`); }
+    }
     private async finalizeResolvedTurn(sessionId: string | undefined, webview: vscode.Webview, assistantMsgId?: string): Promise<void> {
         await this.turnFinalizationCoordinator.finalize(sessionId, webview, assistantMsgId);
     }
@@ -4788,6 +4802,32 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 source => this.supervisorRounds!.preload(source),
                 source => this.supervisorRounds!.accepts(source));
         }
+        this.backgroundRounds = new BackgroundRoundMonitor({
+            read: scopes => this.client.readBackgroundRounds(scopes),
+            load: () => this._context.workspaceState?.get('nativeBackgroundScopes.v1'),
+            save: value => Promise.resolve(this._context.workspaceState?.update('nativeBackgroundScopes.v1', value)),
+            log: message => this.uiDebugChannel.appendLine(message),
+            publish: async round => {
+                let accepted = false, unread = false;
+                await this.getSnapshotStore().updateAtomic(round.sessionId, snapshot => {
+                    const before = snapshot as {sessionData?:{messages?:Array<{id?:string}>}};
+                    unread = !!round.completedAt && round.replyId !== round.anchorId && !before?.sessionData?.messages?.some(m => m.id === round.replyId);
+                    const next = applyBackgroundRound(snapshot, round) as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}};
+                    accepted = next?.sessionData?.meta?.backgroundRounds?.some(r => r.anchorId === round.anchorId && r.version === round.version) === true;
+                    return next;
+                });
+                if (accepted) this._view?.webview.postMessage({type:'backgroundRound',sessionId:round.sessionId,round});
+                return accepted ? unread ? 'unread' : true : false;
+            },
+            notify: round => {
+                const message = round.phase === 'complete' ? 'OpenCode: A background task has a final result. Open its conversation to view it.' : 'OpenCode: A background task ended with an error. Open its conversation for details.';
+                void vscode.window.showInformationMessage(message, 'Show result').then(action => {
+                    if (action !== 'Show result') return;
+                    this._view?.show(false);
+                    this._view?.webview.postMessage({type:'revealBackgroundResult',sessionId:round.sessionId,anchorId:round.anchorId});
+                });
+            },
+        });
         this.turnFinalizationCoordinator = new TurnFinalizationCoordinator({
             readFinalAssistantText: (sessionId, messageId) => this.client.readFinalAssistantText(sessionId, messageId),
             getAssistantMessageId: (sessionId) => this.client.getTurnAssistantMsgId(sessionId),
@@ -4806,6 +4846,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             emitChangeList: (identity, target) => this.emitDiffFileListWithRetry(identity, target as vscode.Webview),
             writeSnapshot: (identity) => this.writeFinalizeSnapshotFromCurrentTurn(identity),
             clearSendInFlight: (sessionId) => { this.sendInFlightBySession.delete(sessionId); },
+            trackBackgroundRound: identity => this.trackBackgroundRound(identity),
             finishTurn: (sessionId) => this.client.finishTurn(sessionId),
             syncTurnInFlight: (sessionId, target, reason) => this.syncTurnInFlightAfterFinalize(sessionId, target as vscode.Webview, reason),
             runSendInitCompensation: (sessionId, target, reason) => this.runPendingSendInitGuardCompensation(sessionId, target as vscode.Webview, reason),
@@ -4831,6 +4872,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             log: (message) => this.uiDebugChannel.appendLine(message)
         });
         this.utilityCommandHandler = createUtilityCommandHandler({
+            discoverBackgroundRounds: async scopes => {
+                if (!this.client.supportsIndependentBackgroundTasks) return;
+                for (const scope of scopes) await this.backgroundRounds.track(scope, false);
+            },
             goals: { read: async (id, scope, historyIds) => {
                     const result = await this.client.readGoal(id, scope, historyIds);
                     if (result.goalRoot) {
@@ -5075,6 +5120,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             markSubagentsTerminalForParent: (sessionId, state, reason) =>
                 this.markSubagentsTerminalForParent(sessionId, state, reason),
             emitSubagentStatus: () => this.emitSubagentStatus(),
+            supportsIndependentBackgroundTasks: () => this.client.supportsIndependentBackgroundTasks,
+            trackBackgroundRound: identity => this.trackBackgroundRound(identity),
             clearSubagentSessionsForParent: (sessionId, reason) =>
                 this.clearSubagentSessionsForParent(sessionId, reason),
             postModelQuota: (webview, reason) => this.postModelQuota(webview, reason),
@@ -6259,6 +6306,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
 
     public async dispose(): Promise<void> {
+        this.backgroundRounds?.dispose();
         this.supervisorPanel?.dispose();
         this.attachmentStorage.dispose();
         this.chatEventActorRouter.dispose();

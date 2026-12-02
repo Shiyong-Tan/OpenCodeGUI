@@ -6,6 +6,7 @@ export interface NativeEventOwner {
     isCurrent(): boolean;
     session(info: Record<string, unknown>): void;
     accepts(sessionId: string): boolean;
+    route?(event: BackendEvent): Promise<boolean>;
     unowned?(event: BackendEvent): void;
     step(event: BackendEvent): void;
     text(event: BackendEvent): void;
@@ -37,6 +38,8 @@ export class V2EventIntegration {
                 const info = await this.backend.sessionInfo(sessionId);
                 if (this.owner.isCurrent()) this.owner.session(info);
             }
+            if (this.owner.route && !await this.owner.route(event)) { this.owner.unowned?.(event); return; }
+            if (!this.owner.isCurrent()) return;
             if (!this.owner.accepts(sessionId)) { this.owner.unowned?.(event); return; }
             this.owner.activity?.(event);
             if (event.type === 'session.step.started') this.owner.step(event);

@@ -9,7 +9,10 @@ describe('message renderer module', () => {
     const source = fs.readFileSync(path.join(process.cwd(), 'media', 'main.js'), 'utf8');
     expect(source).toContain('const renderMessageElementHost = Object.freeze({');
     expect(source).toContain('get activeSessionId() { return activeSessionId; }');
-    expect(source).toMatch(/function renderMessageElement\(message, renderedSet\) \{\s*return window\.__ocRendering\.renderMessageElement\(renderMessageElementHost, message, renderedSet\);\s*}/);
+    const wrapper=source.slice(source.indexOf('function renderMessageElement(message, renderedSet)'),source.indexOf('function updateLiveAssistantProcessingTimes('));
+    expect(wrapper).toContain('window.__ocContinuation.projectBackgroundMessage(session, message)');
+    expect(wrapper).toContain('return window.__ocRendering.renderMessageElement(renderMessageElementHost, projected, renderedSet);');
+    expect(wrapper).not.toContain('createElement(');
   });
 
   test('preserves duplicate suppression before any host state is read', () => {

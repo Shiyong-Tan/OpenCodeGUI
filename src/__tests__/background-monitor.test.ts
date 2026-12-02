@@ -1,0 +1,45 @@
+import { BackgroundRoundMonitor } from '../background/BackgroundRoundMonitor';
+import type { BackgroundRound } from '../background/BackgroundProtocol';
+const scope={sessionId:'ses_A',rootId:'msg_root',anchorId:'msg_anchor'};
+const round=(phase:BackgroundRound['phase']='working'):BackgroundRound=>({...scope,phase,replyId:phase==='working'?'msg_anchor':'msg_result',parentId:'msg_root',
+    text:phase==='working'?'Working':'Ready',createdAt:100,observedAt:200,version:(phase==='working'?'a':'b').repeat(64),orderedIds:['msg_root','msg_anchor','msg_result'],childIds:['ses_child'],children:[],...(phase==='working'?{}:{completedAt:180})});
+beforeEach(()=>jest.useFakeTimers());afterEach(()=>{jest.clearAllTimers();jest.useRealTimers();});
+function fixture(stored:unknown=[]){
+    const host={load:()=>stored,save:jest.fn(async(_v:unknown)=>{}),read:jest.fn(async()=>[round()]),publish:jest.fn(async():Promise<boolean|'unread'>=>true),notify:jest.fn(),log:jest.fn()};
+    return {host,monitor:new BackgroundRoundMonitor(host)};
+}
+test('tracking survives an early final and sends one completion notification after the final result is published',async()=>{
+    const f=fixture();await f.monitor.track(scope);await f.monitor.tick();expect(f.host.notify).not.toHaveBeenCalled();
+    f.host.read.mockResolvedValue([round('complete')]);await f.monitor.tick();expect(f.host.notify).toHaveBeenCalledTimes(1);
+    expect(f.host.publish).toHaveBeenLastCalledWith(round('complete'));expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);
+    await f.monitor.tick();expect(f.host.notify).toHaveBeenCalledTimes(1);f.monitor.dispose();
+});
+
+test('a result completed before the first poll still alerts; migration alerts only for newly recovered results',async()=>{
+    for(const [pending,published,expected] of [[true,true,1],[false,true,0],[false,'unread',1]] as const){
+        const f=fixture();await f.monitor.track(scope,pending);f.host.read.mockResolvedValue([round('complete')]);f.host.publish.mockResolvedValue(published);
+        await f.monitor.tick();expect(f.host.notify).toHaveBeenCalledTimes(expected);f.monitor.dispose();
+    }
+});
+
+test('only a sealed waiting reply is checkpointed while descendants remain active',async()=>{
+    const f=fixture();await f.monitor.track(scope);
+    const child={sessionId:'ses_child',title:'Nested task',tools:[]};
+    f.host.read.mockResolvedValue([{...round(),replyId:'msg_stream',replySealed:false,children:[child]}]);await f.monitor.tick();
+    expect(f.host.save.mock.calls.at(-1)![0]).toMatchObject([{scope}]);
+    f.host.read.mockResolvedValue([{...round(),replyId:'msg_waiting',replySealed:true,version:'c'.repeat(64),children:[child]}]);await f.monitor.tick();
+    expect(f.host.save.mock.calls.at(-1)![0]).toMatchObject([{scope:{...scope,waitingReplyId:'msg_waiting'}}]);f.monitor.dispose();
+});
+test('reload restores only routing hints; native ownership is re-read and notified versions do not repeat',async()=>{
+    const f=fixture([{scope,pending:true,notified:'b'.repeat(64)}]);f.host.read.mockResolvedValue([round('complete')]);
+    await f.monitor.tick();expect(f.host.publish).toHaveBeenCalled();expect(f.host.notify).not.toHaveBeenCalled();f.monitor.dispose();
+});
+test('observation failure is unknown rather than completion, and failure logging is coalesced',async()=>{
+    const f=fixture();await f.monitor.track(scope);f.host.read.mockRejectedValue(new Error('offline'));
+    await f.monitor.tick();await f.monitor.tick();expect(f.host.log).toHaveBeenCalledTimes(1);expect(f.host.notify).not.toHaveBeenCalled();
+    f.host.read.mockResolvedValue([round()]);await f.monitor.tick();expect(f.host.publish).toHaveBeenCalled();f.monitor.dispose();
+});
+test('hidden or removed snapshot ownership prevents publication and notifications',async()=>{
+    const f=fixture([{scope,pending:true}]);f.host.read.mockResolvedValue([round('complete')]);f.host.publish.mockResolvedValue(false);
+    await f.monitor.tick();expect(f.host.notify).not.toHaveBeenCalled();expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);f.monitor.dispose();
+});

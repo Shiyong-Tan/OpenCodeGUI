@@ -7033,7 +7033,10 @@ const renderMessageElementHost = Object.freeze({
 });
 
 function renderMessageElement(message, renderedSet) {
-    return window.__ocRendering.renderMessageElement(renderMessageElementHost, message, renderedSet);
+    const session = getSessionState(activeSessionId, false);
+    if (session && (session.backgroundRounds?.length || message.meta?.backgroundReply) && window.__ocContinuation.isBackgroundBacking(session, message)) { renderedSet.add(message.id); return; }
+    const projected = session?.backgroundRounds?.length ? window.__ocContinuation.projectBackgroundMessage(session, message) : message;
+    return window.__ocRendering.renderMessageElement(renderMessageElementHost, projected, renderedSet);
 }
 
 function updateLiveAssistantProcessingTimes(now = Date.now()) {
@@ -8731,7 +8734,8 @@ function shouldHideDcpUiMessage(message) {
                 mergedInvalidSegments: segment?.mergedInvalidSegments || []
             };
         }
-        const message = unit.value?.message;
+        const sourceMessage = unit.value?.message;
+        const message = sourceMessage && session?.backgroundRounds?.length ? window.__ocContinuation.projectBackgroundMessage(session, sourceMessage) : sourceMessage;
         return {
             sessionId: activeSessionId || '', key: unit.key, role: message?.role, text: message?.text,
             parentId: message?.parentId || message?.parentID, meta: message?.meta || {}, appendItems: getAppendItems(message),
@@ -8833,7 +8837,7 @@ function shouldHideDcpUiMessage(message) {
                 key: id,
                 kind: segment ? 'segment' : (message.meta?.kind === 'changeList' ? 'change-list' : 'message'),
                 value: segment ? { segment } : { message, hasPriorUser: hasVisibleUser },
-                hidden: !segment && (session.hiddenSet.has(id) || emptyChangeList || window.__ocGoalResumeHidden?.(activeSessionId, id, message.meta?.clientId, message.role)),
+                hidden: !segment && (session.hiddenSet.has(id) || emptyChangeList || ((session.backgroundRounds?.length || message.meta?.backgroundReply) && window.__ocContinuation.isBackgroundBacking(session, message)) || window.__ocGoalResumeHidden?.(activeSessionId, id, message.meta?.clientId, message.role)),
                 appendChildHidden: !segment && isAppendChildTopLevelUser(session, message, id, appendChildPresentationIndex),
                 appendAssistantHidden: !segment && isAppendChainTopLevelAssistantHidden(session, message, id, appendChildPresentationIndex),
                 dcpHidden: !segment && shouldHideDcpUiMessage(message),
@@ -13519,8 +13523,20 @@ function shouldHideDcpUiMessage(message) {
     window.__oc = window.__oc || {};
     window.__oc.scrollToBottom = scrollToBottom;
 
+    let pendingBackgroundReveal = null;
+    function revealBackgroundAnchor(sessionId) {
+        const pending = pendingBackgroundReveal;
+        if (!pending || pending.sessionId !== sessionId || activeSessionId !== sessionId) return;
+        window.__oc?.ensureChatWindowKeyMounted?.(pending.anchorId, 'background-result');
+        requestAnimationFrame(() => {
+            if (pendingBackgroundReveal !== pending || activeSessionId !== sessionId) return;
+            const node = document.querySelector(`#chat .message[data-message-id="${escapeMessageIdForSelector(pending.anchorId)}"]`);
+            if (node) { node.scrollIntoView({block:'nearest',behavior:'smooth'}); pendingBackgroundReveal = null; }
+        });
+    }
     function requestSessionSelection(sessionId) {
         if (!sessionId) return;
+        if (pendingBackgroundReveal && pendingBackgroundReveal.sessionId !== sessionId) pendingBackgroundReveal = null;
         armedDeleteSessionId = '';
         pendingExplicitSessionSelectionId = sessionId;
         const previousSessionId = activeSessionId;
@@ -15849,6 +15865,26 @@ function appendMessageImages(parentEl, message) {
                 }
                 break;
             }
+            case 'revealBackgroundResult': {
+                if (typeof message.sessionId !== 'string' || typeof message.anchorId !== 'string') break;
+                pendingBackgroundReveal = {sessionId:message.sessionId,anchorId:message.anchorId};
+                if (activeSessionId !== message.sessionId) requestSessionSelection(message.sessionId);
+                revealBackgroundAnchor(message.sessionId);
+                break;
+            }
+            case 'backgroundRound': {
+                const sessionId = message.sessionId;
+                const session = sessionId && getSessionState(sessionId, false);
+                if (!session) break;
+                try {
+                    const accepted = window.__ocContinuation.acceptBackgroundRound(sessionId, session, message.round, (item, afterId) => {
+                        upsertMessage(session, item);
+                        if (afterId) placeMessageBeforeAnchor(session, item.id, afterId);
+                    });
+                    if (accepted && sessionId === activeSessionId) scheduleRenderFromState('background-round');
+                } catch (error) { console.warn('[Background] Invalid round', String(error)); }
+                break;
+            }
             case 'sessionData': {
                 const route = resolveEventSessionId(message, 'sessionData');
                 const sessionId = route?.sessionId || null;
@@ -16088,6 +16124,12 @@ function appendMessageImages(parentEl, message) {
                             `hidden=${session.hiddenSet.size}`]
                     });
                     
+                    window.__ocContinuation.hydrateBackgroundRounds(sessionId, session, message.meta?.backgroundRounds);
+                    if (!session.backgroundDiscoverySent) {
+                        const scopes = window.__ocContinuation.discoverBackgroundScopes(sessionId, session);
+                        if (scopes.length) { session.backgroundDiscoverySent = true; vscode.postMessage({type:'backgroundDiscover',sessionId,scopes}); }
+                    }
+                    revealBackgroundAnchor(sessionId);
                     hydratedSessions.add(sessionId);
                     if (shouldActivateSession) {
                         closeSessionPanel();

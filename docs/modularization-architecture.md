@@ -752,3 +752,42 @@ The existing Goal resume/clock owner also prepares the same detached root before
 measurement, including its timing column and control visibility. Preparation reuses
 the ordinary sync projection; it does not advance clock accounting or change saved
 Goal/message membership. The raw Goal bundle budget is 36 KiB (12 KiB gzip).
+
+### Native independent background rounds
+
+`src/background/` owns read-only background task attribution and notification
+checkpoints. A scope is `(workspace, sessionId, user root ID, original final ID)`;
+child IDs come from native subagent call metadata (or structured Supervisor output)
+and must pass native parent/workspace checks. Ordered transcript proof links child
+reports to the initiating scope, independently of later user prompts. A report or
+tool-only completion cannot seal an old waiting message. Only a new matching reply,
+authoritative idle, resolved invocations and fresh child activity can finish it.
+Ambiguous child reuse fails closed instead of borrowing a foreground reply.
+
+The normal and recovered finalization paths register scopes before discarding turn
+state. Native main final never fabricates child cancellation. Background reads are
+single-flight, every three seconds, without model calls; routing hints are bounded
+workspace-state checkpoints, not a second canonical history store. Native event
+routing excludes background report executions from a concurrent foreground turn.
+`BackgroundSnapshot` uses the existing atomic SnapshotStore and preservation hook
+to retain the original immutable prefix, final backing records and current read
+receipts against stale exports. Hidden/undo identities reject publication. Failed
+reads cannot manufacture completion or trigger a new task. Notifications are
+checkpointed and offer an explicit Show result action through normal session
+selection. Background observations never steal focus or scroll automatically.
+
+On first hydration, older sessions can nominate their latest visible assistant per
+explicit native user-parent binding. These are routing hints only; the same native
+proof must succeed before recovery. Existing visible results do not notify again;
+newly recovered results do. Active nested descendants keep a round pending, and a
+sealed placeholder observed while they run cannot later be mistaken for a final
+summary. Its native message ID is retained as a bounded checkpoint across reloads.
+
+`background-presentation.ts` derives the original bubble's display before keyed
+fingerprinting and normal Markdown/card rendering. It preserves canonical text,
+message IDs, busy flags, active prompt, undo/changelist topology and unrelated
+bubbles. Background finals have distinct native backing IDs and are filtered from
+duplicate top-level display. Hydration restores only verified, visible scopes.
+The continuation bundle budget is 68 KiB raw / 20 KiB gzip (measured around 67 / 19
+KiB), including bounded receipt validation and persistence/display adapters. Other
+bundle budgets are unchanged.
