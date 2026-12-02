@@ -90,8 +90,7 @@ extension/assets/*.exe
 .chk-*.txt
 .diff-*.txt
 .test-*.txt
-opencode.json
-opencode.jsonc
+opencode.json*
 .agents/**
 AGENTS.md
 out/**/__tests__/**
