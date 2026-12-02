@@ -54,10 +54,11 @@ const supervisorOptions = {
 };
 
 const goalOptions = { ...options, entryPoints: [path.join(root, 'webview-src', 'goal', 'index.ts')], outfile: path.join(root, 'media', 'goal.bundle.js') };
+const sideOptions = { ...options, entryPoints: [path.join(root, 'webview-src', 'side-question', 'index.ts')], outfile: path.join(root, 'media', 'side-question.bundle.js') };
 
 async function run() {
   if (watch) {
-    const [renderingContext, featureContext, undoContext, continuationContext, completionContext, supervisorContext, goalContext] = await Promise.all([
+    const [renderingContext, featureContext, undoContext, continuationContext, completionContext, supervisorContext, goalContext, sideContext] = await Promise.all([
       esbuild.context(options),
       esbuild.context(featureOptions),
       esbuild.context(undoOptions),
@@ -65,6 +66,7 @@ async function run() {
       esbuild.context(completionOptions),
       esbuild.context(supervisorOptions),
       esbuild.context(goalOptions),
+      esbuild.context(sideOptions),
     ]);
     await Promise.all([
       renderingContext.watch(),
@@ -74,6 +76,7 @@ async function run() {
       completionContext.watch(),
       supervisorContext.watch(),
       goalContext.watch(),
+      sideContext.watch(),
     ]);
     console.log('Watching webview rendering, feature, word-completion, undo, and continuation seams...');
     return;
@@ -86,6 +89,7 @@ async function run() {
     fs.rmSync(`${completionOptions.outfile}.map`, { force: true });
     fs.rmSync(`${supervisorOptions.outfile}.map`, { force: true });
     fs.rmSync(`${goalOptions.outfile}.map`, { force: true });
+    fs.rmSync(`${sideOptions.outfile}.map`, { force: true });
   }
   await Promise.all([
     esbuild.build(options),
@@ -95,6 +99,7 @@ async function run() {
     esbuild.build(completionOptions),
     esbuild.build(supervisorOptions),
     esbuild.build(goalOptions),
+    esbuild.build(sideOptions),
   ]);
   if (!development) require('./compact-webview').compactProductionBundles(root);
 }

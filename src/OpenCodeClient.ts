@@ -7085,7 +7085,7 @@ export class OpenCodeClient {
 
     public async chat(
         message: string,
-        options: { model?: string; variant?: string; sessionId: string; continueSession?: boolean; files?: ChatFilePart[]; mode?: string; nativeGoal?: GoalAction },
+        options: { model?: string; variant?: string; sessionId: string; continueSession?: boolean; files?: ChatFilePart[]; mode?: string; nativeGoal?: GoalAction; signal?: AbortSignal },
         onEvent?: (event: ChatEvent) => void
     ): Promise<void> {
         await this.ensureServer();
@@ -7094,6 +7094,7 @@ export class OpenCodeClient {
             throw new Error('Missing session ID for chat request.');
         }
         const listener = onEvent ? (event: ChatEvent) => onEvent(event) : undefined;
+        if (options.signal?.aborted) throw new Error('Chat request cancelled.');
 
         if (this.manualCompactions?.has(sessionId)) throw new Error('Compaction is still running. Wait for it to finish before sending.');
         if (options.nativeGoal && !['set', 'resume'].includes(options.nativeGoal.kind)) throw new Error('Goal controls do not start a chat turn.');
@@ -7123,11 +7124,13 @@ export class OpenCodeClient {
 
         const turn = this.turnStateBySession.get(sessionId);
         if (listener) this.eventListeners.add(listener);
+        let cancelWait: (() => void) | undefined;
         try {
             if (this.nativeBackend) {
                 const native = this.nativeBackend, id = `msg_${Date.now().toString(36)}_${crypto.randomBytes(10).toString('hex')}`;
                 if (modelRef) await native.controls.selectModel(sessionId, { providerID: modelRef.providerID, id: modelRef.modelID, ...(options.variant ? { variant: options.variant } : {}) });
                 await native.controls.selectAgent(sessionId, options.mode || 'plan');
+                if (options.signal?.aborted) throw new Error('Chat request cancelled.');
                 if (options.nativeGoal) {
                     await new V2GoalAdapter(native.transport).command(sessionId, options.nativeGoal);
                 } else {
@@ -7136,13 +7139,24 @@ export class OpenCodeClient {
                     ({ uri: typeof file === 'string' ? vscode.Uri.file(file).toString() : file.url })) });
                 this.handleClassifiedServerEvent('message.updated', { info: { id, sessionID: sessionId, role: 'user', time: { created: Date.now() } } }, 'sse', 0);
                 }
-            } else await this.requestJson('POST', `/session/${sessionId}/prompt_async`, payload);
-            await this.waitForTurnCompletionFinal(sessionId);
+            } else {
+                if (options.signal?.aborted) throw new Error('Chat request cancelled.');
+                await this.requestJson('POST', `/session/${sessionId}/prompt_async`, payload);
+            }
+            const completed = this.waitForTurnCompletionFinal(sessionId);
+            if (!options.signal) await completed;
+            else await new Promise((resolve, reject) => {
+                cancelWait = () => reject(new Error('Chat request cancelled.'));
+                options.signal!.addEventListener('abort', cancelWait, { once: true });
+                if (options.signal!.aborted) cancelWait();
+                void completed.then(resolve, reject);
+            });
             if (turn?.terminalError) throw new Error(turn.terminalError);
             if (listener && !this.getTurnAssistantMsgId(sessionId)) {
                 await new Promise((resolve) => setTimeout(resolve, 1000));
             }
         } finally {
+            if (cancelWait) options.signal?.removeEventListener('abort', cancelWait);
             if (listener) this.eventListeners.delete(listener);
         }
     }

@@ -238,6 +238,7 @@ let questionOverlayEl = null;
 let questionOverlayTimer = null;
 let quoteSelectionButton = null;
 let quoteSelectionText = '';
+let quoteSelectionSource = null;
 const createSessionSearchState = window.__ocFeatures?.createSessionSearchState;
 if (typeof createSessionSearchState !== 'function') {
     throw new Error('Session search state is unavailable');
@@ -6542,19 +6543,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function ensureQuoteSelectionButton() {
         if (quoteSelectionButton) return quoteSelectionButton;
-        const button = document.createElement('button');
-        button.type = 'button';
+        const button = document.createElement('div');
         button.className = 'quote-selection-btn hidden';
-        button.textContent = 'Quote';
+        button.setAttribute('role', 'toolbar');
+        const quote = document.createElement('button');
+        quote.type = 'button'; quote.textContent = 'Quote';
+        const side = document.createElement('button');
+        side.type = 'button'; side.textContent = 'Side question'; side.className = 'side-question-selection';
+        button.append(quote, side);
         button.addEventListener('mousedown', (event) => {
             event.preventDefault();
         });
-        button.addEventListener('click', (event) => {
+        quote.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
             insertQuoteIntoInput(quoteSelectionText);
             hideQuoteSelectionButton();
             window.getSelection()?.removeAllRanges?.();
+        });
+        side.addEventListener('click', event => {
+            event.preventDefault(); event.stopPropagation();
+            if (quoteSelectionSource) window.__ocSideQuestions?.create(quoteSelectionSource);
+            hideQuoteSelectionButton(); window.getSelection()?.removeAllRanges?.();
         });
         document.body.appendChild(button);
         quoteSelectionButton = button;
@@ -6563,6 +6573,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function hideQuoteSelectionButton() {
         quoteSelectionText = '';
+        quoteSelectionSource = null;
         if (quoteSelectionButton) {
             quoteSelectionButton.classList.add('hidden');
         }
@@ -6676,12 +6687,21 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         quoteSelectionText = quoteText;
+        const startMessage = startEl?.closest?.('.message[data-message-id]');
+        const endMessage = endEl?.closest?.('.message[data-message-id]');
+        const sourceSession = getSessionState(activeSessionId, false);
+        const sourceMessage = startMessage === endMessage && sourceSession?.messagesById.get(startMessage?.dataset.messageId);
+        const displayedSource = sourceMessage && sourceSession?.backgroundRounds?.length ? window.__ocContinuation.projectBackgroundMessage(sourceSession, sourceMessage) : sourceMessage;
+        quoteSelectionSource = displayedSource?.role === 'assistant' && activeSessionId && displayedSource.text ? {
+            sessionId:activeSessionId, messageId:sourceMessage.id, quote:getSelectionMarkdownText(selection), context:displayedSource.text
+        } : null;
         const rect = range.getBoundingClientRect();
         if (!rect || (!rect.width && !rect.height)) {
             hideQuoteSelectionButton();
             return;
         }
         const button = ensureQuoteSelectionButton();
+        button.querySelector('.side-question-selection').disabled = !quoteSelectionSource;
         button.classList.remove('hidden');
         const buttonWidth = button.offsetWidth || 62;
         const buttonHeight = button.offsetHeight || 28;
@@ -14380,6 +14400,14 @@ function appendMessageImages(parentEl, message) {
         });
     }
 
+    window.__ocSideQuestionHost = {
+        renderMarkdown: (element, text) => renderMarkdownInto(element, text),
+        reveal: (sessionId, messageId) => {
+            pendingBackgroundReveal = {sessionId, anchorId:messageId};
+            if (activeSessionId !== sessionId) requestSessionSelection(sessionId);
+            revealBackgroundAnchor(sessionId);
+        },
+    };
     window.__ocGoalHost = {
         sessionId: () => activeSessionId,
         busy: () => isActiveSessionBusy() || baselinePreparing || !!appendInputMode || isSendBlockedByPendingState(getSessionState(activeSessionId)),

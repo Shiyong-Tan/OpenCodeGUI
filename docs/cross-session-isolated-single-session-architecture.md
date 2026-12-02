@@ -86,6 +86,15 @@ Goal suffix persistence uses the existing snapshot owner and keeps the old prefi
 
 ### 2.5 Existing feature compatibility
 
+Side questions are independent local discussion threads, addressed by a thread ID
+and captured source session/message IDs. They submit only to separately registered
+temporary sessions through the existing chat lifecycle. Their local answers,
+revision checks and workspace persistence do not enter a main-session snapshot or
+change its current prompt, selection or scroll. Retired side-session identities
+remain excluded from ordinary event handling after temporary cleanup, so late
+finals cannot be adopted by a visible chat. The Webview displays validated thread
+views and retains only drafts, tab selection and visibility separately.
+
 Append, subagent, changelist, undo/restore, snapshot, search, and
 virtualization behavior within each session remains the existing
 single-session behavior. Cross-session implementation supplies isolation but

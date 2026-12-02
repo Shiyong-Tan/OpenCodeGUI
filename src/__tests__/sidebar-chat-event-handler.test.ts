@@ -2,6 +2,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { handleSidebarChatEvent } from '../events/SidebarChatEventHandler';
 
+test('retired side-question sessions cannot finalize into the ordinary conversation after temporary registry release',async()=>{
+  const host={sideQuestions:{owns:(id:string)=>id==='ses_side'},smartSearchSessions:{owns:()=>false},finalizeResolvedTurn:jest.fn(),_view:{webview:{postMessage:jest.fn()}}};
+  await handleSidebarChatEvent(host,{type:'turnResolved',sessionId:'ses_side',assistantMsgId:'msg_late'},host._view.webview as any);
+  expect(host.finalizeResolvedTurn).not.toHaveBeenCalled();expect(host._view.webview.postMessage).not.toHaveBeenCalled();
+});
+
 test.each(['done', 'cancelled', 'failed'] as const)('native %s child transitions through its owner and schedules card cleanup', async outcome => {
   const entry = { parentSessionId: 'parent' };
   const host = { smartSearchSessions: { owns: () => false }, activeSubagentSessionIds: new Set(['child']),

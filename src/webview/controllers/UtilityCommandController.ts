@@ -15,6 +15,7 @@ type UtilityMessage = Record<string, any>;
 type LocalQuestionResolution = { resolved: boolean; sessionId?: string };
 
 export interface UtilityCommandHost {
+    sideQuestions?:{handle(data:Record<string,unknown>,reply:(value:unknown)=>void):Promise<void>};
     discoverBackgroundRounds?(scopes:BackgroundScope[]): Promise<void>;
     goals?: GoalCommandHost;
     reviewDisplayedChildCards?(scope: string, ids: string[]): Promise<import('../../events/ChildCardReview').ChildCardTerminal[]>;
@@ -91,6 +92,7 @@ export type UtilityCommandHandler = (
 ) => false | Promise<boolean>;
 
 const UTILITY_COMMANDS = new Set([
+    'sideQuestionRead','sideQuestionCreate','sideQuestionSend','sideQuestionStop','sideQuestionDelete',
     'backgroundDiscover',
     'goalRead', 'goalCommand',
     'setModel',
@@ -147,6 +149,8 @@ export class UtilityCommandController {
         if (!UTILITY_COMMANDS.has(data?.type)) return false;
 
         switch (data.type) {
+            case 'sideQuestionRead':case 'sideQuestionCreate':case 'sideQuestionSend':case 'sideQuestionStop':case 'sideQuestionDelete':
+                await this.host.sideQuestions?.handle(data,value=>{void activeWebview.postMessage(value);});return true;
             case 'backgroundDiscover': {
                 if (typeof data.sessionId !== 'string' || !Array.isArray(data.scopes) || data.scopes.length > 32) return true;
                 try {

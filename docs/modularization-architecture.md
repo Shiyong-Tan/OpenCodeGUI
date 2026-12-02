@@ -630,6 +630,43 @@ anchor, safe-shell, recovery, and prepare/commit/abort coordinators remain froze
 - Nested segment expansion preserves canonical order and never appends nested members
   to the end of the chat.
 
+## Side questions
+
+The Side question action captures the selected assistant excerpt and its explicit
+source session/message IDs. It never submits a prompt into the source session or
+changes its selection, busy flags, canonical history, undo or snapshot data.
+`src/side-question/SideQuestionService.ts` owns each independent discussion, request
+identity, stream generation and workspace-state persistence. Context is a captured
+excerpt of the original answer, not a live mirror of main-session history. The
+selected excerpt is retained; surrounding context and prior discussion sent to the
+model have bounded budgets. At most 32 discussions remain open, with an explicit
+limit message rather than automatic deletion.
+
+Each submitted question uses the existing OpenCodeClient chat lifecycle in a
+separately registered temporary session, with the currently selected model/variant
+and the plan agent. The existing SmartSearchSessionRegistry suppresses internal
+events from ordinary history and owns failed-cleanup/orphan retries. Session lists
+filter registered internal sessions. A verified canonical final replaces streamed
+presentation, then the temporary backend session is deleted; the local discussion
+remains. No model call occurs when opening, switching or restoring a tab. Interactive
+tool requests end the side answer with an explicit error and do not gain approval.
+Stopping/deleting a discussion targets only its temporary session. Reload restores
+completed answers and marks an interrupted answer instead of replaying it.
+
+`webview-src/side-question/` owns only validated projections, selected tab, drafts,
+unread marks and panel visibility. Revisions and removed-ID tombstones reject stale
+updates. It reuses the main sanitized Markdown controller, including code-copy and
+file reference enhancement. Narrow views use a floating panel that collapses on
+outside focus/blur; views at least 1000 CSS pixels wide reserve a right-hand pane.
+Collapsing never cancels generation; only explicit navigation to a source can move
+the main view. The separate bundle has a 24 KiB / 8 KiB gzip budget and participates
+in build/watch, deterministic hashing and VSIX content checks.
+
+`node scripts/side-question-browser.js` exercises the actual selection toolbar and
+compiled panel at narrow/wide sizes, streaming, collapse/reopen, Markdown, tab/draft
+retention and reload, with a simulated model transport. Model interaction remains
+separately covered by service tests and the existing V1/V2 client contract suites.
+
 ## Validation and manual UI checklist
 
 Automated gates are Jest, extension TypeScript compilation, deterministic Webview

@@ -42,6 +42,7 @@ export async function handleSidebarChatEvent(
     event: ChatEvent,
     webview: vscode.Webview
 ): Promise<void> {
+        if (host.sideQuestions?.owns(event.sessionId)) return;
         if (host.smartSearchSessions.owns(event.sessionId)) {
             return;
         }

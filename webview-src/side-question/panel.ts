@@ -1,0 +1,98 @@
+import type { SideSource, SideView } from '../../src/side-question/SideQuestionProtocol';
+import { SideQuestionState } from './state';
+export interface SideHost {renderMarkdown(element:HTMLElement,text:string):void;reveal(sessionId:string,messageId:string):void}
+export interface SavedView {activeId?:string;open?:boolean;drafts?:Record<string,string>}
+const newId=()=>`side_${crypto.randomUUID()}`;
+const trash='<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 5h14M8 2h4l1 3H7l1-3ZM5 5l1 12h8l1-12M8 8v6m4-6v6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+/** Presentation-only discussion view; all answers and lifecycle belong to the extension service. */
+export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknown)=>void,storage:{read():SavedView|undefined;write(value:SavedView):void}){
+    const win=doc.defaultView!,toggle=doc.getElementById('side-question-toggle');if(!toggle)return;
+    const state=new SideQuestionState(),saved=storage.read()||{};state.activeId=saved.activeId||'';
+    let opened=saved.open===true,wide=win.innerWidth>=1000,activeRendered='',tabsSignature='',armedDelete='',errorText='';
+    const drafts:Record<string,string>={...saved.drafts},pending=new Map<string,{id:string;text:string}>(),unread=new Set<string>(),errors=new Map<string,string>();
+    let requestedCreate='';
+    let savedSignature='';
+    const panel=doc.createElement('aside');panel.className='side-question-panel';panel.id='side-question-panel';panel.setAttribute('aria-label','Side questions');
+    panel.innerHTML=`<header class="sq-header"><span class="sq-heading">Side questions</span><button type="button" class="icon-btn sq-new" title="New side question" aria-label="New side question">+</button><button type="button" class="icon-btn sq-collapse" title="Collapse side questions" aria-label="Collapse side questions">×</button></header><div class="sq-tabs" role="tablist" aria-label="Side discussions"></div><div class="sq-source-bar"><details><summary>Selected excerpt</summary><blockquote class="sq-quote"></blockquote></details><button type="button" class="icon-btn sq-source" title="Show original message" aria-label="Show original message">↗</button><button type="button" class="icon-btn sq-delete" title="Delete discussion" aria-label="Delete discussion">⌫</button></div><div class="sq-messages" role="log" aria-label="Side question conversation" tabindex="0"></div><div class="sq-error" role="status"></div><form class="sq-composer"><textarea aria-label="Side question" placeholder="Ask about the selected text…" rows="2"></textarea><div class="sq-composer-footer"><span class="sq-model"></span><button type="submit" class="sq-send">Send</button></div></form>`;
+    doc.body.appendChild(panel);
+    const get=<T extends HTMLElement>(selector:string)=>panel.querySelector<T>(selector)!;
+    const tabs=get('.sq-tabs'),messages=get('.sq-messages'),quote=get('.sq-quote'),composer=get<HTMLTextAreaElement>('textarea'),send=get<HTMLButtonElement>('.sq-send'),error=get('.sq-error');
+    const persist=()=>{const value={activeId:state.activeId,open:opened,drafts:{...drafts}},signature=JSON.stringify(value);if(signature!==savedSignature){savedSignature=signature;storage.write(value);}};
+    function visibility(){
+        if(opened&&state.activeId)unread.delete(state.activeId);
+        panel.hidden=!opened;doc.body.classList.toggle('side-question-split',opened&&wide);
+        toggle!.setAttribute('aria-expanded',String(opened));toggle!.classList.toggle('is-active',opened);toggle!.classList.toggle('has-unread',unread.size>0);
+        persist();
+    }
+    function setOpen(value:boolean,focus=false){opened=value;visibility();if(value){render();if(focus)composer.focus();}}
+    function render(){
+        if(!state.active&&state.threads.size)state.activeId=state.threads.keys().next().value!;
+        const t=state.active,changed=activeRendered!==state.activeId;
+        if(changed){activeRendered=state.activeId;messages.replaceChildren();composer.value=drafts[state.activeId]||'';armedDelete='';errorText='';}
+        const signature=JSON.stringify([...state.threads.values()].map(t=>[t.id,t.title,t.running,unread.has(t.id),t.id===state.activeId]));
+        if(signature!==tabsSignature){tabsSignature=signature;tabs.replaceChildren();for(const thread of state.threads.values()){
+            const b=doc.createElement('button');b.type='button';b.role='tab';b.className='sq-tab';b.textContent=thread.title;b.title=thread.title;
+            b.setAttribute('aria-selected',String(thread.id===state.activeId));if(thread.running)b.classList.add('is-running');if(unread.has(thread.id))b.classList.add('has-unread');
+            b.onclick=()=>{drafts[state.activeId]=composer.value;state.activeId=thread.id;unread.delete(thread.id);render();visibility();composer.focus();};tabs.appendChild(b);
+        }}
+        const excerpt=t?.source.quote||'';if(quote.textContent!==excerpt)quote.textContent=excerpt;get('.sq-source-bar').hidden=!t;
+        get<HTMLButtonElement>('.sq-new').disabled=!t;
+        const deletion=get<HTMLButtonElement>('.sq-delete'),armed=armedDelete===t?.id;
+        if(deletion.dataset.armed!==String(armed)){deletion.dataset.armed=String(armed);deletion.innerHTML=armed?'Delete?':trash;}
+        if(!t){messages.textContent='Select part of an answer, then choose Side question to discuss it here.';composer.disabled=true;send.disabled=true;error.textContent=errorText;return;}
+        const follow=changed||messages.scrollHeight-messages.scrollTop-messages.clientHeight<48;
+        const byId=new Map(Array.from(messages.querySelectorAll<HTMLElement>('[data-side-message]')).map(el=>[el.dataset.sideMessage,el]));
+        for(const m of t.messages){
+            let row=byId.get(m.id);if(!row){row=doc.createElement('article');row.className=`sq-message sq-${m.role}`;row.dataset.sideMessage=m.id;row.innerHTML='<div class="sq-message-body"></div><div class="sq-message-error"></div>';messages.appendChild(row);}
+            const content=row.querySelector<HTMLElement>('.sq-message-body')!,text=m.text||(t.running&&m.role==='assistant'?'Thinking…':'');
+            if(content.dataset.text!==text){content.dataset.text=text;host.renderMarkdown(content,text);}
+            row.querySelector<HTMLElement>('.sq-message-error')!.textContent=m.error||'';
+        }
+        if(!t.messages.length)messages.textContent='Ask your question below. The original conversation stays where it is.';
+        else for(const row of Array.from(messages.childNodes))if(row.nodeType===Node.TEXT_NODE)row.remove();
+        if(follow)messages.scrollTop=messages.scrollHeight;
+        composer.disabled=false;send.disabled=pending.has(t.id);send.textContent=t.running?'Stop':'Send';send.classList.toggle('is-stop',t.running);
+        get('.sq-model').textContent=t.model||'Uses the current chat model';get('.sq-model').title='Side questions use the current chat model and model tokens.';
+        error.textContent=errors.get(state.activeId)||errorText;
+    }
+    function create(source:SideSource|{fromId:string}){errorText='';requestedCreate=newId();setOpen(true);post({type:'sideQuestionCreate',id:requestedCreate,...('fromId' in source?source:{source})});}
+    toggle.addEventListener('click',()=>setOpen(!opened, true));get('.sq-collapse').onclick=()=>setOpen(false);
+    get('.sq-new').onclick=()=>{if(state.active)create({fromId:state.active.id});};
+    get('.sq-source').onclick=()=>{const s=state.active?.source;if(s)host.reveal(s.sessionId,s.messageId);};
+    get('.sq-delete').onclick=()=>{if(!state.active)return;if(armedDelete!==state.activeId){armedDelete=state.activeId;render();return;}post({type:'sideQuestionDelete',id:state.activeId});};
+    composer.addEventListener('input',()=>{drafts[state.activeId]=composer.value;persist();});
+    get('form').addEventListener('submit',e=>{e.preventDefault();submit();});
+    composer.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setOpen(false);toggle.focus();}else if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();e.stopPropagation();submit();}});
+    panel.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='c'){
+        const selection=win.getSelection();if(!selection||selection.isCollapsed||!messages.contains(selection.anchorNode)||!messages.contains(selection.focusNode))return;
+        e.preventDefault();e.stopPropagation();post({type:'copySelectedText',sessionId:state.active?.source.sessionId,text:selection.toString()});
+    }});
+    function submit(){const t=state.active;if(!t||pending.has(t.id))return;if(t.running){post({type:'sideQuestionStop',id:t.id});return;}
+        const text=composer.value.trim();if(!text)return;const requestId=newId();pending.set(t.id,{id:requestId,text});errorText='';errors.delete(t.id);render();post({type:'sideQuestionSend',id:t.id,requestId,text});}
+    doc.addEventListener('pointerdown',e=>{if(opened&&!wide&&!panel.contains(e.target as Node)&&!toggle.contains(e.target as Node)&&!(e.target as Element).closest?.('.quote-selection-btn'))setOpen(false);});
+    panel.addEventListener('focusout',()=>{queueMicrotask(()=>{if(opened&&!wide&&!panel.contains(doc.activeElement)&&doc.activeElement!==toggle)setOpen(false);});});
+    win.addEventListener('blur',()=>{if(!wide)setOpen(false);});
+    win.addEventListener('resize',()=>{wide=win.innerWidth>=1000;visibility();});
+    panel.addEventListener('click',e=>{
+        const anchor=(e.target as Element).closest<HTMLAnchorElement>('a[href^="ocfile://open"]');if(!anchor)return;e.preventDefault();
+        try{const url=new URL(anchor.href);post({type:'openFileAtLocation',path:url.searchParams.get('path'),line:Number(url.searchParams.get('line')||1),sessionId:state.active?.source.sessionId});}catch{/* Invalid links cannot become commands. */}
+    });
+    function receive(raw:unknown){
+        const data=raw as {type:string;thread?:SideView;threads?:SideView[];select?:boolean;id?:string;message?:string};if(!data)return;
+        if(data.type==='sideQuestionsState'){for(const t of data.threads||[])state.receive(t);}
+        else if(data.type==='sideQuestionUpdate'&&data.thread){
+            const select=data.select===true&&data.thread.id===requestedCreate;
+            const before=state.threads.get(data.thread.id);if(!state.receive(data.thread,select))return;
+            if(select)requestedCreate='';
+            const request=pending.get(data.thread.id);if(request&&data.thread.messages.some(m=>m.id===request.id)){
+                pending.delete(data.thread.id);if((drafts[data.thread.id]||'').trim()===request.text){drafts[data.thread.id]='';if(data.thread.id===state.activeId)composer.value='';}
+            }
+            if(before?.running&&!data.thread.running&&(!opened||state.activeId!==data.thread.id))unread.add(data.thread.id);
+        }else if(data.type==='sideQuestionRemoved'&&data.id){state.remove(data.id);delete drafts[data.id];pending.delete(data.id);}
+        else if(data.type==='sideQuestionError'){if(data.id)pending.delete(data.id);const message=data.message||'Side question failed.';if(data.id&&state.threads.has(data.id))errors.set(data.id,message);else errorText=message;}
+        else return;
+        render();visibility();if(data.select&&opened&&data.thread?.id===state.activeId)composer.focus();
+    }
+    render();visibility();post({type:'sideQuestionRead'});
+    return {create,receive,state,setOpen,panel};
+}
