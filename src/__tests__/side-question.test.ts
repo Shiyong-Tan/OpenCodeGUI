@@ -62,6 +62,22 @@ test('prompt context retains the selected excerpt and treats side history as quo
     const prompt=sidePrompt(thread,'Why?');expect(prompt).toContain(source.quote);expect(prompt).toContain('reference data');expect(prompt.length).toBeLessThan(100000);
 });
 
+test('side answers can inspect existing files and figures while retaining read-only boundaries',async()=>{
+    const f=fixture();await f.create();const pending=f.send('side_A','side_read','Read figures/result.png and explain it');await f.flush();
+    const prompt=f.client.chat.mock.calls[0][0];
+    expect(prompt).toContain('You may use available read-only tools');
+    expect(prompt).toContain('including images and figures');
+    expect(prompt).toContain('Resolve relative paths against the current workspace');
+    expect(prompt).toContain('inspect the actual file before claiming');
+    expect(prompt).toContain('Do not modify or generate files, execute project commands, delegate');
+    expect(prompt).not.toContain('do not perform project work, run tools');
+    f.callbacks.get('ses_side1')!({type:'tool',sessionId:'ses_side1',text:'Reading figures/result.png'});
+    expect(f.state().running).toBe(true);expect(f.client.abortSession).not.toHaveBeenCalled();
+    f.completions.get('ses_side1')!();await pending;
+    expect(f.state().messages.at(-1)).toMatchObject({text:'Final answer for ses_side1'});
+    expect(f.state().messages.at(-1).error).toBeUndefined();await f.service.dispose();
+});
+
 test('a side model and variant override do not change the main selection',async()=>{
     const f=fixture(),main={model:'openai/main',variant:'medium'};f.host.selection=()=>main;await f.create();
     const pending=f.service.handle({type:'sideQuestionSend',id:'side_A',requestId:'side_override',text:'Explain',model:'openai/side',variant:'high'},f.reply);await f.flush();

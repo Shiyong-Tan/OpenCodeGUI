@@ -74,7 +74,7 @@ export class SideQuestionService {
                 }
                 if(event.type==='error')interactiveError=event.text||'Side question failed.';
                 if(['permissionRequest','permission','questionOverlay'].includes(event.type)){
-                    interactiveError='This answer requested an interactive tool. Use the main conversation for project actions.';
+                    interactiveError='This answer requested an interactive tool or additional permission. Side questions can use available read-only tools, but cannot approve requests here. Use the main conversation to handle this request.';
                     answer.error=interactiveError;run.cancel();
                 }
             });

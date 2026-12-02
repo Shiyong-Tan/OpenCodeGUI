@@ -686,7 +686,12 @@ and the plan agent. The existing SmartSearchSessionRegistry suppresses internal
 events from ordinary history and owns failed-cleanup/orphan retries. Session lists
 filter registered internal sessions. A verified canonical final replaces streamed
 presentation, then the temporary backend session is deleted; the local discussion
-remains. No model call occurs when opening, switching or restoring a tab. Interactive
+remains. The side prompt permits available read-only workspace search, file reads
+and image/figure viewing, resolving relative paths in the current workspace. It
+requires actual inspection before claiming to have seen a file, and continues to
+prohibit file generation/modification, project command execution and delegation.
+The plan agent and existing backend permissions still determine tool availability.
+No model call occurs when opening, switching or restoring a tab. Interactive
 tool requests end the side answer with an explicit error and do not gain approval.
 Stopping/deleting a discussion targets only its temporary session. Reload restores
 completed answers and marks an interrupted answer instead of replaying it.
