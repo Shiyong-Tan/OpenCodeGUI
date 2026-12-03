@@ -7346,7 +7346,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                         <button class="icon-btn" id="search-btn" title="Search current session" aria-label="Search current session">
                             <svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM1.5 7a5.5 5.5 0 1 1 9.77 3.47l3.13 3.13-.8.8-3.13-3.13A5.5 5.5 0 0 1 1.5 7z"/></svg>
                         </button>
-                        <button class="icon-btn" id="ui-settings-toggle" title="Chat display settings" aria-label="Chat display settings" aria-expanded="false">
+                        <button class="icon-btn" id="ui-settings-toggle" title="Settings" aria-label="Settings" aria-expanded="false">
                             <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m8 2-.5 2-1.7 1-2-.5-2 3 1.5 1.5v2L1.8 13l2 3 2-.5 1.7 1L8 18h4l.5-1.5 1.7-1 2 .5 2-3-1.5-2V9l1.5-1.5-2-3-2 .5-1.7-1L12 2H8Z" stroke="currentColor" stroke-width="1.1"/><circle cx="10" cy="10" r="3" stroke="currentColor" stroke-width="1.2"/></svg>
                         </button>
                         <button class="icon-btn" id="side-question-toggle" title="Side questions" aria-label="Side questions" aria-expanded="false">
@@ -7355,6 +7355,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                     </div>
                 </div>
 
+                <div id="supervisor-settings-slot" hidden></div>
                 <div class="session-search-bar hidden" id="session-search-bar">
                     <input class="session-search-input" id="session-search-input" type="search" placeholder="Search session..." autocomplete="off" spellcheck="false" />
                     <span class="session-search-count" id="session-search-count">0/0</span>

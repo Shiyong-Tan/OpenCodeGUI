@@ -7,9 +7,10 @@ const target=window as unknown as {__ocUiPreferences?:unknown;__ocUiPreferencesH
 target.__ocUiPreferences={history,project:<T extends Parameters<TemporaryHistory['project']>[1]>(sessionId:string,message:T)=>history.project(sessionId,message,settings.temporaryHistory)};
 function mount(){
     const button=document.getElementById('ui-settings-toggle'),host=target.__ocUiPreferencesHost;if(!button||!host)return;
-    const panel=document.createElement('div');panel.className='ui-settings-panel';panel.hidden=true;panel.setAttribute('role','region');panel.setAttribute('aria-label','Chat display settings');
+    const panel=document.createElement('div');panel.className='ui-settings-panel';panel.hidden=true;panel.setAttribute('role','region');panel.setAttribute('aria-label','Chat settings');
     panel.innerHTML='<label><span>Auto-open code diff<small>Open a diff editor when the assistant changes files.</small></span><input type="checkbox" role="switch" data-setting="autoOpenDiff"></label><label><span>Keep temporary replies<small>Show earlier temporary text while working. Final replies always replace it.</small></span><input type="checkbox" role="switch" data-setting="temporaryHistory"></label><div class="ui-settings-error" role="status"></div>';
     document.body.appendChild(panel);
+    const supervisor=document.getElementById('supervisor-settings-slot');if(supervisor){panel.prepend(supervisor);supervisor.hidden=false;}
     const inputs=Array.from(panel.querySelectorAll<HTMLInputElement>('input[data-setting]'));
     function position(){const r=button!.getBoundingClientRect();panel.style.left=Math.max(8,Math.min(innerWidth-panel.offsetWidth-8,r.right-panel.offsetWidth))+'px';panel.style.top=r.bottom+6+'px';}
     function open(value:boolean){panel.hidden=!value;button!.setAttribute('aria-expanded',String(value));if(value)position();}

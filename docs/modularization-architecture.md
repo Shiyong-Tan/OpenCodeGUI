@@ -645,6 +645,11 @@ the main icons and button classes. Collapsing does not cancel generation.
 
 ### Display preferences
 
+The Settings menu adopts the stable `supervisor-settings-slot` from the page shell.
+The Supervisor module retains sole ownership of its switch, acknowledgements and
+busy locks; moving its DOM host adds no preference writer or duplicate switch.
+The Goal composer entry anchors to the variant control independently of Supervisor.
+
 `src/preferences/UiPreferences.ts` owns validated, serialized VS Code configuration
 updates for `opencode.diff.autoOpen` (default true) and
 `opencode.chat.temporaryHistory` (default false). The header dropdown immediately

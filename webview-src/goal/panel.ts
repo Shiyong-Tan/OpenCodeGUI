@@ -25,7 +25,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
     receive: (handler: (value: unknown) => void) => void, storage: GoalUiStorage) {
     const button = document.createElement('button'); button.id = 'goal-enable'; button.type = 'button';
     button.textContent = 'Goal'; button.title = 'Set a Goal'; button.setAttribute('aria-label', 'Set a Goal');
-    const anchor = document.querySelector('#supervisor-enable') || document.querySelector('.variant-wrapper');
+    const anchor = document.querySelector('.variant-wrapper');
     anchor?.parentNode?.insertBefore(button, anchor.nextSibling);
     const style = document.createElement('style'); style.textContent = `
 #goal-enable{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;background:transparent;border:1px solid transparent;color:var(--vscode-descriptionForeground);font:11px var(--vscode-font-family);border-radius:6px;padding:3px 5px;cursor:pointer}

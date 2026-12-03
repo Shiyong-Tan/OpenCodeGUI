@@ -3,14 +3,14 @@ export const supervisorStyles = `
 #supervisor-panel .sv-process:first-child{border-top:0}
 #supervisor-panel .sv-process{border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 10%,transparent);padding-top:8px;margin:8px 0}
 #supervisor-panel .sv-process strong{display:block;font-size:11px;margin-bottom:4px}
-#supervisor-enable{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;padding:3px 5px;border:0;border-radius:6px;background:transparent;color:var(--vscode-descriptionForeground);font:11px var(--vscode-font-family);cursor:pointer}
+#supervisor-enable{display:flex;align-items:center;gap:14px;box-sizing:border-box;width:100%;padding:10px;border:0;border-radius:6px;background:transparent;color:var(--vscode-foreground);font:inherit;text-align:left;cursor:pointer}
 #supervisor-enable[hidden]{display:none}
-#supervisor-enable::before{content:'';width:22px;height:12px;border-radius:8px;background:radial-gradient(circle at 6px 6px,currentColor 4px,transparent 4.5px),#8883}
+#supervisor-enable::before{content:'';order:1;flex-shrink:0;margin-left:auto;width:30px;height:17px;border:1px solid var(--vscode-widget-border,#777);box-sizing:border-box;border-radius:10px;background:radial-gradient(circle at 7px 7.5px,currentColor 5.5px,transparent 6px),var(--vscode-input-background,#555)}
 #supervisor-enable[aria-checked=true]{color:var(--vscode-textLink-foreground)}
-#supervisor-enable[aria-checked=true]::before{background:radial-gradient(circle at 16px 6px,currentColor 4px,transparent 4.5px),#378aff33}
+#supervisor-enable[aria-checked=true]::before{background:radial-gradient(circle at 20px 7.5px,var(--vscode-button-foreground,#fff) 5.5px,transparent 6px),var(--vscode-button-background,#0e639c)}
 #supervisor-enable:focus-visible{outline:2px solid var(--vscode-focusBorder)}
 #supervisor-enable:disabled{opacity:.5;cursor:wait}
-@media(max-width:420px){#supervisor-enable{font-size:0;gap:0;padding:3px}}
+#supervisor-enable:hover{background:var(--vscode-toolbar-hoverBackground)}
 #supervisor-dock{position:relative;height:0;flex:0 0 0;margin:0 12px;z-index:9000}
 #supervisor-dock #supervisor-toggle{position:absolute;top:auto;right:6px;bottom:62px}
 #supervisor-dock #supervisor-panel{position:absolute;top:auto;right:0;bottom:106px;max-height:min(480px,50vh)}

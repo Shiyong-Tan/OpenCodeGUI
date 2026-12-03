@@ -1,11 +1,11 @@
 /** Workspace acknowledgements own the flag; activity only locks its presentation. */
 export function mountSupervisorSwitch(document: Document, send: (message: unknown) => void) {
-    const anchor = document.querySelector('.variant-wrapper');
-    if (!anchor?.parentNode) return;
+    const slot = document.querySelector('#supervisor-settings-slot');
+    if (!slot) return;
     const button = document.createElement('button'); button.id = 'supervisor-enable'; button.type = 'button';
     button.textContent = 'Supervisor'; button.setAttribute('role', 'switch'); button.setAttribute('aria-checked', 'false');
     button.title = 'Enable task supervision'; button.hidden = true;
-    anchor.parentNode.insertBefore(button, anchor.nextSibling);
+    slot.append(button);
     let enabled = false;
     let busy = false, pending = false;
     button.addEventListener('click', () => {

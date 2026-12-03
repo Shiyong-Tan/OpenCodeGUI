@@ -84,15 +84,16 @@ test('supervisor docks directly above the composer without moving chat or input 
     expect(body.children[0]).toBe(chat); expect(composer.parentNode).toBe(body);
 });
 
-test('variant switch follows settings, hides disabled overlay, and waits for acknowledgement', () => {
-    const body = new Element(), toolbar = new Element(), variant = new Element();
-    toolbar.append(variant); body.append(toolbar);
+test('settings switch stays outside composer, hides disabled overlay, and waits for acknowledgement', () => {
+    const body = new Element(), toolbar = new Element(), variant = new Element(), settings = new Element();
+    toolbar.append(variant); body.append(toolbar,settings);
     let receive!: (message: unknown) => void; const send = jest.fn();
     mountSupervisorPanel({ body, createElement: () => new Element(),
-        querySelector: (selector: string) => selector === '.variant-wrapper' ? variant :
+        querySelector: (selector: string) => selector === '#supervisor-settings-slot' ? settings :
             selector.startsWith('script') ? { getAttribute: () => 'disabled' } : null } as unknown as Document,
         callback => { receive = callback; }, send);
-    const toggle = toolbar.children[1], label = body.children.find(e => e.id === 'supervisor-toggle')!;
+    const toggle = settings.children[0], label = body.children.find(e => e.id === 'supervisor-toggle')!;
+    expect(toolbar.children).toEqual([variant]);expect(settings.children).toHaveLength(1);
     const panel = body.children.find(e => e.id === 'supervisor-panel')!;
     expect(toggle.id).toBe('supervisor-enable'); expect(toggle.attributes.get('aria-checked')).toBe('false');
     expect(label.hidden).toBe(true);
@@ -148,7 +149,7 @@ test('normal panel shows disabled state, retains old-instance evidence and fence
     const body = new Element();
     let receive!: (message: unknown) => void;
     const document = { body, createElement: () => new Element(),
-        querySelector: () => ({ getAttribute: () => 'disabled' }) } as unknown as Document;
+        querySelector: (selector:string) => selector.startsWith('script') ? { getAttribute: () => 'disabled' } : null } as unknown as Document;
     mountSupervisorPanel(document, callback => { receive = callback; });
     const button = body.children.find(element => element.id === 'supervisor-toggle')!;
     const content = body.children.find(element => element.id === 'supervisor-panel')!.children[1];
