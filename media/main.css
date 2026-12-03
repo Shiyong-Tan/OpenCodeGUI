@@ -3374,11 +3374,9 @@ code:has(> .oc-file-link) {
 
 /* One surface for floating menus and side panes; text remains fully opaque. */
 :is(.session-panel, .dropdown-panel, .ui-settings-panel, .side-question-panel,
-    .oc-hover-tooltip, .quota-tooltip, .quote-selection-btn, .chat-selection-copy-menu, .question-overlay-card) {
+    .oc-hover-tooltip, .quota-tooltip, .chat-selection-copy-menu, .question-overlay-card) {
     background: var(--oc-panel-background);
     border-color: var(--oc-panel-border);
     backdrop-filter: var(--oc-panel-filter);
     box-shadow: var(--oc-panel-shadow);
 }
-.quote-selection-btn { color: var(--vscode-foreground); }
-.quote-selection-btn:hover { background: var(--oc-panel-background); }
