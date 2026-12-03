@@ -710,7 +710,10 @@ completed answers and marks an interrupted answer instead of replaying it.
 unread marks and panel visibility. Revisions and removed-ID tombstones reject stale
 updates. It reuses the main sanitized Markdown controller, including code-copy and
 file reference enhancement. Tabs project creation order newest-first without
-reordering on stream updates; horizontal navigation and active-tab reveal belong
+reordering on stream updates. The selected excerpt uses the same sanitized
+Markdown/math renderer as side answers, keyed by its original Markdown text;
+rendered formula text never overwrites the captured quote or triggers rerendering
+on unchanged answer updates. Horizontal navigation and active-tab reveal belong
 to `side-question/tabs.ts`. Arrow controls replace the visible scrollbar, and
 hover/focus close buttons route the exact discussion ID through the existing delete
 owner without selecting another discussion. Source/delete icons share one button

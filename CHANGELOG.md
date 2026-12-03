@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Render Side question selected excerpts with the existing sanitized Markdown/math renderer, preserving formula source and avoiding repeated rendering during answer updates.
 - Refine Side question tabs with newest-first ordering, arrow navigation without a visible horizontal scrollbar, clearer active boundaries and per-tab delete actions on hover/focus. Align source/delete controls and use rounded SVG icons.
 ## 6.3.0 - 2026-12-03
 

@@ -57,7 +57,7 @@ export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknow
             item.append(b,close);tabs.appendChild(item);
         }tabs.scrollLeft=left;}
         tabNavigation.refresh(changed);
-        const excerpt=t?.source.quote||'';if(quote.textContent!==excerpt)quote.textContent=excerpt;get('.sq-source-bar').hidden=!t;
+        const excerpt=t?.source.quote||'';if(quote.dataset.text!==excerpt){quote.dataset.text=excerpt;host.renderMarkdown(quote,excerpt);}get('.sq-source-bar').hidden=!t;
         get<HTMLButtonElement>('.sq-new').disabled=!t;
         const deletion=get<HTMLButtonElement>('.sq-delete'),armed=armedDelete===t?.id;
         if(deletion.dataset.armed!==String(armed)){deletion.dataset.armed=String(armed);deletion.innerHTML=armed?'Delete?':trash;}
