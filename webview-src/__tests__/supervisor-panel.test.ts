@@ -96,6 +96,9 @@ test('settings switch stays outside composer, hides disabled overlay, and waits 
     expect(toolbar.children).toEqual([variant]);expect(settings.children).toHaveLength(1);
     const panel = body.children.find(e => e.id === 'supervisor-panel')!;
     expect(toggle.id).toBe('supervisor-enable'); expect(toggle.attributes.get('aria-checked')).toBe('false');
+    expect(toggle.textContent).toContain('Monitor subtasks and processes');
+    expect(toggle.textContent).toContain('Locked while tasks are running');
+    expect(toggle.attributes.get('aria-describedby')).toBe('supervisor-enable-description');
     expect(label.hidden).toBe(true);
     toggle.click(); toggle.click(); expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenLastCalledWith({ type: 'setSupervisorEnabled', enabled: true });

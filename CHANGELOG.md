@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Add explanatory text to the Supervisor setting. Unify floating menus, history, Side question and Supervisor panels with a lighter frosted-glass surface, preserving opaque text and solid fallbacks for reduced transparency and high contrast.
 - Move the Supervisor enable switch into the header Settings menu, retaining task locks and service-start acknowledgements. Keep Goal in the composer and the Supervisor observation icon in its existing position.
 - Allow Side questions to use available read-only tools to search and inspect workspace files and images. Keep project execution and file modifications excluded, and report unavailable access explicitly.
 - Add a settings dropdown beside the rightmost Side question button, with persistent switches for automatic code-diff popups and temporary assistant reply history. Final replies always replace temporary text, and manual diff links remain available. Show proportional context usage as a ring that expands to percentage and Compact on hover or keyboard focus.

@@ -3,7 +3,12 @@ export function mountSupervisorSwitch(document: Document, send: (message: unknow
     const slot = document.querySelector('#supervisor-settings-slot');
     if (!slot) return;
     const button = document.createElement('button'); button.id = 'supervisor-enable'; button.type = 'button';
-    button.textContent = 'Supervisor'; button.setAttribute('role', 'switch'); button.setAttribute('aria-checked', 'false');
+    const label = document.createElement('span'); label.textContent = 'Supervisor';
+    const description = document.createElement('small'); description.id = 'supervisor-enable-description';
+    description.textContent = 'Monitor subtasks and processes. Enabling may restart the idle OpenCode service. Locked while tasks are running.';
+    label.append(description); button.append(label);
+    button.setAttribute('role', 'switch'); button.setAttribute('aria-checked', 'false');
+    button.setAttribute('aria-label', 'Supervisor'); button.setAttribute('aria-describedby', description.id);
     button.title = 'Enable task supervision'; button.hidden = true;
     slot.append(button);
     let enabled = false;

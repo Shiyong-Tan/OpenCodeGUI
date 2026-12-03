@@ -1,6 +1,24 @@
 /* =========================
    Base
    ========================= */
+:root {
+    --oc-panel-background: var(--vscode-editor-background, #202020);
+    --oc-panel-border: color-mix(in srgb, var(--vscode-focusBorder, #529de0) 26%, transparent);
+    --oc-panel-shadow: 0 10px 32px #0003;
+    --oc-panel-filter: none;
+}
+@supports (backdrop-filter: blur(1px)) and (background: color-mix(in srgb, black, transparent)) {
+    :root {
+        --oc-panel-background: color-mix(in srgb, var(--vscode-editor-background, #202020) 44%, transparent);
+        --oc-panel-filter: blur(18px) saturate(115%);
+    }
+}
+@media (prefers-reduced-transparency: reduce) {
+    :root { --oc-panel-background: var(--vscode-editor-background, #202020); --oc-panel-filter: none; }
+}
+@media (forced-colors: active) {
+    :root { --oc-panel-background: Canvas; --oc-panel-border: CanvasText; --oc-panel-filter: none; --oc-panel-shadow: none; }
+}
 body {
     padding: 0;
     margin: 0;
@@ -3353,3 +3371,14 @@ code:has(> .oc-file-link) {
     color: var(--vscode-menu-selectionForeground);
     outline: 1px solid var(--vscode-focusBorder);
 }
+
+/* One surface for floating menus and side panes; text remains fully opaque. */
+:is(.session-panel, .dropdown-panel, .ui-settings-panel, .side-question-panel,
+    .oc-hover-tooltip, .quota-tooltip, .quote-selection-btn, .chat-selection-copy-menu, .question-overlay-card) {
+    background: var(--oc-panel-background);
+    border-color: var(--oc-panel-border);
+    backdrop-filter: var(--oc-panel-filter);
+    box-shadow: var(--oc-panel-shadow);
+}
+.quote-selection-btn { color: var(--vscode-foreground); }
+.quote-selection-btn:hover { background: var(--oc-panel-background); }

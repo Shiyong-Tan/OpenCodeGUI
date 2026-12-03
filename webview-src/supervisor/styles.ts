@@ -5,6 +5,7 @@ export const supervisorStyles = `
 #supervisor-panel .sv-process strong{display:block;font-size:11px;margin-bottom:4px}
 #supervisor-enable{display:flex;align-items:center;gap:14px;box-sizing:border-box;width:100%;padding:10px;border:0;border-radius:6px;background:transparent;color:var(--vscode-foreground);font:inherit;text-align:left;cursor:pointer}
 #supervisor-enable[hidden]{display:none}
+#supervisor-enable>span{flex:1;min-width:0}
 #supervisor-enable::before{content:'';order:1;flex-shrink:0;margin-left:auto;width:30px;height:17px;border:1px solid var(--vscode-widget-border,#777);box-sizing:border-box;border-radius:10px;background:radial-gradient(circle at 7px 7.5px,currentColor 5.5px,transparent 6px),var(--vscode-input-background,#555)}
 #supervisor-enable[aria-checked=true]{color:var(--vscode-textLink-foreground)}
 #supervisor-enable[aria-checked=true]::before{background:radial-gradient(circle at 20px 7.5px,var(--vscode-button-foreground,#fff) 5.5px,transparent 6px),var(--vscode-button-background,#0e639c)}
@@ -24,7 +25,7 @@ export const supervisorStyles = `
 @media (prefers-reduced-motion:reduce){#supervisor-toggle{transition:none}}
 @media (forced-colors:active){#supervisor-toggle{opacity:1}}
 #supervisor-toggle:focus-visible,#supervisor-panel summary:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:3px}
-#supervisor-panel{position:fixed;right:8px;top:80px;max-height:calc(100vh - 180px);width:min(380px,calc(100vw - 16px));overflow:auto;z-index:9001;box-sizing:border-box;padding:16px;border-radius:16px;border:1px solid rgba(90,155,230,.3);background:var(--vscode-editor-background);background:color-mix(in srgb,var(--vscode-editor-background) 58%,transparent);backdrop-filter:blur(12px);box-shadow:0 12px 36px #0004;color:var(--vscode-foreground);font:12px/1.5 var(--vscode-font-family);overflow-wrap:anywhere}
+#supervisor-panel{position:fixed;right:8px;top:80px;max-height:calc(100vh - 180px);width:min(380px,calc(100vw - 16px));overflow:auto;z-index:9001;box-sizing:border-box;padding:16px;border-radius:16px;border:1px solid var(--oc-panel-border,rgba(90,155,230,.3));background:var(--oc-panel-background,var(--vscode-editor-background));backdrop-filter:var(--oc-panel-filter,blur(18px));box-shadow:var(--oc-panel-shadow,0 12px 36px #0004);color:var(--vscode-foreground);font:12px/1.5 var(--vscode-font-family);overflow-wrap:anywhere}
 #supervisor-panel h3{font-size:15px;margin:0 0 8px;font-weight:600}
 #supervisor-panel .sv-notice,#supervisor-panel .sv-activity,#supervisor-panel .sv-empty{color:var(--vscode-descriptionForeground);margin:8px 0;font-size:11px}
 #supervisor-panel .sv-card{border:1px solid color-mix(in srgb,var(--vscode-foreground) 12%,transparent);background:color-mix(in srgb,var(--vscode-editor-background) 18%,transparent);border-radius:12px;padding:12px;margin-top:10px}
