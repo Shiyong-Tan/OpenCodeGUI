@@ -4,57 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
-- Add explanatory text to the Supervisor setting. Unify floating menus, history, Side question and Supervisor panels with a lighter frosted-glass surface, preserving opaque text and solid fallbacks for reduced transparency and high contrast.
-- Move the Supervisor enable switch into the header Settings menu, retaining task locks and service-start acknowledgements. Keep Goal in the composer and the Supervisor observation icon in its existing position.
-- Allow Side questions to use available read-only tools to search and inspect workspace files and images. Keep project execution and file modifications excluded, and report unavailable access explicitly.
-- Add a settings dropdown beside the rightmost Side question button, with persistent switches for automatic code-diff popups and temporary assistant reply history. Final replies always replace temporary text, and manual diff links remain available. Show proportional context usage as a ring that expands to percentage and Compact on hover or keyboard focus.
-- Refine Side question with right-edge slide-in/slide-out animation, reliable repeated toggling and internal focus handling. Reuse the main model/variant pickers and send/stop controls with independent selections for each side discussion.
+## 6.3.0 - 2026-12-03
 
-- Add Side question beside Quote for selected assistant text. Discuss excerpts in independent tabs without appending to or moving the original conversation. Use a collapsible floating panel in narrow views and a split pane in wide views; restore it from the header, retain drafts and completed discussions across reloads, and mark unseen replies. Reuse the current model, chat transport, Markdown rendering and temporary-session cleanup.
+### Highlights
 
-- Keep native background subagents visible in their original reply after an early final, while allowing new prompts. Route later child-triggered summaries to that same bubble, persist results across reloads, and notify once with a Show result action. Keep original final records, newer prompts and undo state independent.
-
-- Prepare assistant Goal badges, background subagent activity and timing columns before message measurement, preventing repeated redraws from collapsing and re-expanding the active reply and shifting the viewport.
-
-- Recover missing original Goal user cards after reload using verified native Goal identity and ordered transcript boundaries. Preserve later Append messages, existing history and undo state, including when an older hydration payload arrives after recovery.
-
-- Prepare user Goal cards before message-root measurement so ordinary redraws cannot briefly collapse them into plain-text previews and trigger scroll compensation. Preserve render rollback and scoped card actions.
-
-- Restore normal send/keyboard behavior in explicit Goal Append mode without ending the Goal. Allow opening Edit goal during execution while clearly blocking replacement until the current turn is idle.
-
-- Show an enabled stop button during active Goals; clicking it uses the same scoped End goal command as the Goal card. Keep keyboard prompt submission blocked while the Goal runs.
-
-- Recover historical Goal resume-control identities from native records and retain their verified metadata in session snapshots, so controls remain hidden even when reload loses all Webview state or the current Goal has been cleared.
-
-- Keep the send arrow and button background visible while a running Goal disables sending, including when quota styling is active.
-
-- Keep Goal resume-control messages hidden after reload even when temporary identity mappings are gone or no assistant existed at Continue. Show a disabled waiting send button while the Goal is active, restoring normal sends after pause or completion.
-
-- Recover full main-agent Goal progress and final answers after the first chat round ends. Refresh on later native activity, replace interim text using real message identities, and persist only verified final history suffixes so reload cannot restore an old waiting message as the final answer.
-
-- Display Goal execution like ordinary assistant messages: retain live main-agent status and inline subagent cards, with a compact status badge at the bubble's top left. Make completed user Goal cards read-only and allow a fresh Goal from the toolbar.
-
-- Protect the original Goal user card from resume-control hiding and assistant-progress replacement, including stale persisted links and identity handoff.
-
-- Replace previous Goal progress with the latest temporary reply after Continue, and replace it with the final answer on completion, without concatenating bubbles or rewriting canonical history.
-
-- Show cumulative Goal running time across Continue and background waiting, exclude pauses, and freeze on native completion; preserve recorded timing across session selection and reload.
-
-- Reuse inline subagent cards in Goal progress with recent child text, role/model and parallel tool details, preserving expansion through read-only observations after the parent reply finishes.
-
-- Present Goal Continue as an extension of the existing assistant reply, suppress its internal resume control bubble, and retain independent execution/message identities across session switches and reloads.
-
-- Shrink the Goal toolbar icon, show its label when space allows, and keep its center filled while an unfinished Goal exists, including pauses.
-
-- Add comfortable spacing to the inline Goal editor and replace bulky native textarea scroll controls with slim themed scrollbars.
-
-- Consolidate Goal user messages into one card using the user bubble color, show progress only in assistant replies, and embed Goal creation/editing in the composer while preserving ordinary drafts and attachments.
-
-- Keep live activity visible after a parent reply finishes while native background subagents continue. Show main-agent status, inline child tools and a native Goal completion badge without reopening finalized chat turns.
-
-- Mount the Goal entry after composer initialization so its icon appears beside Supervisor during normal Webview startup.
-
-- Add native Goal controls beside Supervisor with an objective/acceptance editor and message-attached status card. Restore server-owned status after switching or reconnecting, preserve normal Append/Steer and permission handling, and keep OpenCode compatibility capability-based.
+- Add independent Side questions for selected reply text, with floating/split layouts, persistent discussions and drafts, unread indicators, independent model/variant choices, matching send/stop controls, and read-only file/image inspection.
+- Add a header Settings menu for Supervisor, automatic code-diff previews and temporary-reply history. Preserve task locks, manual diff access, and final-answer replacement in both history modes.
+- Unify floating panels with 68% transparent backgrounds and 9 px backdrop blur. Retain solid accessibility fallbacks and blue Quote/Side question actions. Show context usage as a proportional ring with percentage and Compact on hover/focus.
+- Add native Goal creation, editing, pause, continue and end controls. Keep Goal progress in ordinary assistant bubbles, replace temporary text with the latest update/final answer, restore cards across reloads, and track cumulative running time excluding pauses.
+- Keep background subagent activity and later results in their original reply after an early final while allowing new prompts, with a completion notification and persisted results.
+- Stabilize Goal layout, scrolling, Append behavior and send/stop states; hide internal resume messages across reloads and preserve verified session/history ownership.
+- Exclude local OpenCode configuration backups from extension packages.
 
 ## 6.2.0 - 2026-11-04
 
