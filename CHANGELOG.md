@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Refine Side question tabs with newest-first ordering, arrow navigation without a visible horizontal scrollbar, clearer active boundaries and per-tab delete actions on hover/focus. Align source/delete controls and use rounded SVG icons.
 ## 6.3.0 - 2026-12-03
 
 ### Highlights

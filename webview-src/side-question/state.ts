@@ -11,4 +11,5 @@ export class SideQuestionState {
     }
     remove(id:string){this.removed.add(id);this.threads.delete(id);if(this.activeId===id)this.activeId=[...this.threads.keys()].at(-1)||'';}
     get active(){return this.threads.get(this.activeId);}
+    get newestFirst(){return [...this.threads.values()].reverse();}
 }

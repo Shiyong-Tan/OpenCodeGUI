@@ -1,11 +1,14 @@
 import type { SideSource, SideView } from '../../src/side-question/SideQuestionProtocol';
 import { SideQuestionState } from './state';
 import { SidePanelVisibility } from './visibility';
+import { mountSideTabs } from './tabs';
 import { createSideModelControls,type SideModelHost,type SideSelection } from './models';
 export interface SideHost {renderMarkdown(element:HTMLElement,text:string):void;reveal(sessionId:string,messageId:string):void;models?:SideModelHost;sendIcon?:string;stopIcon?:string}
 export interface SavedView {activeId?:string;open?:boolean;drafts?:Record<string,string>;selections?:Record<string,SideSelection>}
 const newId=()=>`side_${crypto.randomUUID()}`;
-const trash='<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 5h14M8 2h4l1 3H7l1-3ZM5 5l1 12h8l1-12M8 8v6m4-6v6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const trash='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M6 7l.8 12a2 2 0 0 0 2 2h6.4a2 2 0 0 0 2-2L18 7M10 11v6m4-6v6" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const sourceIcon='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 17 10-10M7 7h10v10" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const chevron='<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m12 5-5 5 5 5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 /** Presentation-only discussion view; all answers and lifecycle belong to the extension service. */
 export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknown)=>void,storage:{read():SavedView|undefined;write(value:SavedView):void}){
     const win=doc.defaultView!,toggle=doc.getElementById('side-question-toggle');if(!toggle)return;
@@ -16,7 +19,7 @@ export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknow
     let savedSignature='';
     const selections:Record<string,SideSelection>={...saved.selections};
     const panel=doc.createElement('aside');panel.className='side-question-panel';panel.id='side-question-panel';panel.setAttribute('aria-label','Side questions');
-    panel.innerHTML=`<header class="sq-header"><span class="sq-heading">Side questions</span><button type="button" class="icon-btn sq-new" title="New side question" aria-label="New side question">+</button><button type="button" class="icon-btn sq-collapse" title="Collapse side questions" aria-label="Collapse side questions">×</button></header><div class="sq-tabs" role="tablist" aria-label="Side discussions"></div><div class="sq-source-bar"><details><summary>Selected excerpt</summary><blockquote class="sq-quote"></blockquote></details><button type="button" class="icon-btn sq-source" title="Show original message" aria-label="Show original message">↗</button><button type="button" class="icon-btn sq-delete" title="Delete discussion" aria-label="Delete discussion">⌫</button></div><div class="sq-messages" role="log" aria-label="Side question conversation" tabindex="0"></div><div class="sq-error" role="status"></div><form class="sq-composer"><textarea aria-label="Side question" placeholder="Ask about the selected text…" rows="2"></textarea><div class="sq-composer-footer"><div class="left-tools"><div class="select-wrapper model-wrapper"><select class="sq-model-select" aria-label="Side question model"></select></div><div class="select-wrapper variant-wrapper"><select class="sq-variant-select" aria-label="Side question variant"></select></div></div><button type="submit" class="sq-send send-btn" aria-label="Send">Send</button></div></form>`;
+    panel.innerHTML=`<header class="sq-header"><span class="sq-heading">Side questions</span><button type="button" class="icon-btn sq-new" title="New side question" aria-label="New side question">+</button><button type="button" class="icon-btn sq-collapse" title="Collapse side questions" aria-label="Collapse side questions">×</button></header><nav class="sq-tab-strip" aria-label="Side discussion navigation"><button type="button" class="icon-btn sq-tabs-prev" aria-label="Scroll tabs left" title="Scroll tabs left">${chevron}</button><div class="sq-tabs" role="tablist" aria-label="Side discussions"></div><button type="button" class="icon-btn sq-tabs-next" aria-label="Scroll tabs right" title="Scroll tabs right">${chevron}</button></nav><div class="sq-source-bar"><details><summary>Selected excerpt</summary><blockquote class="sq-quote"></blockquote></details><button type="button" class="icon-btn sq-source" title="Show original message" aria-label="Show original message">${sourceIcon}</button><button type="button" class="icon-btn sq-delete" title="Delete discussion" aria-label="Delete discussion">⌫</button></div><div class="sq-messages" role="log" aria-label="Side question conversation" tabindex="0"></div><div class="sq-error" role="status"></div><form class="sq-composer"><textarea aria-label="Side question" placeholder="Ask about the selected text…" rows="2"></textarea><div class="sq-composer-footer"><div class="left-tools"><div class="select-wrapper model-wrapper"><select class="sq-model-select" aria-label="Side question model"></select></div><div class="select-wrapper variant-wrapper"><select class="sq-variant-select" aria-label="Side question variant"></select></div></div><button type="submit" class="sq-send send-btn" aria-label="Send">Send</button></div></form>`;
     doc.body.appendChild(panel);
     const panelVisibility=new SidePanelVisibility(panel,win);
     let toggleIntent:boolean|undefined;
@@ -24,6 +27,7 @@ export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknow
     panel.addEventListener('pointerdown',()=>{internalPointer=true;});
     const get=<T extends HTMLElement>(selector:string)=>panel.querySelector<T>(selector)!;
     const tabs=get('.sq-tabs'),messages=get('.sq-messages'),quote=get('.sq-quote'),composer=get<HTMLTextAreaElement>('textarea'),send=get<HTMLButtonElement>('.sq-send'),error=get('.sq-error');
+    const tabNavigation=mountSideTabs(win,tabs,get<HTMLButtonElement>('.sq-tabs-prev'),get<HTMLButtonElement>('.sq-tabs-next'));
     const modelSelect=get<HTMLSelectElement>('.sq-model-select'),variantSelect=get<HTMLSelectElement>('.sq-variant-select');
     const modelControls=host.models&&createSideModelControls(host.models,modelSelect,variantSelect,send,()=>!!state.active?.running,s=>{if(state.activeId){selections[state.activeId]=s;persist();}});
     const persist=()=>{const value={activeId:state.activeId,open:opened,drafts:{...drafts},selections:{...selections}},signature=JSON.stringify(value);if(signature!==savedSignature){savedSignature=signature;storage.write(value);}};
@@ -32,19 +36,27 @@ export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknow
         panelVisibility.set(opened);doc.body.classList.toggle('side-question-split',opened&&wide);
         const header=toggle!.closest('.session-header');if(header)panel.style.setProperty('--sq-header-height',header.getBoundingClientRect().bottom+'px');
         toggle!.setAttribute('aria-expanded',String(opened));toggle!.classList.toggle('is-active',opened);toggle!.classList.toggle('has-unread',unread.size>0);
+        if(opened)win.requestAnimationFrame(()=>tabNavigation.refresh());
         persist();
     }
-    function setOpen(value:boolean,focus=false){opened=value;visibility();if(value){render();if(focus)composer.focus();}}
+    function setOpen(value:boolean,focus=false){opened=value;visibility();if(value){render();win.requestAnimationFrame(()=>tabNavigation.refresh(true));if(focus)composer.focus();}}
     function render(){
-        if(!state.active&&state.threads.size)state.activeId=state.threads.keys().next().value!;
+        if(!state.active&&state.threads.size)state.activeId=state.newestFirst[0].id;
         const t=state.active,changed=activeRendered!==state.activeId;
         if(changed){activeRendered=state.activeId;messages.replaceChildren();composer.value=drafts[state.activeId]||'';armedDelete='';errorText='';}
-        const signature=JSON.stringify([...state.threads.values()].map(t=>[t.id,t.title,t.running,unread.has(t.id),t.id===state.activeId]));
-        if(signature!==tabsSignature){tabsSignature=signature;tabs.replaceChildren();for(const thread of state.threads.values()){
+        const signature=JSON.stringify(state.newestFirst.map(t=>[t.id,t.title,t.running,unread.has(t.id),t.id===state.activeId]));
+        if(signature!==tabsSignature){const left=tabs.scrollLeft;tabsSignature=signature;tabs.replaceChildren();for(const thread of state.newestFirst){
+            const item=doc.createElement('div');item.className='sq-tab-item';item.dataset.active=String(thread.id===state.activeId);
             const b=doc.createElement('button');b.type='button';b.role='tab';b.className='sq-tab';b.textContent=thread.title;b.title=thread.title;
-            b.setAttribute('aria-selected',String(thread.id===state.activeId));if(thread.running)b.classList.add('is-running');if(unread.has(thread.id))b.classList.add('has-unread');
-            b.onclick=()=>{drafts[state.activeId]=composer.value;state.activeId=thread.id;unread.delete(thread.id);render();visibility();composer.focus();};tabs.appendChild(b);
-        }}
+            b.dataset.threadId=thread.id;b.setAttribute('aria-selected',String(thread.id===state.activeId));if(thread.running)b.classList.add('is-running');if(unread.has(thread.id))b.classList.add('has-unread');
+            b.onclick=()=>{drafts[state.activeId]=composer.value;state.activeId=thread.id;unread.delete(thread.id);render();visibility();composer.focus();};
+            const close=doc.createElement('button');close.type='button';close.className='sq-tab-close';
+            close.innerHTML='<svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+            close.setAttribute('aria-label','Delete discussion: '+thread.title);close.title='Delete discussion';
+            close.onclick=e=>{e.stopPropagation();post({type:'sideQuestionDelete',id:thread.id});};
+            item.append(b,close);tabs.appendChild(item);
+        }tabs.scrollLeft=left;}
+        tabNavigation.refresh(changed);
         const excerpt=t?.source.quote||'';if(quote.textContent!==excerpt)quote.textContent=excerpt;get('.sq-source-bar').hidden=!t;
         get<HTMLButtonElement>('.sq-new').disabled=!t;
         const deletion=get<HTMLButtonElement>('.sq-delete'),armed=armedDelete===t?.id;
