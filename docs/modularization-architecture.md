@@ -860,7 +860,14 @@ and must pass native parent/workspace checks. Ordered transcript proof links chi
 reports to the initiating scope, independently of later user prompts. A report or
 tool-only completion cannot seal an old waiting message. Only a new matching reply,
 authoritative idle, resolved invocations and fresh child activity can finish it.
-Ambiguous child reuse fails closed instead of borrowing a foreground reply.
+An explicit native `subagent` follow-up with matching input/metadata `sessionID`
+shares the outstanding child invocation. Its original root retains report ownership;
+later progress-only roots depend on that root and close with their own sealed text
+when its verified final arrives, without duplicate result records or notifications.
+The reader expands the bounded native prefix to prove continuation origins, even
+when only a later scope is restored or a new dependency precedes cached history.
+Reuse after a terminal report starts an independent invocation and cannot revive
+the earlier result. Reuse without explicit identity proof still fails closed.
 
 The normal and recovered finalization paths register scopes before discarding turn
 state. Native main final never fabricates child cancellation. Background reads are

@@ -5,7 +5,7 @@ const working:BackgroundRound={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_an
 function fixture(){
     const messages=[{id:'msg_A',role:'user',text:'Make PPT'}, {id:'msg_anchorA',role:'assistant',text:'Working in background',meta:{isThinking:false,timeCreated:100}},
         {id:'msg_B',role:'user',text:'New task'}, {id:'msg_replyB',role:'assistant',text:'B progress',meta:{isThinking:true}}];
-    const s={timeline:messages.map(m=>m.id),messagesById:new Map(messages.map(m=>[m.id,m])),hiddenSet:new Set<string>(),segmentsByNoticeKey:new Map(),inFlight:true,thinkingId:'msg_replyB'};
+    const s={timeline:messages.map(m=>m.id),messagesById:new Map(messages.map(m=>[m.id,m])),hiddenSet:new Set<string>(),segmentsByNoticeKey:new Map(),backgroundRounds:[] as BackgroundRound[],inFlight:true,thinkingId:'msg_replyB'};
     const write=jest.fn((m:any,after?:string)=>{s.messagesById.set(m.id,m);s.timeline.splice(after?s.timeline.indexOf(after):s.timeline.length,0,m.id);});
     return {s,write};
 }
@@ -35,4 +35,23 @@ test('reload restores the same projection and hidden anchors never acquire updat
     f.s.hiddenSet.add('msg_anchorA');expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(false);
     expect(projectBackgroundMessage(f.s,f.s.messagesById.get('msg_anchorA')!).meta!.isThinking).toBe(false);
     const other=fixture();hydrateBackgroundRounds('ses_other',other.s,[working]);expect(projectBackgroundMessage(other.s,other.s.messagesById.get('msg_anchorA')!).meta!.isThinking).toBe(false);
+});
+
+test('a follow-up bubble shares completion time without duplicating the original report or clearing foreground work',()=>{
+    const f=fixture(),anchor=f.s.messagesById.get('msg_anchorA')!,followup=f.s.messagesById.get('msg_replyB')!;
+    followup.meta!.isThinking=false;
+    const alias:BackgroundRound={...working,rootId:'msg_B',anchorId:'msg_replyB',replyId:'msg_replyB',parentId:'msg_B',text:'B progress'};
+    expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(true);
+    expect(acceptBackgroundRound('ses_A',f.s,alias,f.write)).toBe(true);
+    const final:BackgroundRound={...working,phase:'complete',replyId:'msg_resultA',parentId:'msg_reportA',text:'Notebook ready',completedAt:450,observedAt:500,
+        version:'b'.repeat(64),orderedIds:[...working.orderedIds,'msg_reportA','msg_resultA'],children:[]};
+    const aliasFinal:BackgroundRound={...alias,phase:'complete',completedAt:450,observedAt:500,version:'c'.repeat(64),children:[],orderedIds:final.orderedIds};
+    expect(acceptBackgroundRound('ses_A',f.s,final,f.write)).toBe(true);expect(acceptBackgroundRound('ses_A',f.s,aliasFinal,f.write)).toBe(true);
+    expect(projectBackgroundMessage(f.s,anchor)).toMatchObject({text:'Notebook ready',meta:{isThinking:false,statusText:'',timeCompleted:450}});
+    expect(projectBackgroundMessage(f.s,followup)).toMatchObject({text:'B progress',meta:{isThinking:false,statusText:'',timeCompleted:450}});
+    expect(f.write).toHaveBeenCalledTimes(1);expect(isBackgroundBacking(f.s,followup)).toBe(false);
+    expect(f.s.inFlight).toBe(true);expect(f.s.thinkingId).toBe('msg_replyB');
+    const restored=fixture();restored.s.messagesById.get('msg_replyB')!.meta!.isThinking=false;
+    hydrateBackgroundRounds('ses_A',restored.s,JSON.parse(JSON.stringify(f.s.backgroundRounds)));
+    expect(projectBackgroundMessage(restored.s,restored.s.messagesById.get('msg_replyB')!)).toMatchObject({meta:{isThinking:false,timeCompleted:450}});
 });

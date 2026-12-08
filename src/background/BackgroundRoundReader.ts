@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { BackendOperationError, type BackendMessage } from '../transport/protocol/BackendContract';
 import type { V2Backend } from '../transport/protocol/V2Backend';
 import { readSessionRuntime } from '../goal/GoalRuntime';
+import { backgroundChild, explicitBackgroundFollowup, backgroundPrefixProven } from './BackgroundInvocation';
 import { parseBackgroundScope, parseBackgroundRound, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
 const directoryKey=(s:unknown)=>typeof s==='string'?s.replace(/\\/g,'/').replace(/\/+$/,'').replace(/^([a-z]):/i,d=>d.toUpperCase()):'';
 const textOf=(r:BackendMessage)=>Array.isArray(r.native.content)?r.native.content.filter(p=>p?.type==='text'&&typeof p.text==='string').map(p=>p.text).join('\n\n'):'';
@@ -25,13 +26,18 @@ export class BackgroundRoundReader {
         if(parent.id!==sessionId||directoryKey(parent.location.directory)!==directoryKey(backend.transport.connection.directory))throw Error('Background workspace mismatch');
         const records=await this.records(backend,sessionId,scopes.map(s=>s.rootId));
         const roots=new Set(scopes.map(s=>s.rootId)),owners=new Map<string,string>(),calls=new Map<string,Invocation>(),invocations=new Map<string,Invocation>();
-        const groups=new Map<string,{latest?:BackendMessage;lastAssistant?:string;idle?:BackendMessage;reported:boolean;children:Set<string>}>();
-        for(const root of roots)groups.set(root,{reported:false,children:new Set()});
+        const groups=new Map<string,{latest?:BackendMessage;lastAssistant?:string;idle?:BackendMessage;reported:boolean;children:Set<string>;links:Set<string>}>();
+        const ensureGroup=(root:string)=>{let group=groups.get(root);if(!group){group={reported:false,children:new Set(),links:new Set()};groups.set(root,group);}return group;};
+        for(const root of roots)ensureGroup(root);
         const pendingAtAnchor=new Map<string,boolean>(),parents=new Map<string,string>();
+        const pending=(root:string,seen=new Set<string>()):boolean=>{
+            if(seen.has(root))return true;seen.add(root);
+            return [...invocations.values()].some(c=>c.rootId===root&&!c.reported)||[...(groups.get(root)?.links||[])].some(link=>pending(link,new Set(seen)));
+        };
         let inputId:string|undefined;
         let owner:string|undefined;
         for(const record of records){
-            if(record.kind==='user'){owner=record.id;inputId=record.id;}
+            if(record.kind==='user'){owner=record.id;inputId=record.id;ensureGroup(owner);}
             if(record.kind==='synthetic'){
                 inputId=record.id;
                 const meta=record.native.metadata as Record<string,unknown>|undefined;
@@ -46,23 +52,26 @@ export class BackgroundRoundReader {
                 if(group)group.lastAssistant=record.id;
                 if(group&&textOf(record).trim()){group.latest=record;group.idle=undefined;}
                 for(const tool of record.tools){
-                    const state=tool.native?.state as Record<string,unknown>|undefined,input=state?.input as Record<string,unknown>|undefined,meta=state?.metadata as Record<string,unknown>|undefined;
-                    let childId=tool.name==='subagent'?(meta?.sessionID||input?.sessionID):undefined;
-                    if(tool.name==='supervisor_dispatch'&&Array.isArray(state?.content))for(const p of state.content){
-                        if(p?.type==='text'&&typeof p.text==='string')try{const output=JSON.parse(p.text);childId=output.childSessionId;}catch{/* No identity inferred from prose. */}
-                    }
-                    if(typeof childId!=='string'||!/^ses_[\w-]{1,252}$/.test(childId))continue;
+                    const childId=backgroundChild(tool);if(!childId)continue;
                     const key=record.id+':'+tool.callId,old=calls.get(childId);
                     if(old?.callId===key)continue;
+                    // Native subagent(sessionID) sends a follow-up into the existing
+                    // running session; its idle report covers that shared work, not
+                    // one independent execution per parent tool call.
+                    if(old&&!old.reported&&!old.ambiguous&&explicitBackgroundFollowup(tool,childId)){
+                        group?.children.add(childId);if(owner!==old.rootId)group?.links.add(old.rootId);continue;
+                    }
                     const ambiguous=!!old&&!old.reported&&old.rootId!==owner;
                     const invocation={childId,rootId:owner,callId:key,reported:false,ambiguous};
                     calls.set(childId,invocation);invocations.set(key,invocation);group?.children.add(childId);
                 }
             }
-            if(scopes.some(s=>s.anchorId===record.id))pendingAtAnchor.set(record.id,[...invocations.values()].some(c=>c.rootId===owner&&!c.reported));
+            if(scopes.some(s=>s.anchorId===record.id))pendingAtAnchor.set(record.id,pending(owner));
             if(group&&record.kind==='idle'&&group.latest?.id===group.lastAssistant)group.idle=record;
         }
-        const childIds=[...new Set([...groups.values()].flatMap(g=>[...g.children]))];
+        const relevant=new Set(roots),queue=[...roots];
+        for(let i=0;i<queue.length;i++)for(const link of groups.get(queue[i])?.links||[])if(!relevant.has(link)){relevant.add(link);queue.push(link);}
+        const childIds=[...new Set([...relevant].flatMap(root=>[...groups.get(root)!.children]))];
         if(childIds.length>128)throw Error('Background child bound exceeded');
         if(!childIds.length)return [];
         for(let i=0;i<childIds.length;i+=4)await Promise.all(childIds.slice(i,i+4).map(async id=>{
@@ -85,19 +94,36 @@ export class BackgroundRoundReader {
         for(const call of calls.values())this.reportRoots.set(sessionId+':'+call.childId,call.ambiguous?'unknown':call.rootId);
         while(this.messageRoots.size>4096)this.messageRoots.delete(this.messageRoots.keys().next().value!);
         while(this.reportRoots.size>128)this.reportRoots.delete(this.reportRoots.keys().next().value!);
+        const childrenFor=(root:string)=>runtime.children.filter(c=>{
+            const direct=descendantRoots.get(c.sessionId)||'',group=groups.get(root),call=calls.get(direct);
+            return group?.children.has(direct)&&call&&(call.rootId===root||group.links.has(call.rootId));
+        });
+        const completion=(root:string,seen=new Set<string>()):{at:number;failed:boolean}|undefined=>{
+            const group=groups.get(root);if(!group||seen.has(root)||childrenFor(root).length||!group.idle)return;
+            seen.add(root);
+            const dependencies=[...group.links].map(link=>completion(link,new Set(seen)));
+            if(dependencies.some(value=>!value))return;
+            const owned=[...invocations.values()].filter(c=>c.rootId===root);
+            if(owned.some(c=>!c.reported||c.ambiguous))return;
+            if(!owned.length&&dependencies.length)return {at:Math.max(...dependencies.map(d=>d!.at)),failed:dependencies.some(d=>d!.failed)};
+            if(!group.reported||!group.latest||scopes.some(s=>s.rootId===root&&(group.latest!.id===s.anchorId||group.latest!.id===s.waitingReplyId)))return;
+            return {at:Math.max(group.idle.createdAt,...dependencies.map(d=>d!.at)),failed:group.idle.outcome!=='succeeded'||dependencies.some(d=>d!.failed)};
+        };
         const result:BackgroundRound[]=[];
+        for(const root of relevant){const key=sessionId+':'+root;if(completion(root))this.pendingRoots.delete(key);else this.pendingRoots.add(key);}
         for(const scope of scopes){
             const group=groups.get(scope.rootId),anchor=records.find(r=>r.id===scope.anchorId);
             if(!pendingAtAnchor.get(scope.anchorId)||!group?.children.size||!group.latest||anchor?.kind!=='assistant'||owners.get(scope.anchorId)!==scope.rootId)continue;
-            const direct=[...group.children],children=runtime.children.filter(c=>direct.includes(descendantRoots.get(c.sessionId)||'')),ids=[...new Set([...direct,...children.map(c=>c.sessionId)])];
+            const direct=[...group.children],children=childrenFor(scope.rootId),ids=[...new Set([...direct,...children.map(c=>c.sessionId)])];
             if(scope.waitingReplyId&&owners.get(scope.waitingReplyId)!==scope.rootId)throw Error('Background waiting reply ownership mismatch');
-            const unresolved=[...invocations.values()].some(c=>c.rootId===scope.rootId&&(!c.reported||c.ambiguous));
-            const closed=group.reported&&!unresolved&&!children.length&&!!group.idle&&group.latest.id!==scope.anchorId&&group.latest.id!==scope.waitingReplyId;
-            const phase:BackgroundRound['phase']=closed?(group.idle!.outcome==='succeeded'?'complete':'failed'):children.length||unresolved?'working':'summarizing';
+            const unresolved=pending(scope.rootId)||[...invocations.values()].some(c=>c.rootId===scope.rootId&&c.ambiguous);
+            const closed=completion(scope.rootId),alias=!!closed&&![...invocations.values()].some(c=>c.rootId===scope.rootId);
+            const reply=alias?anchor:group.latest;
+            const phase:BackgroundRound['phase']=closed?(closed.failed?'failed':'complete'):children.length||unresolved||group.links.size?'working':'summarizing';
             const rootKey=sessionId+':'+scope.rootId;if(closed)this.pendingRoots.delete(rootKey);else this.pendingRoots.add(rootKey);
-            const text=textOf(group.latest),completedAt=closed?group.idle!.createdAt:undefined;
-            const version=createHash('sha256').update(JSON.stringify([scope.sessionId,scope.rootId,scope.anchorId,group.latest.id,text,phase,children,completedAt,group.idle?.id])).digest('hex');
-            result.push(parseBackgroundRound({...scope,phase,text,replySealed:!!group.idle,replyId:group.latest.id,parentId:parents.get(group.latest.id)||scope.rootId,createdAt:group.latest.createdAt,observedAt:Date.now(),
+            const text=textOf(reply),completedAt=closed?.at;
+            const version=createHash('sha256').update(JSON.stringify([scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,phase,children,completedAt,group.idle?.id])).digest('hex');
+            result.push(parseBackgroundRound({...scope,phase,text,replySealed:!!group.idle,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
                 ...(completedAt?{completedAt}:{}),orderedIds:records.map(r=>r.id),childIds:ids,children,version}));
         }
         return result;
@@ -112,12 +138,13 @@ export class BackgroundRoundReader {
             for(const r of page.items){
                 if(r.sessionId!==sessionId||seen.has(r.id))throw Error('Background transcript identity mismatch');
                 seen.add(r.id);incoming.push(r);if(incoming.length>4096)throw Error('Background transcript bound');
-                if(boundary?r.id===boundary:roots.every(id=>seen.has(id))){found=true;break;}
+                if(boundary?r.id===boundary:r.kind==='user'&&roots.every(id=>seen.has(id))&&backgroundPrefixProven([...incoming].reverse())){found=true;break;}
             }
             if(found||!page.next)break;if(page.next===cursor)throw Error('Background cursor did not advance');cursor=page.next;
         }
         if(!found)throw Error('Background transcript continuity unavailable');
         const records=boundary?[...old!.slice(0,-1),...incoming.reverse()]:incoming.reverse();
+        if(boundary&&!backgroundPrefixProven(records)){cache.delete(sessionId);return this.records(backend,sessionId,roots);}
         if(records.length>4096)throw Error('Background retained proof bound');
         cache.delete(sessionId);cache.set(sessionId,records);while(cache.size>8)cache.delete(cache.keys().next().value!);
         return records;

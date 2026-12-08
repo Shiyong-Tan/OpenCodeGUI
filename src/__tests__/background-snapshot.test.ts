@@ -29,3 +29,14 @@ test('stale writes retain the committed background final; failure leaves the pre
         expect(preserveBackgroundRounds(restored,old)).toMatchObject({sessionData:{messages:restored.sessionData.messages}});
     }finally{if(!path.resolve(dir).startsWith(base+path.sep))throw Error('Fixture escaped');fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('completion of a follow-up-only bubble preserves its sealed text and survives a stale export',()=>{
+    const old=snapshot(),followup:BackgroundRound={...round,rootId:'msg_B',anchorId:'msg_resultB',replyId:'msg_resultB',parentId:'msg_B',text:'B final'};
+    const working={...followup,phase:'working' as const,completedAt:undefined,version:'b'.repeat(64)};
+    const waiting=applyBackgroundRound(old,working);
+    const complete=applyBackgroundRound(waiting,followup) as ReturnType<typeof snapshot>;
+    expect(complete.sessionData.messages).toEqual(old.sessionData.messages);
+    expect(complete.sessionData.meta.timelineMessageIds).toEqual(old.sessionData.meta.timelineMessageIds);
+    const restored=preserveBackgroundRounds(complete,old) as {sessionData:{meta:{backgroundRounds:BackgroundRound[]}}};
+    expect(restored.sessionData.meta.backgroundRounds).toMatchObject([{anchorId:'msg_resultB',phase:'complete',completedAt:400}]);
+});

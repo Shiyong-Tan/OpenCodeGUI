@@ -49,7 +49,9 @@ export class BackgroundRoundMonitor {
                             entry.version=round.version;
                         }
                         if(complete){
-                            if((entry.pending||unread)&&entry.notified!==round.version){entry.notified=round.version;await this.persist();if(!this.disposed)this.host.notify(round);}
+                            // A follow-up-only bubble closes with its original sealed
+                            // reply; only the result-owning bubble announces new output.
+                            if(round.replyId!==round.anchorId&&(entry.pending||unread)&&entry.notified!==round.version){entry.notified=round.version;await this.persist();if(!this.disposed)this.host.notify(round);}
                             this.entries.delete(key);
                         }else {entry.pending=true;if(round.children.length&&round.replySealed)entry.scope={...entry.scope,waitingReplyId:round.replyId};}
                     }

@@ -43,3 +43,11 @@ test('hidden or removed snapshot ownership prevents publication and notification
     const f=fixture([{scope,pending:true}]);f.host.read.mockResolvedValue([round('complete')]);f.host.publish.mockResolvedValue(false);
     await f.monitor.tick();expect(f.host.notify).not.toHaveBeenCalled();expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);f.monitor.dispose();
 });
+
+test('a follow-up-only bubble stops waiting without duplicating the original task completion notification',async()=>{
+    const f=fixture();await f.monitor.track(scope);
+    const followup={...round('complete'),replyId:scope.anchorId,text:'Progress requested'};
+    f.host.read.mockResolvedValue([followup]);await f.monitor.tick();
+    expect(f.host.publish).toHaveBeenCalledWith(followup);expect(f.host.notify).not.toHaveBeenCalled();
+    expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);f.monitor.dispose();
+});

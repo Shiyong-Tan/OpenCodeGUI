@@ -69,6 +69,60 @@ test('unresolved child reuse across roots stays uncertain instead of attributing
     expect(rows.map(r=>r.phase)).toEqual(['working','working']);expect(reader.reportRoot('ses_parent','ses_childA')).toBe('unknown');
 });
 
+test('an explicit follow-up to the same running child preserves the original result owner and closes both waiting bubbles',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader(),other={...scope,rootId:'msg_B',anchorId:'msg_anchorB'};
+    await reader.read(f.backend,[scope]);
+    const followup=f.assistant('msg_followup','Ask for progress','ses_childA');
+    (followup.tools[0].native!.state as any).input={sessionID:'ses_childA'};
+    f.push(f.record('msg_B','user'),followup,f.assistant('msg_anchorB','Progress requested'),f.record('msg_idleB','idle',{outcome:'succeeded'}));
+    expect((await reader.read(f.backend,[scope,other])).map(r=>r.phase)).toEqual(['working','working']);
+    expect(reader.reportRoot('ses_parent','ses_childA')).toBe('msg_A');
+    f.push(f.report('msg_codingDone','ses_childA'),f.assistant('msg_review','Review results','ses_review'));
+    f.active({ses_review:'running'});
+    expect((await reader.read(f.backend,[scope,other])).map(r=>r.phase)).toEqual(['working','working']);
+    f.push(f.report('msg_reviewDone','ses_review'),f.assistant('msg_ready','The notebook is ready'),f.record('msg_readyIdle','idle',{outcome:'succeeded'}));f.active({});
+    const [a,b]=await reader.read(f.backend,[scope,other]);
+    expect(a).toMatchObject({phase:'complete',replyId:'msg_ready',parentId:'msg_reviewDone',text:'The notebook is ready'});
+    expect(b).toMatchObject({phase:'complete',replyId:'msg_anchorB',text:'Progress requested',completedAt:a.completedAt});
+    expect(reader.messageRoot('ses_parent','msg_ready')).toBe('msg_A');
+    // Reload and monitoring only the follow-up bubble must retain the same native owner.
+    expect((await new BackgroundRoundReader().read(f.backend,[other]))[0]).toMatchObject({phase:'complete',replyId:'msg_anchorB'});
+});
+
+test('same-root follow-ups do not leave an extra unresolved invocation after one native idle report',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader();
+    const followup=f.assistant('msg_update','Continue','ses_childA');
+    (followup.tools[0].native!.state as any).input={sessionID:'ses_childA'};
+    f.rows().splice(2,0,followup);
+    f.push(f.report('msg_reportA','ses_childA'),f.assistant('msg_ready','Ready'),f.record('msg_done','idle',{outcome:'succeeded'}));f.active({});
+    expect((await reader.read(f.backend,[scope]))[0]).toMatchObject({phase:'complete',text:'Ready'});
+});
+
+test('a new execution after the previous idle report belongs to its own prompt instead of the old task',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader(),other={...scope,rootId:'msg_B',anchorId:'msg_anchorB'};
+    f.push(f.report('msg_reportA','ses_childA'),f.assistant('msg_readyA','A ready'),f.record('msg_doneA','idle',{outcome:'succeeded'}));f.active({});
+    await reader.read(f.backend,[scope]);
+    const followup=f.assistant('msg_newRun','New task','ses_childA');(followup.tools[0].native!.state as any).input={sessionID:'ses_childA'};
+    f.push(f.record('msg_B','user'),followup,f.assistant('msg_anchorB','B running'),f.record('msg_idleB','idle',{outcome:'succeeded'}));f.active({ses_childA:'running'});
+    const [a,b]=await reader.read(f.backend,[scope,other]);expect(a).toMatchObject({phase:'complete',text:'A ready'});expect(b.phase).toBe('working');
+    expect(reader.reportRoot('ses_parent','ses_childA')).toBe('msg_B');
+    f.push(f.report('msg_reportB','ses_childA'),f.assistant('msg_readyB','B ready'),f.record('msg_doneB','idle',{outcome:'succeeded'}));f.active({});
+    const finals=await reader.read(f.backend,[scope,other]);expect(finals[0].text).toBe('A ready');expect(finals[1]).toMatchObject({phase:'complete',text:'B ready'});
+});
+
+test('a newly observed continuation outside the cached prefix rereads enough native history to prove its owner',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader();
+    f.rows().unshift(f.record('msg_oldRoot','user'),f.assistant('msg_oldStart','Old task','ses_oldChild'),f.assistant('msg_oldAnchor','Old running'));
+    await reader.read(f.backend,[scope]);
+    const followup=f.assistant('msg_followOld','Old progress','ses_oldChild');(followup.tools[0].native!.state as any).input={sessionID:'ses_oldChild'};
+    const other={...scope,rootId:'msg_B',anchorId:'msg_anchorB'};
+    f.push(f.record('msg_B','user'),followup,f.assistant('msg_anchorB','Progress requested'),f.record('msg_idleB','idle',{outcome:'succeeded'}));
+    f.active({ses_oldChild:'running',ses_childA:'running'});
+    await reader.read(f.backend,[scope,other]);expect(reader.reportRoot('ses_parent','ses_oldChild')).toBe('msg_oldRoot');
+    f.push(f.report('msg_reportOld','ses_oldChild'),f.assistant('msg_finalOld','Old ready'),f.record('msg_idleOld','idle',{outcome:'succeeded'}));f.active({ses_childA:'running'});
+    const result=(await reader.read(f.backend,[scope,other]))[1];expect(result).toMatchObject({phase:'complete',replyId:'msg_anchorB',text:'Progress requested'});
+});
+
 test('a read started before service invalidation cannot repopulate routing ownership',async()=>{
     const f=fixture(),reader=new BackgroundRoundReader();let release!:()=>void;
     const gate=new Promise<void>(resolve=>{release=resolve;});
