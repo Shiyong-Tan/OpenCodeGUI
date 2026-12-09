@@ -171,6 +171,10 @@ export function createUndoRequestController(options: {
       options.postMessage({ type: 'ui-debug', payload: ['[WV][RESTORE_DROP]', 'segment-not-found', `noticeKey=${noticeKey}`] });
       return;
     }
+    if (segment.restoreAllowed === false || session.turnFullyFinalized === false || session.backendTurnInFlight === true) {
+      options.postMessage({ type: 'ui-debug', payload: ['[WV][RESTORE_DROP]', 'segment-locked-or-session-busy', `noticeKey=${noticeKey}`] });
+      return;
+    }
     const operationId = createOperationId();
     options.postMessage({
       type: 'restoreSegment', sessionId, operationId, noticeKey: segment.noticeKey,

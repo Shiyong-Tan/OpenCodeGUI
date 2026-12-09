@@ -160,7 +160,7 @@ export function renderMessageElement(
         }
 
         if (message.meta?.kind === 'undoSegmentPlaceholder' || message.id.startsWith('system:undo-seg:')) {
-            const session = host.getSessionOrNull(host.activeSessionId);
+            const session = host.getSessionOrNull(ownerSessionId);
             const noticeKey = message.meta?.noticeKey || message.id.replace('system:undo-seg:', '');
             const segment = noticeKey ? session?.segmentsByNoticeKey?.get(noticeKey) : null;
             const memberMsgIds = segment?.memberMsgIds || [];
@@ -169,7 +169,9 @@ export function renderMessageElement(
             for (const id of memberMsgIds) {
                 if (session?.messagesById?.has(id)) available++;
             }
+            const sessionBusy = session?.turnFullyFinalized === false || session?.backendTurnInFlight === true;
             const restoreAllowed = segment?.restoreAllowed === true;
+            const canRestore = restoreAllowed && !sessionBusy;
             const collapsed = segment?.collapsed !== false;
 
             host.vscode.postMessage({
@@ -206,9 +208,9 @@ export function renderMessageElement(
             restoreBtn.type = 'button';
             restoreBtn.className = 'reverted-segment-btn primary';
             restoreBtn.textContent = 'Restore';
-            restoreBtn.disabled = !restoreAllowed;
+            restoreBtn.disabled = !canRestore;
             restoreBtn.addEventListener('click', () => {
-                if (!restoreAllowed) {
+                if (!canRestore) {
                     host.vscode.postMessage({
                         type: 'ui-debug',
                         payload: ['[WV][SEG_RESTORE_BLOCKED]', `noticeKey=${noticeKey || 'null'}`]
@@ -219,7 +221,7 @@ export function renderMessageElement(
                     type: 'ui-debug',
                     payload: ['[WV][SEG_RESTORE_CLICK]', `noticeKey=${noticeKey || 'null'}`]
                 });
-                host.handleRestoreSegment(host.activeSessionId, noticeKey);
+                host.handleRestoreSegment(ownerSessionId, noticeKey);
             });
             actions.appendChild(restoreBtn);
 
@@ -228,7 +230,7 @@ export function renderMessageElement(
             toggleBtn.className = 'reverted-segment-btn secondary';
             toggleBtn.textContent = collapsed ? 'Expand' : 'Collapse';
             toggleBtn.addEventListener('click', () => {
-                const liveSegment = host.toggleUndoSegmentPlaceholder(host.activeSessionId, noticeKey);
+                const liveSegment = host.toggleUndoSegmentPlaceholder(ownerSessionId, noticeKey);
                 if (!liveSegment) return;
                 const invalidated = host.invalidateKeyedChatUnitPresentation(message.id);
                 host.vscode.postMessage({
@@ -260,18 +262,29 @@ export function renderMessageElement(
             if (!collapsed && session) {
                 const nestedWrap = document.createElement('div');
                 nestedWrap.className = 'reverted-segment-body';
-                for (const id of memberMsgIds) {
-                    const msg = session.messagesById.get(id);
-                    if (!msg) continue;
-                    nestedWrap.appendChild(host.renderNestedMessageElement(msg));
-                }
                 const mergedInvalidSegments = Array.isArray(segment?.mergedInvalidSegments)
                     ? segment.mergedInvalidSegments
                         .map((child: any) => host.sanitizeMergedSegmentSnapshot(child))
                         .filter(Boolean)
                     : [];
+                const childByMember = new Map<string, { noticeKey: string; memberMsgIds?: string[] }>();
                 for (const child of mergedInvalidSegments) {
-                    nestedWrap.appendChild(host.renderNestedInvalidSegmentElement(session, child));
+                    for (const id of child.memberMsgIds || []) {
+                        if (!childByMember.has(id)) childByMember.set(id, child);
+                    }
+                }
+                const renderedChildren = new Set<string>();
+                for (const id of memberMsgIds) {
+                    const child = childByMember.get(id);
+                    if (child) {
+                        if (!renderedChildren.has(child.noticeKey)) {
+                            renderedChildren.add(child.noticeKey);
+                            nestedWrap.appendChild(host.renderNestedInvalidSegmentElement(session, child));
+                        }
+                        continue;
+                    }
+                    const msg = session.messagesById.get(id);
+                    if (msg) nestedWrap.appendChild(host.renderNestedMessageElement(msg));
                 }
                 if (nestedWrap.childNodes.length > 0) {
                     card.appendChild(nestedWrap);

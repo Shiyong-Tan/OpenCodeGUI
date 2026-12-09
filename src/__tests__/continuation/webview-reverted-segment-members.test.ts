@@ -1,57 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vm from 'vm';
+const { createSegmentTopology } = require('../../../webview-src/features/segments/segment-topology');
 
 const createUndoRequestController = require('../../../webview-src/undo/undo-request-controller').createUndoRequestController;
 const createSessionEventRouter = require('../../../webview-src/continuation/session-event-router').createSessionEventRouter;
 const createSessionRenderScheduler = require('../../../webview-src/continuation/session-render-scheduler').createSessionRenderScheduler;
 const createAppendSnapshotController = require('../../../webview-src/continuation/append-snapshot-controller').createAppendSnapshotController;
-
-function createHarnessSegmentTopology(debug: (payload: string[]) => void) {
-    const resolveMessageId = (session: any, id: unknown): string | null => {
-        if (typeof id !== 'string') return null;
-        const mappedServer = session.clientKeyToServerId?.get(id);
-        if (mappedServer && session.timeline.includes(mappedServer)) return mappedServer;
-        if (session.timeline.includes(id)) return id;
-        const mappedLocal = session.serverIdToClientKey?.get(id);
-        return mappedLocal && session.timeline.includes(mappedLocal) ? mappedLocal : null;
-    };
-    const computeMembers = (session: any, anchor: string, end: string): string[] => {
-        const anchorIndex = session.timeline.indexOf(anchor);
-        const endIndex = session.timeline.indexOf(end);
-        if (anchorIndex < 0 || endIndex < anchorIndex) return [];
-        return session.timeline.slice(anchorIndex, endIndex + 1).filter((id: unknown) => typeof id === 'string' && id.startsWith('msg_'));
-    };
-    const normalizeMembers = (session: any, anchor: unknown, end: unknown, candidates: unknown, noticeKey: unknown) => {
-        const explicit = Array.isArray(candidates)
-            ? Array.from(new Set(candidates.map((id: unknown) => resolveMessageId(session, id) || id).filter((id: unknown): id is string => typeof id === 'string' && id.startsWith('msg_'))))
-            : [];
-        if (explicit.length) {
-            debug(['[WV][SEG_MEMBERS]', 'source=explicit', `noticeKey=${noticeKey || 'null'}`, `count=${explicit.length}`]);
-            return { anchorMsgId: explicit[0], endMsgId: explicit[explicit.length - 1], memberMsgIds: explicit };
-        }
-        const resolvedAnchor = resolveMessageId(session, anchor);
-        if (!resolvedAnchor) return { anchorMsgId: null, endMsgId: null, memberMsgIds: [] };
-        const resolvedEnd = resolveMessageId(session, end) || resolvedAnchor;
-        if (session.timeline.indexOf(resolvedEnd) < session.timeline.indexOf(resolvedAnchor)) {
-            debug(['[WV][SEG_MEMBERS]', 'source=timeline', 'inverted-range-drop']);
-            return { anchorMsgId: resolvedAnchor, endMsgId: resolvedEnd, memberMsgIds: [] };
-        }
-        const members = computeMembers(session, resolvedAnchor, resolvedEnd);
-        debug(['[WV][SEG_MEMBERS]', 'source=timeline', `count=${members.length}`]);
-        return { anchorMsgId: resolvedAnchor, endMsgId: resolvedEnd, memberMsgIds: members };
-    };
-    return {
-        resolveMessageId,
-        computeMembers,
-        normalizeMembers,
-        sanitizeMergedSnapshot: (segment: any) => segment,
-        orderMembersByTimeline: (members: string[], timeline: string[]) => [
-            ...timeline.filter((id) => members.includes(id)),
-            ...members.filter((id) => !timeline.includes(id)),
-        ],
-    };
-}
 
 function loadSegmentHarness() {
     const mainPath = path.join(__dirname, '../../../media/main.js');
@@ -80,12 +35,20 @@ function loadSegmentHarness() {
         },
         getSessionState: (sessionId: string) => sessions.get(sessionId),
         formatList: (items: unknown[]) => JSON.stringify(items),
+        messageIdentityStore: { store: (messages: Map<string, unknown>, message: { id: string }) => messages.set(message.id, message) },
     };
-    context.segmentTopology = createHarnessSegmentTopology(
-        (payload) => posts.push({ type: 'ui-debug', payload }),
-    );
+    context.segmentTopology = createSegmentTopology({
+        debug: (payload: string[]) => posts.push({ type: 'ui-debug', payload }), now: () => 100,
+    });
     vm.createContext(context);
     vm.runInContext(source.slice(start, end), context);
+    const restoreStart = source.indexOf("case 'restoredSegment': {");
+    const restoreEnd = source.indexOf("case 'revertedSegmentState':", restoreStart);
+    context.getEventSessionId = (message: any) => message.sessionId;
+    context.renderIfActive = jest.fn();
+    context.scrollToBottom = jest.fn();
+    vm.runInContext(`this.receiveRestore = function(message) { switch(message.type) {
+        ${source.slice(restoreStart, restoreEnd)} } };`, context);
     return { context, posts, sessions };
 }
 
@@ -188,6 +151,63 @@ function loadUndoSenderHarness() {
 }
 
 describe('WebView revertedSegment explicit member handling', () => {
+    it('keeps canonical order through collapse, expansion, restoration and duplicate acknowledgements', () => {
+        const { context, sessions } = loadSegmentHarness();
+        const order = ['msg_pre', 'msg_user', 'msg_reply', 'msg_tail'];
+        const session = createSession(order);
+        const other = createSession(['msg_other']);
+        sessions.set('ses_A', session); sessions.set('ses_B', other);
+        context.applyRevertedSegmentPayload('ses_A', { startMessageId: 'msg_user', endMessageId: 'msg_reply',
+            messageIds: ['msg_user', 'msg_reply'], applied: true }, 'undo:one');
+        const segment = session.segmentsByNoticeKey.get('undo:one');
+        expect([...session.hiddenSet]).toEqual(['msg_user', 'msg_reply']);
+        segment.collapsed = false; context.rebuildHiddenSetFromTimeline(session);
+        // Expansion renders members inside the segment, never again as top-level messages.
+        expect([...session.hiddenSet]).toEqual(['msg_user', 'msg_reply']);
+        segment.collapsed = true; context.rebuildHiddenSetFromTimeline(session);
+        expect(session.timeline).toEqual(order);
+        const ack = { type: 'restoredSegment', sessionId: 'ses_A', noticeKey: 'undo:one', applied: true };
+        context.receiveRestore(ack); context.receiveRestore(ack);
+        expect(session.timeline).toEqual(order);
+        expect([...session.hiddenSet]).toEqual([]);
+        expect(session.segmentsByNoticeKey.size).toBe(0);
+        expect(other.timeline).toEqual(['msg_other']);
+        expect(other.hiddenSet.size).toBe(0);
+    });
+
+    it('restores an outer range without reviving discarded nested messages, including after hydration', () => {
+        const { context, sessions } = loadSegmentHarness();
+        const order = ['msg_pre', 'msg_a', 'msg_b', 'msg_c', 'msg_d', 'msg_tail'];
+        const session = createSession(order); sessions.set('ses_A', session);
+        const child = { noticeKey: 'undo:discarded', anchorMsgId: 'msg_b', endMsgId: 'msg_c',
+            memberMsgIds: ['msg_b', 'msg_c'], applied: true, restoreAllowed: false, collapsed: true };
+        const outer = { startMessageId: 'msg_a', endMessageId: 'msg_d',
+            messageIds: ['msg_a', 'msg_b', 'msg_c', 'msg_d'], mergedInvalidSegments: [child], applied: true };
+        context.applyRevertedSegmentPayload('ses_A', outer, 'undo:outer');
+        const saved = JSON.parse(JSON.stringify([...session.segmentsByNoticeKey.values()]));
+        session.segmentsByNoticeKey.clear(); session.hiddenSet.clear();
+        context.upsertUndoPlaceholder(session, 'undo:outer', 'msg_a', 'msg_d', true);
+        context.applyHydratedSegments(session, saved, true);
+        expect(session.timeline[1]).toBe('system:undo-seg:undo:outer');
+        context.receiveRestore({ type: 'restoredSegment', sessionId: 'ses_A', noticeKey: 'undo:outer', applied: true });
+        expect(session.segmentsByNoticeKey.get('undo:discarded')).toMatchObject({ restoreAllowed: false });
+        expect([...session.hiddenSet]).toEqual(['msg_b', 'msg_c']);
+        expect(session.timeline.filter((id: string) => !id.startsWith('system:'))).toEqual(
+            ['msg_pre', 'msg_a', 'msg_c', 'msg_d', 'msg_tail']);
+        expect(session.messagesById.has('msg_b')).toBe(true);
+        expect(session.messagesById.has('msg_c')).toBe(true);
+    });
+
+    it('leaves a collapsed segment intact when restoration fails', () => {
+        const { context, sessions } = loadSegmentHarness();
+        const session = createSession(['msg_a', 'msg_b']); sessions.set('ses_A', session);
+        context.applyRevertedSegmentPayload('ses_A', { startMessageId: 'msg_a', endMessageId: 'msg_b',
+            messageIds: ['msg_a', 'msg_b'] }, 'undo:one');
+        context.receiveRestore({ type: 'restoredSegment', sessionId: 'ses_A', noticeKey: 'undo:one', applied: false });
+        expect([...session.hiddenSet]).toEqual(['msg_a', 'msg_b']);
+        expect(session.segmentsByNoticeKey.has('undo:one')).toBe(true);
+    });
+
     it('uses explicit messageIds even when anchor/end timeline indices are inverted', () => {
         const { context, posts, sessions } = loadSegmentHarness();
         const session = createSession(['msg_pre', 'msg_end', 'msg_mid', 'msg_anchor', 'msg_tail']);

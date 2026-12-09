@@ -575,6 +575,9 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                             // conflictCard provides the user-facing prompt; no extra system message needed.
                             break;
                         }
+                        if (!result.applied) {
+                            throw new Error('No verified file restoration was applied. The reverted segment was retained.');
+                        }
                         activeWebview.postMessage({
                             type: 'restoredSegment',
                             noticeKey: typeof data.noticeKey === 'string' ? data.noticeKey : '',
@@ -633,6 +636,9 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                         const persistedSegment = noticeKey
                             ? host.getUndoSegmentState(ownerSessionId, noticeKey)
                             : undefined;
+                        if (persistedSegment?.restoreAllowed === false) {
+                            throw new Error('This reverted segment was discarded and cannot be restored.');
+                        }
                         const messageIds = Array.isArray(persistedSegment?.memberMsgIds) && persistedSegment?.memberMsgIds?.length
                             ? persistedSegment.memberMsgIds
                             : (Array.isArray(currentSegment?.messageIds) ? currentSegment?.messageIds : []);
@@ -678,6 +684,8 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                                 endMessageId: endMsgId
                             });
                             // conflictCard provides the user-facing prompt; no extra system message needed.
+                        } else {
+                            throw new Error('No verified file restoration was applied. The reverted segment was retained.');
                         }
                     } catch (error) {
                         vscode.window.showErrorMessage(`Restore failed: ${error}`);
@@ -751,6 +759,9 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                                 visibleMessageIds,
                                 forwardMessageIdsFromAnchor
                             });
+                            if (!result.applied) {
+                                throw new Error('Undo was not applied. The previous reverted segment was retained.');
+                            }
                             if (result.applied && previousSegment) {
                                 const historyEntry = {
                                     isActive: false,
@@ -797,6 +808,9 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                         }
                         if (conflictContext.kind === 'restore') {
                             const result = await host.client.restoreAll({ force: true, sessionId: ownerSessionId });
+                            if (!result.applied) {
+                                throw new Error('Restore failed: no verified file restoration was applied. The reverted segment was retained.');
+                            }
                             host.clearRevertedSegmentHistory(ownerSessionId);
                             host.uiDebugChannel.appendLine(`[EXT][CONFLICT_TX] type=revertedSegment sessionId=${ownerSessionId} opId=${conflictContext.operationId} conflictId=${conflictContext.conflictId} kind=restore`);
                             activeWebview.postMessage({
@@ -837,6 +851,9 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                             const persistedSegment = conflictContext.noticeKey
                                 ? host.getUndoSegmentState(ownerSessionId, conflictContext.noticeKey)
                                 : undefined;
+                            if (persistedSegment?.restoreAllowed === false) {
+                                throw new Error('This reverted segment was discarded and cannot be restored.');
+                            }
                             const messageIds = Array.isArray(persistedSegment?.memberMsgIds) && persistedSegment?.memberMsgIds?.length
                                 ? persistedSegment.memberMsgIds
                                 : (Array.isArray(currentSegment?.messageIds) ? currentSegment?.messageIds : []);
@@ -851,6 +868,9 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                                     excludedMessageIds: restoreScope.invalidMessageIds
                                 }
                             );
+                            if (!result.applied) {
+                                throw new Error('Restore failed: no verified file restoration was applied. The reverted segment was retained.');
+                            }
                             if (conflictContext.noticeKey) {
                                 const currentSegment = host.client.getRevertedSegment(ownerSessionId);
                                 const fallbackCommits = Array.isArray(currentSegment?.startCommits) && currentSegment?.startCommits?.length

@@ -4997,6 +4997,9 @@ export class OpenCodeClient {
                 return { conflicts, touchedFiles, applied: false, reason: result.reason || 'conflict' };
             }
 
+            if (!result.applied) {
+                return { conflicts: [], touchedFiles: result.touchedFiles, applied: false, reason: result.reason };
+            }
             let mergedEndId = messageIds.length ? messageIds[messageIds.length - 1] : startMessageId;
             let mergedStartCommits = result.startCommits || (result.startCommit ? [result.startCommit] : []);
             if (canMergePrev && prevSeg) {
@@ -5066,12 +5069,14 @@ export class OpenCodeClient {
                 segment.fileSet.length > 0;
             if (canUseSegmentDirect) {
                 const normalizedFileSet = segment.fileSet!.filter((p) => typeof p === 'string' && p.length > 0);
-                const result = await this.gitUndo.restoreAll(
-                    sessionId,
-                    segment.restoreCommit!,
-                    normalizedFileSet,
-                    segment.undoTargetCommit!
-                );
+                const result = options?.force === true
+                    ? await this.gitUndo.forceRestore(sessionId, segment.restoreCommit!, normalizedFileSet)
+                    : await this.gitUndo.restoreAll(
+                        sessionId,
+                        segment.restoreCommit!,
+                        normalizedFileSet,
+                        segment.undoTargetCommit!
+                    );
                 if (result.conflicts.length) {
                     const conflicts = result.conflicts.map((conflict) => ({
                         path: conflict.path,

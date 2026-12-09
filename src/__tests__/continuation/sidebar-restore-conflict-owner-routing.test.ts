@@ -112,6 +112,37 @@ afterEach(async () => {
 });
 
 describe('SidebarProvider restore owner routing', () => {
+    it('rejects restoration of a persistently discarded segment before touching files', async () => {
+        const provider = createProvider();
+        const { receive } = attachWebview(provider);
+        provider.getUndoSegmentState = jest.fn().mockReturnValue({ restoreAllowed: false });
+        await receive({ type: 'restoreSegment', sessionId: 'ses_A_payload', operationId: 'op_stale',
+            noticeKey: 'undo:old', anchorMsgId: 'msg_anchor', endMsgId: 'msg_tail' });
+        expect(provider.client.restoreFromMessage).not.toHaveBeenCalled();
+        expect(provider.clearPersistedSegment).not.toHaveBeenCalled();
+    });
+    it.each(['restoreAll', 'restoreSegment', 'conflictDecision'])(
+        'preserves the collapsed segment when %s returns unapplied without conflicts', async (type) => {
+            const provider = createProvider();
+            const { postMessage, receive } = attachWebview(provider);
+            provider.client.restoreAll.mockResolvedValue({ applied: false, conflicts: [], touchedFiles: [] });
+            provider.client.restoreFromMessage.mockResolvedValue({ applied: false, conflicts: [], touchedFiles: [] });
+            if (type === 'conflictDecision') {
+                provider.pendingConflictStore.set({ kind: 'restore', sessionId: 'ses_A_payload',
+                    operationId: 'op_failed', conflictId: 'conflict_failed' });
+            }
+            await receive({ type, sessionId: 'ses_A_payload', operationId: 'op_failed',
+                noticeKey: 'system:undo:msg_anchor', anchorMsgId: 'msg_anchor', endMsgId: 'msg_tail',
+                decision: 'override', kind: 'restore', conflictId: 'conflict_failed' });
+            expect(provider.client.discardRevertedSegment).not.toHaveBeenCalled();
+            expect(provider.clearPersistedSegment).not.toHaveBeenCalled();
+            expect(provider.setChangeListReverted).not.toHaveBeenCalled();
+            expect(postMessage.mock.calls.map(([message]: any[]) => message)).not.toEqual(
+                expect.arrayContaining([expect.objectContaining({ type: 'revertedSegmentDiscarded' })]));
+            expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'addResponse',
+                sessionId: 'ses_A_payload', value: expect.stringMatching(/Restore failed:/) }));
+        });
+
     it('routes full-scope restoreSegment by payload owner session, operation id, and segment range', async () => {
         const provider = createProvider();
         const { postMessage, receive } = attachWebview(provider);

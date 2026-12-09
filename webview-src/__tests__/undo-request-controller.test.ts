@@ -36,6 +36,15 @@ function session(timeline: string[]): any {
 }
 
 describe('undo request controller', () => {
+  test.each(['discarded', 'busy'])('rejects a stale restore click when the live segment becomes %s', (reason) => {
+    const harness = createHarness(), state = session(['msg_a']);
+    state.segmentsByNoticeKey.set('undo:a', { noticeKey: 'undo:a', anchorMsgId: 'msg_a',
+      restoreAllowed: reason !== 'discarded' });
+    state.backendTurnInFlight = reason === 'busy';
+    harness.sessions.set('session-a', state);
+    harness.controller.handleRestoreSegment('session-a', 'undo:a');
+    expect(harness.posts.some(message => message.type === 'restoreSegment')).toBe(false);
+  });
   test('sends the anchor-forward visible range with the owning session id', () => {
     const harness = createHarness();
     const state = session(['msg_pre', 'system:change', 'msg_anchor', 'msg_tail']);

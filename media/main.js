@@ -3548,7 +3548,8 @@ function rebuildHiddenSetFromTimeline(session) {
     let skippedCount = 0;
     
     for (const [noticeKey, segment] of session.segmentsByNoticeKey) {
-        if (!segment.collapsed) continue;
+        // Members belong to the segment even when expanded. Its renderer shows
+        // them inside the card; a history refresh must not also render them at top level.
 
         const memberMsgIds = Array.isArray(segment.memberMsgIds)
             ? segment.memberMsgIds.filter((id) => typeof id === 'string' && id.startsWith('msg_'))
@@ -7001,6 +7002,31 @@ document.addEventListener('DOMContentLoaded', () => {
             warning.textContent = 'Some messages are no longer available.';
             card.appendChild(warning);
         }
+
+        // Keep discarded messages inspectable inside their own range without
+        // reintroducing them into the parent's active message list.
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'reverted-segment-btn secondary';
+        toggle.textContent = 'Expand';
+        toggle.setAttribute('aria-expanded', 'false');
+        header.appendChild(toggle);
+        let body = null;
+        toggle.addEventListener('click', () => {
+            if (!body) {
+                body = document.createElement('div');
+                body.className = 'reverted-segment-body';
+                for (const id of memberMsgIds) {
+                    const message = session?.messagesById?.get(id);
+                    if (message) body.appendChild(renderNestedMessageElement(message));
+                }
+                card.appendChild(body);
+            } else {
+                body.hidden = !body.hidden;
+            }
+            toggle.textContent = body.hidden ? 'Expand' : 'Collapse';
+            toggle.setAttribute('aria-expanded', String(!body.hidden));
+        });
 
         return card;
     }

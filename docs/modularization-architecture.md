@@ -630,6 +630,26 @@ anchor, safe-shell, recovery, and prepare/commit/abort coordinators remain froze
 - Nested segment expansion preserves canonical order and never appends nested members
   to the end of the chat.
 
+Segment members remain suppressed at the top level while either collapsed or
+expanded; expansion renders them inside their owning card. History synchronization
+must not expose them a second time. Merged discarded children replace their member
+messages at the original position inside that card. Restoring the outer segment
+reinstates those child placeholders without making discarded work restorable.
+Segment controls capture the message's session owner, and restore checks the live
+turn/segment eligibility again before dispatch. The Extension also rejects a
+persistently discarded segment, including a stale conflict override.
+
+An unapplied undo cannot replace the client's previous segment. An unapplied
+restore cannot clear persisted segments, mark changelists restored, or report
+success. Direct full-segment restore uses the forced file path only after an
+explicit conflict override; ordinary restore preserves conflicting manual edits.
+
+The regression matrix includes create/update/delete files and an untouched user
+Git index; consecutive undo and restored engine state; conflict preservation and
+explicit override; collapsed/expanded members during history synchronization;
+nested discarded ranges after hydration; duplicate restore acknowledgements;
+session switching before a control click; and active-turn restore rejection.
+
 ## Side questions
 
 The rightmost header entry toggles the panel in both directions. A pointer-down

@@ -39,6 +39,26 @@ function createClient(): any {
 }
 
 describe('OpenCodeClient undo session-scoped message order', () => {
+    it('does not manufacture a collapsed undo segment when the engine cannot apply undo', async () => {
+        const client = createClient();
+        client.registerMessage('msg_anchor', 'ses_A');
+        client.gitUndo.undoFromMessage.mockResolvedValue({ applied: false, conflicts: [],
+            touchedFiles: [], reason: 'missing-startCommit' });
+        expect(await client.undoFromMessage('msg_anchor', { sessionId: 'ses_A' })).toMatchObject({ applied: false });
+        expect(client.getRevertedSegment('ses_A')).toBeUndefined();
+    });
+
+    it('uses the forced restore path only after an explicit override', async () => {
+        const client = createClient();
+        client.gitUndo.restoreAll = jest.fn().mockResolvedValue({ applied: true, conflicts: [], touchedFiles: ['file.ts'] });
+        client.gitUndo.forceRestore = jest.fn().mockResolvedValue({ applied: true, conflicts: [], touchedFiles: ['file.ts'] });
+        client.setRevertedSegment('ses_A', { isActive: true, discarded: false, restoreCommit: 'restore',
+            undoTargetCommit: 'target', fileSet: ['file.ts'] });
+        await client.restoreAll({ sessionId: 'ses_A', force: true });
+        expect(client.gitUndo.forceRestore).toHaveBeenCalledWith('ses_A', 'restore', ['file.ts']);
+        expect(client.gitUndo.restoreAll).not.toHaveBeenCalled();
+    });
+
     it('uses B session order after switching instead of A/global order', async () => {
         const client = createClient();
         client.registerMessage('msg_A_anchor', 'ses_A');

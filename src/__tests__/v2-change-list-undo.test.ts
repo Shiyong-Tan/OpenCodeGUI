@@ -90,6 +90,62 @@ test('V2 changed files commit, undo and restore actual create/update/delete cont
 }, 30000);
 
 
+test('consecutive undo and reload restore real files, with conflicts retained until explicit override', async () => {
+    const base = path.join(process.cwd(), '.lab', 'undo-review-2026-12-09', 'workspaces');
+    await fs.promises.mkdir(base, { recursive: true });
+    const root = await fs.promises.mkdtemp(path.join(base, 'nested-'));
+    const x = clientFor(root, []);
+    const read = () => fs.promises.readFile(path.join(root, 'value.txt'), 'utf8');
+    const write = (text: string) => fs.promises.writeFile(path.join(root, 'value.txt'), text);
+    const makeEngine = () => {
+        const engine = new GitUndoEngine(root, () => undefined);
+        (engine as any).capabilities = { gitAvailable: true };
+        return engine;
+    };
+    try {
+        await write('baseline');
+        await fs.promises.writeFile(path.join(root, 'unrelated.txt'), 'user data');
+        cp.execFileSync('git', ['init', '--quiet'], { cwd: root, windowsHide: true });
+        cp.execFileSync('git', ['add', '--', 'value.txt', 'unrelated.txt'], { cwd: root, windowsHide: true });
+        const userIndex = await fs.promises.readFile(path.join(root, '.git', 'index'));
+        let engine = makeEngine();
+        Object.assign(x.client, { gitUndo: engine, gitUndoAvailable: true });
+        expect((await engine.ensureBaselineReady('ses_A', 'turn_1')).ok).toBe(true);
+        for (const round of [1, 2]) {
+            await write(`round ${round}`);
+            const committed = await engine.commitFileChanges('ses_A', `turn_${round}`, `tmp_${round}`,
+                `msg_reply${round}`, [{ type: 'update', path: 'value.txt' }]);
+            expect(committed.commitHash).toBeTruthy();
+            await engine.finalizeBinding('ses_A', `tmp_${round}`, `msg_reply${round}`, `msg_user${round}`);
+            x.client.registerMessage(`msg_user${round}`, 'ses_A');
+            x.client.registerMessage(`msg_reply${round}`, 'ses_A');
+        }
+        expect((await x.client.undoFromMessage('msg_user2', { sessionId: 'ses_A' })).applied).toBe(true);
+        expect(await read()).toBe('round 1');
+        expect((await x.client.undoFromMessage('msg_user1', { sessionId: 'ses_A' })).applied).toBe(true);
+        expect(await read()).toBe('baseline');
+        expect(x.client.getRevertedSegment('ses_A')?.messageIds).toEqual(
+            ['msg_user1', 'msg_reply1', 'msg_user2', 'msg_reply2']);
+        // Reload the file engine and serialized segment instead of using in-memory Git maps.
+        const saved = JSON.parse(JSON.stringify(x.client.getRevertedSegment('ses_A')));
+        engine = makeEngine(); Object.assign(x.client, { gitUndo: engine });
+        x.client.setRevertedSegment('ses_A', saved);
+        expect((await x.client.restoreFromMessage('msg_user1', 'msg_reply2', {
+            sessionId: 'ses_A', messageIds: saved.messageIds,
+        })).applied).toBe(true);
+        expect(await read()).toBe('round 2');
+        expect((await x.client.undoFromMessage('msg_user1', { sessionId: 'ses_A' })).applied).toBe(true);
+        await write('manual edit');
+        const conflict = await x.client.restoreAll({ sessionId: 'ses_A' });
+        expect(conflict.applied).toBe(false); expect(conflict.conflicts.length).toBeGreaterThan(0);
+        expect(await read()).toBe('manual edit');
+        expect((await x.client.restoreAll({ sessionId: 'ses_A', force: true })).applied).toBe(true);
+        expect(await read()).toBe('round 2');
+        expect(await fs.promises.readFile(path.join(root, 'unrelated.txt'), 'utf8')).toBe('user data');
+        expect(await fs.promises.readFile(path.join(root, '.git', 'index'))).toEqual(userIndex);
+    } finally { await x.client.dispose(); await fs.promises.rm(root, { recursive: true, force: true }); }
+}, 30000);
+
 test('restore cannot report success after checkout failure or a failed content verification', async () => {
     const engine = new GitUndoEngine(process.cwd(), () => undefined) as any;
     const repo = { workTree: process.cwd(), gitDir: 'unused', indexFile: 'unused', repoId: 'fixture' };
