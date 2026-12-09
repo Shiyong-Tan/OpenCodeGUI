@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Adapt panel opacity to the current VS Code theme and content behind each panel, improving contrast over bright/dark images with conservative media fallbacks and stable scroll behavior.
 - Set shared floating and side panels to 50% transparency, retaining the 9 px blur and opaque text.
 - Route authenticated Supervisor exceptions and follow-up replies to their original background task or Goal, preserving later prompts, sealed turn state and reload ownership.
 - Route authenticated Supervisor exceptions and follow-up replies to their original background task or Goal, preserving later prompts, sealed turn state and reload ownership.

@@ -2,6 +2,7 @@
    Base
    ========================= */
 :root {
+    --oc-panel-base-opacity: 50%;
     --oc-panel-background: var(--vscode-editor-background, #202020);
     --oc-panel-border: color-mix(in srgb, var(--vscode-focusBorder, #529de0) 26%, transparent);
     --oc-panel-shadow: 0 10px 32px #0003;
@@ -9,7 +10,7 @@
 }
 @supports (backdrop-filter: blur(1px)) and (background: color-mix(in srgb, black, transparent)) {
     :root {
-        --oc-panel-background: color-mix(in srgb, var(--vscode-editor-background, #202020) 50%, transparent);
+        --oc-panel-background: color-mix(in srgb, var(--vscode-editor-background, #202020) var(--oc-panel-base-opacity), transparent);
         --oc-panel-filter: blur(9px) saturate(115%);
     }
 }

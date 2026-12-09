@@ -1,4 +1,5 @@
 import { TemporaryHistory } from './temporary-history';
+import { mountPanelContrast } from './panel-contrast';
 import type { UiPreferences } from '../../src/preferences/UiPreferences';
 declare const vscode:{postMessage(value:unknown):void};
 interface Host {refresh():void}
@@ -28,4 +29,5 @@ function mount(){
     for(const input of inputs)input.checked=settings[input.dataset.setting as keyof UiPreferences];
     vscode.postMessage({type:'getUiPreferences'});
 }
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
+function initialize(){mountPanelContrast(window,document);mount();}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initialize,{once:true});else initialize();

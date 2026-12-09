@@ -708,6 +708,20 @@ history, side panes, floating question cards and Supervisor consume these tokens
 Unsupported backdrop filtering, reduced transparency and forced colors use solid
 surfaces. Supervisor's Settings description explains supervision, restart and locks.
 
+`webview-src/preferences/panel-contrast.ts` owns only a per-panel background
+projection. The stylesheet's `--oc-panel-base-opacity` remains the baseline owner.
+Visible surfaces sample their covered DOM backgrounds and small cached thumbnails
+of already loaded images; contrast uses the actual theme background, panel text
+and description colors, including text alpha. Bright images under dark themes
+and dark images under light themes increase opacity independently per panel.
+Unreadable/cross-origin or live media uses conservative contrast bounds without
+fetching, changing CORS, taking screenshots or contacting the host/model. Reads
+are bounded and coalesced; relaxation waits for stable evidence and scroll idle.
+Background-color-only animations preserve panel motion/visibility and layout.
+Accessibility modes clear overrides and retain the existing solid fallback.
+No session, history, scroll, task or preference state is written. The real-browser
+matrix is `node scripts/panel-contrast-browser.cjs`.
+
 `src/preferences/UiPreferences.ts` owns validated, serialized VS Code configuration
 updates for `opencode.diff.autoOpen` (default true) and
 `opencode.chat.temporaryHistory` (default false). The header dropdown immediately
