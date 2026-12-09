@@ -2,6 +2,7 @@ import { BackgroundRoundReader } from '../background/BackgroundRoundReader';
 import { message } from '../transport/protocol/V2Codec';
 import type { V2Backend } from '../transport/protocol/V2Backend';
 const scope={sessionId:'ses_parent',rootId:'msg_A',anchorId:'msg_anchorA'};
+const receipt={schemaVersion:1 as const,integrationId:'a'.repeat(64),parentSessionId:'ses_parent',rootId:'msg_A',assistantId:'msg_startA',callId:'call_ses_childA',childSessionId:'ses_childA',taskId:'task_A',attemptId:'attempt_A',alertId:'alert_A',messageId:'msg_alertA'};
 function fixture(){
     let now=100;const record=(id:string,type:string,extra:Record<string,unknown>={})=>message({id,type,time:{created:++now},...(type==='assistant'?{content:[]}:{}),...extra},scope.sessionId);
     const assistant=(id:string,text:string,child?:string)=>record(id,'assistant',{content:[{type:'text',text},...(child?[{type:'tool',id:'call_'+child,name:'subagent',state:{status:'completed',input:{},metadata:{sessionID:child,status:'running'},content:[]}}]:[])]});
@@ -27,6 +28,28 @@ test('an early final remains a background projection while a later prompt keeps 
     expect(complete.orderedIds).toEqual(f.rows().map(r=>r.id));expect(reader.reportRoot('ses_parent','ses_childA')).toBeUndefined();
     expect(reader.messageRoot('ses_parent','msg_reportA')).toBe('msg_A');
     expect(reader.messageRoot('ses_parent','msg_replyB')).toBe('msg_B');
+});
+
+test('queued exception inspection and final result remain in A through B/C and reader reload',async()=>{
+    const f=fixture(),lookup=jest.fn(async(_session:string,id:string)=>id==='msg_alertA'?receipt:undefined),reader=new BackgroundRoundReader(lookup);
+    await reader.read(f.backend,[scope]);
+    f.push(f.record('msg_B','user'),f.assistant('msg_B_reply','B answer'),f.record('msg_B_idle','idle',{outcome:'succeeded'}),f.record('msg_C','user'),f.assistant('msg_C_reply','C answer'),f.record('msg_C_idle','idle',{outcome:'succeeded'}));
+    f.push(f.record('msg_alertA','synthetic',{metadata:{source:'supervisor',rootId:'msg_C'}}),f.assistant('msg_A_check','Checked original process'),f.record('msg_A_check_idle','idle',{outcome:'succeeded'}));
+    const progress=(await reader.read(f.backend,[scope]))[0];
+    expect(progress).toMatchObject({rootId:'msg_A',text:'Checked original process',replyId:'msg_A_check',parentId:'msg_alertA',phase:'working'});
+    expect(reader.messageRoot('ses_parent','msg_B_reply')).toBe('msg_B');expect(reader.messageRoot('ses_parent','msg_C_reply')).toBe('msg_C');
+    expect((await new BackgroundRoundReader(lookup).read(f.backend,[scope]))[0]).toMatchObject({text:'Checked original process'});
+    f.push(f.report('msg_finished','ses_childA'),f.assistant('msg_A_final','Deliverable ready'),f.record('msg_A_final_idle','idle',{outcome:'succeeded'}));f.active({});
+    expect((await reader.read(f.backend,[scope]))[0]).toMatchObject({phase:'complete',text:'Deliverable ready',replyId:'msg_A_final'});
+});
+
+test('missing or invocation-mismatched receipt cannot overwrite the original bubble',async()=>{
+    for(const proof of [undefined,{...receipt,callId:'call_unrelated'}]){
+        const f=fixture(),reader=new BackgroundRoundReader(async()=>proof);
+        await reader.read(f.backend,[scope]);
+        f.push(f.record('msg_B','user'),f.record('msg_alertA','synthetic',{metadata:{source:'supervisor',rootId:'msg_A'}}),f.assistant('msg_bad','Wrong owner'));
+        expect((await reader.read(f.backend,[scope]))[0].text).toBe('Working in background');
+    }
 });
 test('two background rounds finish out of order without borrowing the other reply or child',async()=>{
     const f=fixture(),reader=new BackgroundRoundReader();f.push(f.record('msg_B','user'),f.assistant('msg_startB','Starting B','ses_childB'),f.assistant('msg_anchorB','B working'),f.record('msg_idleB','idle',{outcome:'succeeded'}));

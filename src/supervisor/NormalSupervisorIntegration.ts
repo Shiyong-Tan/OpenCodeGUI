@@ -8,6 +8,7 @@ import { normalIdentityCodec } from './normal-identity-protocol';
 import { parseNormalView } from './normal-view-protocol';
 import type { NormalLaunch } from './normal-launch-protocol';
 import type { NotificationIdentity } from './notification-identity-protocol';
+import { NativeReceiptCatalog } from './NativeReceiptCatalog';
 
 export type NormalSupervisorStatus = 'disabled' | 'unavailable' | 'connecting' | 'connected' | 'incompatible' | 'disconnected';
 
@@ -25,6 +26,7 @@ export class NormalSupervisorIntegration {
     private pending?: Promise<SupervisorReader | undefined>;
     private controller?: AbortController;
     private catalog?: SupervisorNotificationCatalog;
+    private nativeCatalog?: NativeReceiptCatalog;
     private catalogScope = '';
 
     constructor(private readonly store: Pick<NormalSupervisorLaunchStore, 'forConnection'> & Partial<Pick<NormalSupervisorLaunchStore, 'forHistory'>>,
@@ -56,6 +58,7 @@ export class NormalSupervisorIntegration {
             throw new NormalConnectionError('unavailable');
         }
         if (!this.catalog) {
+            this.nativeCatalog=new NativeReceiptCatalog(launch.privateDirectory,launch.binding.integrationId,launch.identityKey);
             this.catalog = new SupervisorNotificationCatalog(join(launch.privateDirectory, `${launch.binding.serviceId}.json`),
                 launch.binding.integrationId, normalIdentityCodec(launch.binding.integrationId, launch.identityKey).decode);
             this.catalogScope = launch.binding.integrationId;
@@ -185,6 +188,7 @@ export class NormalSupervisorIntegration {
                 const history = await this.store.forHistory(connection.lock.workspaceRoot);
                 if (this.disposed || generation !== this.identityGeneration) throw new Error('Supervisor classification changed');
                 if (history) {
+                    this.nativeCatalog=new NativeReceiptCatalog(history.privateDirectory,history.integrationId,history.identityKey);
                     this.catalog = new SupervisorNotificationCatalog(join(history.privateDirectory, 'history.json'), history.integrationId,
                         normalIdentityCodec(history.integrationId, history.identityKey).decode);
                     this.catalogScope = history.integrationId;
@@ -205,6 +209,13 @@ export class NormalSupervisorIntegration {
             if (typeof id === 'string') await this.lookupNotification(sessionId, id);
         }
     }
+    async lookupNativeReceipt(sessionId:string,messageId:string){
+        const generation=this.identityGeneration;
+        if(!this.nativeCatalog)await this.lookupNotification(sessionId,messageId);
+        const value=await this.nativeCatalog?.lookup(sessionId,messageId);
+        if(this.disposed||generation!==this.identityGeneration)throw Error('Native receipt binding changed');
+        return value;
+    }
 
     dispose(): void {
         this.setEnabled(false);
@@ -212,6 +223,7 @@ export class NormalSupervisorIntegration {
         this.generation++;
         this.identityGeneration++;
         this.catalog = undefined;
+        this.nativeCatalog = undefined;
     }
 
     invalidateServiceConnection(): void {
@@ -226,6 +238,7 @@ export class NormalSupervisorIntegration {
         this.generation++;
         this.identityGeneration++;
         this.catalog = undefined;
+        this.nativeCatalog = undefined;
         this.catalogScope = '';
         this.setEnabled(enabled);
     }

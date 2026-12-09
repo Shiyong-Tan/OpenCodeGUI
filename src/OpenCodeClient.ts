@@ -5398,7 +5398,7 @@ export class OpenCodeClient {
     private protocolBinding?: ProtocolBinding;
     private nativeEvents?: V2EventIntegration;
     private nativeTools = new Map<string, Record<string, unknown>>();
-    private readonly goalReplies = new GoalReplyReader();
+    private readonly goalReplies = new GoalReplyReader((session,id)=>this.normalSupervisor?.lookupNativeReceipt(session,id)??Promise.resolve(undefined));
     private readonly goalHistory = new GoalHistoryReader();
     private readonly goalRoots = new GoalRootReader();
     private readonly inboxSteering = new InboxSteering(async () => { await this.ensureServer(); return this.protocolBinding; });
@@ -5419,8 +5419,9 @@ export class OpenCodeClient {
         reportRoot: (session,child) => this.backgroundReader.reportRoot(session,child),
         messageRoot: (session,id) => this.backgroundReader.messageRoot(session,id),
         foregroundRoot: session => this.currentTurnUserMsgIdBySession.get(session),
+        alertRoot: async(session,id)=>(await this.normalSupervisor?.lookupNativeReceipt(session,id))?.rootId,
     });
-    private readonly backgroundReader = new BackgroundRoundReader();
+    private readonly backgroundReader = new BackgroundRoundReader((session,id)=>this.normalSupervisor?.lookupNativeReceipt(session,id)??Promise.resolve(undefined));
     public get supportsIndependentBackgroundTasks(): boolean { return !!this.nativeBackend; }
     public async readBackgroundRounds(scopes: BackgroundScope[]) {
         const binding = this.protocolBinding;

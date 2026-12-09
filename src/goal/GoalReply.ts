@@ -4,6 +4,7 @@ import { BackendOperationError } from '../transport/protocol/BackendContract';
 import type { V2Backend } from '../transport/protocol/V2Backend';
 import type { GoalReply, GoalReplyScope } from './GoalReplyProtocol';
 import type { BackendEvent } from '../transport/protocol/V2EventAdapter';
+import type { NativeReceipt } from '../supervisor/native-supervision-protocol';
 export type { GoalReply, GoalReplyScope } from './GoalReplyProtocol';
 interface Cursor {
     backend: V2Backend; boundary: string; precedingIds: string[]; owned: boolean;
@@ -11,9 +12,11 @@ interface Cursor {
 }
 /** Full native assistant records, never the bounded activity preview. Reads stop at a proven Goal cursor. */
 export class GoalReplyReader {
+    private epoch=0;
+    constructor(private readonly alertReceipt?:(session:string,id:string)=>Promise<Readonly<NativeReceipt>|undefined>){}
     private readonly cursors = new Map<string, Cursor>();
     private readonly notices = new Map<string, number>();
-    clear(): void { this.cursors.clear(); this.notices.clear(); }
+    clear(): void { this.epoch++;this.cursors.clear(); this.notices.clear(); }
     owns(sessionId: string): boolean { return [...this.cursors.keys()].some(k => k.startsWith(sessionId + ':')); }
     shouldRefresh(event: BackendEvent, now = Date.now()): boolean {
         const id = event.sessionId;
@@ -24,6 +27,7 @@ export class GoalReplyReader {
         return true;
     }
     async read(backend: V2Backend, sessionId: string, scope: GoalReplyScope): Promise<GoalReply | undefined> {
+        const epoch=this.epoch;
         const key = [sessionId, scope.goalId, scope.rootId].join(':');
         const cached = this.cursors.get(key);
         let cursor = cached?.backend === backend ? { ...cached, precedingIds: [...cached.precedingIds] } : undefined;
@@ -63,6 +67,10 @@ export class GoalReplyReader {
             if (record.kind === 'synthetic') {
                 const meta = record.native.metadata as Record<string, unknown> | undefined;
                 if (meta?.source === 'goal') cursor.owned = meta.goalID === scope.goalId;
+                else if(meta?.source==='supervisor'){
+                    const receipt=await this.alertReceipt?.(sessionId,record.id);
+                    cursor.owned=receipt?.parentSessionId===sessionId&&receipt.messageId===record.id&&receipt.rootId===scope.rootId;
+                }
                 else if (meta?.source !== 'subagent') cursor.owned = false;
                 cursor.parentId = record.id;
             }
@@ -78,6 +86,7 @@ export class GoalReplyReader {
             cursor.boundary = record.id;
         }
         const active = await backend.controls.active();
+        if(epoch!==this.epoch)throw Error('Goal reply observation binding changed');
         this.cursors.delete(key); this.cursors.set(key, cursor);
         while (this.cursors.size > 32) this.cursors.delete(this.cursors.keys().next().value!);
         if (!cursor.owned || !cursor.latest) return;

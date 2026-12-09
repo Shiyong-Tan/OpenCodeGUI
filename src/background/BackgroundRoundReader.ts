@@ -4,11 +4,13 @@ import type { V2Backend } from '../transport/protocol/V2Backend';
 import { readSessionRuntime } from '../goal/GoalRuntime';
 import { backgroundChild, explicitBackgroundFollowup, backgroundPrefixProven } from './BackgroundInvocation';
 import { parseBackgroundScope, parseBackgroundRound, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
+import type { NativeReceipt } from '../supervisor/native-supervision-protocol';
 const directoryKey=(s:unknown)=>typeof s==='string'?s.replace(/\\/g,'/').replace(/\/+$/,'').replace(/^([a-z]):/i,d=>d.toUpperCase()):'';
 const textOf=(r:BackendMessage)=>Array.isArray(r.native.content)?r.native.content.filter(p=>p?.type==='text'&&typeof p.text==='string').map(p=>p.text).join('\n\n'):'';
 interface Invocation { childId:string; rootId:string; callId:string; reported:boolean; ambiguous:boolean }
 /** Read-only native continuation ownership. No prompts, model calls or foreground lifecycle writes. */
 export class BackgroundRoundReader {
+    constructor(private readonly alertReceipt?:(session:string,id:string)=>Promise<Readonly<NativeReceipt>|undefined>){}
     private epoch=0;
     private readonly pendingRoots = new Set<string>();
     private readonly reportRoots = new Map<string,string>();
@@ -43,6 +45,14 @@ export class BackgroundRoundReader {
                 const meta=record.native.metadata as Record<string,unknown>|undefined;
                 const call=meta?.source==='subagent'&&typeof meta.childID==='string'?calls.get(meta.childID):undefined;
                 owner=call&&!call.ambiguous?call.rootId:undefined;
+                if(meta?.source==='supervisor'){
+                    const receipt=await this.alertReceipt?.(sessionId,record.id);
+                    if(epoch!==this.epoch)throw Error('Background observation binding changed');
+                    const invocation=receipt?invocations.get(receipt.assistantId+':'+receipt.callId):undefined;
+                    if(receipt&&receipt.parentSessionId===sessionId&&receipt.messageId===record.id&&invocation&&!invocation.ambiguous&&invocation.rootId===receipt.rootId&&invocation.childId===receipt.childSessionId){
+                        owner=receipt.rootId;const group=groups.get(owner);if(group){group.lastAssistant=undefined;group.idle=undefined;}
+                    }
+                }
                 if(call&&owner){const terminal=['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta?.state));if(terminal)call.reported=true;const g=groups.get(owner);if(g){g.reported ||= terminal;g.lastAssistant=undefined;g.idle=undefined;}}
             }
             const group=owner?groups.get(owner):undefined;

@@ -11,6 +11,7 @@ export class BackgroundEventRouter {
         reportRoot(sessionId:string,childId:string):string|undefined;
         messageRoot(sessionId:string,id:string):string|undefined;
         foregroundRoot(sessionId:string):string|undefined;
+        alertRoot?(sessionId:string,id:string):Promise<string|undefined>;
     }){}
     async accepts(event:BackendEvent):Promise<boolean>{
         const session=event.sessionId;if(!session)return true;
@@ -18,8 +19,10 @@ export class BackgroundEventRouter {
             const id=event.payload.inboxID;if(typeof id!=='string')return true;
             const epoch=this.epoch,record=await this.host.message(session,id);if(epoch!==this.epoch)return false;
             const meta=record.native.metadata as Record<string,unknown>|undefined;
-            const root=record.kind==='synthetic'&&meta?.source==='subagent'&&typeof meta.childID==='string'?(this.host.messageRoot(session,id)||this.host.reportRoot(session,meta.childID)):undefined;
-            const owner={rootId:root,background:!!root&&root!==this.host.foregroundRoot(session),inputId:id};
+            const alert=record.kind==='synthetic'&&meta?.source==='supervisor';
+            const root=alert?await this.host.alertRoot?.(session,id):record.kind==='synthetic'&&meta?.source==='subagent'&&typeof meta.childID==='string'?(this.host.messageRoot(session,id)||this.host.reportRoot(session,meta.childID)):undefined;
+            if(epoch!==this.epoch)return false;
+            const owner={rootId:root,background:alert&&!root||!!root&&root!==this.host.foregroundRoot(session),inputId:id};
             this.inputs.set(session,owner);this.bound(this.inputs,128);return !owner.background;
         }
         if(event.assistantMessageId){

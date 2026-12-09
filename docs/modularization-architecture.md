@@ -1,5 +1,18 @@
 # OpenCode GUI modularization architecture
 
+Native Supervisor exception routing is a read-only extension of the existing
+background and Goal reply readers. `NativeReceiptCatalog` verifies bounded,
+HMAC-signed plugin receipts using the retained integration key, independently of
+live panel connectivity. Synthetic metadata or message text alone grants no
+ownership. The receipt binds original root, assistant/tool call, child, task,
+attempt and inbox identity. `BackgroundEventRouter` excludes an older task's
+inspection from a later foreground turn; the existing readers update its original
+bubble. Reader epochs reject authentication completing after a binding reset.
+Canonical history, snapshots, hidden roots, undo/changelists and foreground
+finality retain their existing owners. No additional scheduler or history writer
+is introduced. Native Goal exceptions use the verified Goal root, including after
+resume, and normal Goal continuation/completion remains native.
+
 Goal execution and completion belong exclusively to OpenCode's native goal plugin.
 `src/goal/V2GoalAdapter.ts` probes the Goal RPC capability, reads its
 location-scoped RPC and issues explicit commands without retries or version gates.

@@ -24,3 +24,21 @@ test('service replacement during native identity lookup cannot repopulate routin
     f.router.clear();resolve({sessionId:'ses_parent',id:'msg_reportA',createdAt:100,tools:[],kind:'synthetic',native:{metadata:{source:'subagent',childID:'ses_childA'}}} as BackendMessage);
     expect(await pending).toBe(false);expect(await f.router.accepts(event('session.step.started','step',{assistantMessageId:'msg_new'}))).toBe(true);
 });
+
+test('authenticated Supervisor alert for A cannot attach its reply/tools to B or C',async()=>{
+    const message=jest.fn(async()=>({sessionId:'ses_parent',id:'msg_alertA',createdAt:1,tools:[],kind:'synthetic',native:{metadata:{source:'supervisor'}}}) as BackendMessage);
+    const alertRoot=jest.fn(async()=> 'msg_A');let foreground='msg_B';
+    const router=new BackgroundEventRouter({message,alertRoot,reportRoot:()=>undefined,messageRoot:()=>undefined,foregroundRoot:()=>foreground});
+    expect(await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_alertA'}}))).toBe(false);
+    expect(await router.accepts(event('session.text.delta','text',{assistantMessageId:'msg_A_check'}))).toBe(false);
+    foreground='msg_C';
+    expect(await router.accepts(event('session.tool.started','tool',{assistantMessageId:'msg_A_check'}))).toBe(false);
+    expect(alertRoot).toHaveBeenCalledWith('ses_parent','msg_alertA');
+});
+
+test('Supervisor metadata without a signed receipt never borrows the foreground owner',async()=>{
+    const router=new BackgroundEventRouter({message:async()=>({sessionId:'ses_parent',id:'msg_fake',createdAt:1,tools:[],kind:'synthetic',native:{metadata:{source:'supervisor',rootId:'msg_B'}}}) as BackendMessage,
+        alertRoot:async()=>undefined,reportRoot:()=>undefined,messageRoot:()=>undefined,foregroundRoot:()=> 'msg_B'});
+    expect(await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_fake'}}))).toBe(false);
+    expect(await router.accepts(event('session.execution.succeeded','execution'))).toBe(false);
+});
