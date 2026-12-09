@@ -1,8 +1,8 @@
 # OpenCode GUI modularization architecture
 
 Native background file settlement uses the proven original prompt/invocation
-ownership from `BackgroundRoundReader`. `NativePromptChanges` splits parent diff
-queries at delivered input boundaries and reads child ranges only for their
+ownership from `BackgroundRoundReader`. `NativePromptChanges` queries inclusive
+native user-message diff ranges (never assistant, idle or synthetic IDs) and reads child ranges only for their
 verified original owner. Forwarding evidence from a delivered task to another
 running task does not acquire that task's completion dependency. Explicit user
 follow-ups to unfinished work retain their existing dependency semantics.
@@ -13,6 +13,16 @@ publication retry, including after reload; deferred reasons are logged once per
 scope/reason. Only a successful publication may notify completion. Verified final
 records can append after internal changed-file cards while native ordering and
 unknown/hidden suffix fences remain intact. This does not revive a sealed turn.
+Each monitor tick publishes all available replies before attempting file/Git
+settlement. Publication and settlement failures are isolated and coalesced per
+scope, so an obsolete task's file error cannot starve another prompt's final.
+Windows child directories compare normalized separators, casing and trailing
+slashes. Startup logs identify the `user-boundaries-isolated-settlement-v1` build.
+Legacy blocking `supervisor_dispatch` returns with structured
+`event=completed / phase=terminal` are already delivered work, not pending native
+invocations. History recovery closes their stale background projection against
+the original sealed reply and idle record; it does not await a native child
+notification that this legacy route never emits. This is not process-stop proof.
 
 `BackgroundRoundMonitor` publishes/announces final replies immediately, retaining
 a separate settlement checkpoint until workspace writers are idle. Foreground

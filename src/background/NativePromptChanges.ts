@@ -7,6 +7,7 @@ export interface PromptChangeProof {
     children: readonly {childId:string;rootId:string;ambiguous:boolean}[];
 }
 export interface PromptFileClaim { rootId:string; files:string[]; shared:string[] }
+const directoryKey=(value:unknown)=>{if(typeof value!=='string')return '';const key=value.replace(/\\/g,'/').replace(/\/+$/,'');return /^[a-z]:/i.test(key)?key.toLowerCase():key;};
 /** File provenance uses native ranges and original invocation ownership, never the visible turn. */
 export async function readPromptFileClaims(backend:V2Backend,sessionId:string,proof:PromptChangeProof,
     normalize:(paths:string[])=>string[]):Promise<PromptFileClaim[]> {
@@ -16,17 +17,14 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
         for(const path of normalize(paths))set.add(path);
         if(set.size>10000)throw Error('Prompt file claim bound exceeded');
     };
-    // Split at every delivered input. A late A notification cannot consume B's range.
-    let span:{root:string;from:string;to?:string}|undefined;
-    const ranges:Array<{root:string;from:string;to:string}>=[];
-    const flush=()=>{if(span?.to)ranges.push({...span,to:span.to});span=undefined;};
+    // V2 /diff accepts USER boundaries, inclusively. Assistant/idle/synthetic
+    // records are not valid endpoints, even when they close an owned execution.
+    const ranges:Array<{root:string;from:string}>=[];
     for(const row of proof.records){
-        if(row.kind==='user'||row.kind==='synthetic'){
-            flush();const root=proof.owners.get(row.id);if(root)span={root,from:row.id};
-        }else if(row.kind==='assistant'&&span&&proof.owners.get(row.id)===span.root)span.to=row.id;
+        if(row.kind==='user'){const root=proof.owners.get(row.id);if(root)ranges.push({root,from:row.id});}
     }
-    flush();if(ranges.length>256)throw Error('Prompt change range bound exceeded');
-    for(const range of ranges)add(range.root,await backend.controls.changedFiles(sessionId,range.from,range.to));
+    if(ranges.length>256)throw Error('Prompt change range bound exceeded');
+    for(const range of ranges)add(range.root,await backend.controls.changedFiles(sessionId,range.from));
     const children=new Map<string,Set<string>>();
     for(const call of proof.children){
         if(call.ambiguous)throw Error('Ambiguous child change ownership');
@@ -37,19 +35,19 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
         // Native reports lack per-attempt boundaries for reused child sessions.
         if(roots.size!==1)throw Error('Reused child change ownership unavailable');
         const child=await backend.sessions.getSession(id);
-        if(child.parentId!==sessionId||child.location.directory!==backend.transport.connection.directory)throw Error('Child change ancestry mismatch');
-        let from:string|undefined,cursor:string|undefined,count=0;
-        do{
-            let limit=6,page;
-            for(;;)try{page=await backend.sessions.messages(id,{order:'asc',limit,cursor});break;}
-            catch(error){if(!(error instanceof BackendOperationError)||error.operation!=='V2 response bound'||limit===1)throw error;limit=Math.max(1,Math.floor(limit/2));}
-            from=page.items.find(r=>r.sessionId===id&&r.kind==='user')?.id;
-            if(page.items.some(r=>r.sessionId!==id)||++count>128||page.next&&page.next===cursor)throw Error('Child change prefix unavailable');
-            cursor=page.next;
-        }while(!from&&cursor);
-        const end=await backend.sessions.messages(id,{order:'desc',limit:1});
-        if(!from||end.items.length!==1||end.items[0].sessionId!==id)throw Error('Child change range unavailable');
-        add([...roots][0],await backend.controls.changedFiles(id,from,end.items[0].id));
+        if(child.parentId!==sessionId||!directoryKey(child.location.directory)||directoryKey(child.location.directory)!==directoryKey(backend.transport.connection.directory))throw Error('Child change ancestry mismatch');
+        const boundary=async(order:'asc'|'desc')=>{
+            let cursor:string|undefined,count=0,limit=6;
+            for(;;){
+                let page;
+                for(;;)try{page=await backend.sessions.messages(id,{order,limit,cursor});break;}
+                catch(error){if(!(error instanceof BackendOperationError)||error.operation!=='V2 response bound'||limit===1)throw error;limit=Math.max(1,Math.floor(limit/2));}
+                if(page.items.some(r=>r.sessionId!==id)||(count+=page.items.length)>4096||page.next&&page.next===cursor)throw Error('Child user boundary unavailable');
+                const user=page.items.find(r=>r.kind==='user');if(user)return user.id;
+                if(!page.next)throw Error('Child user boundary unavailable');cursor=page.next;
+            }
+        };
+        add([...roots][0],await backend.controls.changedFiles(id,await boundary('asc'),await boundary('desc')));
     }
     return partitionPromptFileClaims(claims);
 }

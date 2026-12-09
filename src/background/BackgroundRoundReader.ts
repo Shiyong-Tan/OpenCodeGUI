@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import { BackendOperationError, type BackendMessage } from '../transport/protocol/BackendContract';
 import type { V2Backend } from '../transport/protocol/V2Backend';
 import { readSessionRuntime } from '../goal/GoalRuntime';
-import { backgroundChild, explicitBackgroundFollowup, backgroundPrefixProven } from './BackgroundInvocation';
+import { backgroundChild, explicitBackgroundFollowup, backgroundPrefixProven, completedLegacyChild } from './BackgroundInvocation';
 import { parseBackgroundScope, parseBackgroundRound, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
 import type { NativeReceipt } from '../supervisor/native-supervision-protocol';
 import type { PromptChangeProof } from './NativePromptChanges';
@@ -35,6 +35,7 @@ export class BackgroundRoundReader {
         const ensureGroup=(root:string)=>{let group=groups.get(root);if(!group){group={reported:false,children:new Set(),links:new Set()};groups.set(root,group);}return group;};
         for(const root of roots)ensureGroup(root);
         const pendingAtAnchor=new Map<string,boolean>(),parents=new Map<string,string>();
+        const completedLegacyRoots=new Set<string>();
         const pending=(root:string,seen=new Set<string>()):boolean=>{
             if(seen.has(root))return true;seen.add(root);
             return [...invocations.values()].some(c=>c.rootId===root&&!c.reported)||[...(groups.get(root)?.links||[])].some(link=>pending(link,new Set(seen)));
@@ -65,6 +66,7 @@ export class BackgroundRoundReader {
                 if(group)group.lastAssistant=record.id;
                 if(group&&textOf(record).trim()){group.latest=record;group.idle=undefined;}
                 for(const tool of record.tools){
+                    if(completedLegacyChild(tool))completedLegacyRoots.add(owner);
                     const childId=backgroundChild(tool);if(!childId)continue;
                     const key=record.id+':'+tool.callId,old=calls.get(childId);
                     if(old?.callId===key)continue;
@@ -91,7 +93,7 @@ export class BackgroundRoundReader {
         for(let i=0;i<queue.length;i++)for(const link of groups.get(queue[i])?.links||[])if(!relevant.has(link)){relevant.add(link);queue.push(link);}
         const childIds=[...new Set([...relevant].flatMap(root=>[...groups.get(root)!.children]))];
         if(childIds.length>128)throw Error('Background child bound exceeded');
-        if(!childIds.length)return [];
+        if(!childIds.length&&!scopes.some(s=>completedLegacyRoots.has(s.rootId)))return [];
         for(let i=0;i<childIds.length;i+=4)await Promise.all(childIds.slice(i,i+4).map(async id=>{
             const child=await backend.sessions.getSession(id);
             if(child.id!==id||child.parentId!==sessionId||directoryKey(child.location.directory)!==directoryKey(parent.location.directory))throw Error('Background child ancestry mismatch');
@@ -135,11 +137,12 @@ export class BackgroundRoundReader {
         for(const root of relevant){const key=sessionId+':'+root;if(completion(root))this.pendingRoots.delete(key);else this.pendingRoots.add(key);}
         for(const scope of scopes){
             const group=groups.get(scope.rootId),anchor=records.find(r=>r.id===scope.anchorId);
-            if(!pendingAtAnchor.get(scope.anchorId)||!group?.children.size||!group.latest||anchor?.kind!=='assistant'||owners.get(scope.anchorId)!==scope.rootId)continue;
+            const legacyFinal=completedLegacyRoots.has(scope.rootId)&&group?.children.size===0&&group.idle&&group.latest?.id===scope.anchorId;
+            if((!legacyFinal&&(!pendingAtAnchor.get(scope.anchorId)||!group?.children.size))||!group?.latest||anchor?.kind!=='assistant'||owners.get(scope.anchorId)!==scope.rootId)continue;
             const direct=[...group.children],children=childrenFor(scope.rootId),ids=[...new Set([...direct,...children.map(c=>c.sessionId)])];
             if(scope.waitingReplyId&&owners.get(scope.waitingReplyId)!==scope.rootId)throw Error('Background waiting reply ownership mismatch');
             const unresolved=pending(scope.rootId)||[...invocations.values()].some(c=>c.rootId===scope.rootId&&c.ambiguous);
-            const closed=completion(scope.rootId),alias=!!closed&&![...invocations.values()].some(c=>c.rootId===scope.rootId);
+            const closed=legacyFinal?{at:group.idle!.createdAt,failed:group.idle!.outcome!=='succeeded'}:completion(scope.rootId),alias=!!closed&&![...invocations.values()].some(c=>c.rootId===scope.rootId);
             const reply=alias?anchor:group.latest;
             const phase:BackgroundRound['phase']=closed?(closed.failed?'failed':'complete'):children.length||unresolved||group.links.size?'working':'summarizing';
             const rootKey=sessionId+':'+scope.rootId;if(closed)this.pendingRoots.delete(rootKey);else this.pendingRoots.add(rootKey);

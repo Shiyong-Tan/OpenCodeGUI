@@ -1,6 +1,16 @@
 import type { BackendMessage, BackendTool } from '../transport/protocol/BackendContract';
 
+export function completedLegacyChild(tool:BackendTool):string|undefined{
+    const state=tool.native?.state as Record<string,unknown>|undefined;
+    if(tool.name!=='supervisor_dispatch'||tool.status!=='completed'||!Array.isArray(state?.content))return;
+    for(const part of state.content)if(part?.type==='text'&&typeof part.text==='string')try{
+        const result=JSON.parse(part.text);
+        if(result?.event==='completed'&&result.phase==='terminal'&&typeof result.childSessionId==='string'&&/^ses_[\w-]{1,252}$/.test(result.childSessionId))return result.childSessionId;
+    }catch{/* Only a structured terminal dispatch is completion evidence. */}
+}
+
 export function backgroundChild(tool:BackendTool):string|undefined {
+    if(completedLegacyChild(tool))return;
     const state=tool.native?.state as Record<string,unknown>|undefined;
     const input=state?.input as Record<string,unknown>|undefined,meta=state?.metadata as Record<string,unknown>|undefined;
     let child=tool.name==='subagent'?(meta?.sessionID||input?.sessionID):undefined;
@@ -22,6 +32,7 @@ export function backgroundPrefixProven(records:readonly BackendMessage[]):boolea
         if(record.kind==='synthetic'&&meta?.source==='subagent'&&typeof meta.childID==='string'&&
             ['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta.state)))known.add(meta.childID);
         for(const tool of record.tools){
+            const completed=completedLegacyChild(tool);if(completed)known.add(completed);
             const child=backgroundChild(tool);if(!child)continue;
             if(explicitBackgroundFollowup(tool,child)&&!known.has(child))return false;
             known.add(child);

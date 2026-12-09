@@ -672,7 +672,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             // Prove notification routing before releasing this turn to another prompt.
             let background:BackgroundRound[]|undefined;
             try { background=await this.client.readBackgroundRounds([scope]); }
-            finally { if(!background||background.length||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope); }
+            finally { if(!background||background.some(r=>r.phase==='working'||r.phase==='summarizing'||r.replyId!==scope.anchorId)||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope); }
         }
         catch(error) { this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`); }
     }
@@ -4785,6 +4785,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=user-boundaries-isolated-settlement-v1`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );

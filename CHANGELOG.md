@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Fix native background file diffs passing assistant/idle IDs to user-only range boundaries. Isolate stale task settlement errors from newer final replies, normalize Windows child directories, and log a background-delivery build identifier.
+- Close stale background projections for legacy blocking Supervisor dispatches that already returned terminal completion, without waiting for a native notification.
+
 - Retry background final delivery after a transient snapshot refusal or missing observation, retaining checkpoints across reload. Admit verified results after internal changed-file cards without relaxing native message ordering or hidden-message boundaries.
 
 - Finish delivered replies when they only forward evidence to another prompt's running task, while preserving explicit follow-up dependencies.

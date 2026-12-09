@@ -5,7 +5,7 @@ const round=(phase:BackgroundRound['phase']='working'):BackgroundRound=>({...sco
     text:phase==='working'?'Working':'Ready',createdAt:100,observedAt:200,version:(phase==='working'?'a':'b').repeat(64),orderedIds:['msg_root','msg_anchor','msg_result'],childIds:['ses_child'],children:[],...(phase==='working'?{}:{completedAt:180})});
 beforeEach(()=>jest.useFakeTimers());afterEach(()=>{jest.clearAllTimers();jest.useRealTimers();});
 function fixture(stored:unknown=[]){
-    const host={load:()=>stored,save:jest.fn(async(_v:unknown)=>{}),read:jest.fn(async()=>[round()]),publish:jest.fn(async():Promise<boolean|'unread'|'retry'>=>true),notify:jest.fn(),log:jest.fn()};
+    const host={load:()=>stored,save:jest.fn(async(_v:unknown)=>{}),read:jest.fn(async()=>[round()]),publish:jest.fn(async(_round:BackgroundRound):Promise<boolean|'unread'|'retry'>=>true),notify:jest.fn(),log:jest.fn()};
     return {host,monitor:new BackgroundRoundMonitor(host)};
 }
 test('tracking survives an early final and sends one completion notification after the final result is published',async()=>{
@@ -57,6 +57,26 @@ test('an observed working task disappearing from one read is not silently forgot
     const f=fixture();await f.monitor.track(scope);await f.monitor.tick();f.host.read.mockResolvedValue([]);await f.monitor.tick();
     expect(f.monitor.hasSession(scope.sessionId)).toBe(true);f.host.read.mockResolvedValue([round('complete')]);await f.monitor.tick();
     expect(f.host.notify).toHaveBeenCalledTimes(1);f.monitor.dispose();
+});
+
+test('an old file-settlement HTTP 400 cannot block newer finals, and failures are coalesced per task',async()=>{
+    const f=fixture(),other={...scope,rootId:'msg_B',anchorId:'msg_anchorB'};
+    const a=round('complete'),b={...a,...other,replyId:'msg_resultB'};
+    const order:string[]=[];
+    f.host.publish.mockImplementation(async r=>{order.push('publish:'+r.rootId);return true;});
+    const settle=jest.fn(async(r:BackgroundRound)=>{order.push('settle:'+r.rootId);if(r.rootId===scope.rootId)throw Error('HTTP 400: to is not a user message');return true;});
+    Object.assign(f.host,{settle});await f.monitor.track(scope);await f.monitor.track(other);f.host.read.mockResolvedValue([a,b]);
+    await f.monitor.tick();expect(order.slice(0,2)).toEqual(['publish:msg_root','publish:msg_B']);
+    expect(f.host.notify).toHaveBeenCalledTimes(2);expect(f.host.save.mock.calls.at(-1)![0]).toMatchObject([{scope}]);
+    f.host.read.mockResolvedValue([a]);await f.monitor.tick();expect(f.host.notify).toHaveBeenCalledTimes(2);
+    expect(f.host.log.mock.calls.filter(([s])=>s.includes('stage=settlement'))).toHaveLength(1);f.monitor.dispose();
+});
+
+test('a transient publication exception for one task does not suppress the other task result',async()=>{
+    const f=fixture(),other={...scope,rootId:'msg_B',anchorId:'msg_anchorB'},b={...round('complete'),...other,replyId:'msg_resultB'};
+    f.host.publish.mockImplementation(async r=>{if(r.rootId===scope.rootId)throw Error('Snapshot write failed');return true;});
+    await f.monitor.track(scope);await f.monitor.track(other);f.host.read.mockResolvedValue([round('complete'),b]);await f.monitor.tick();
+    expect(f.host.notify).toHaveBeenCalledTimes(1);expect(f.host.notify).toHaveBeenCalledWith(b);expect(f.host.save.mock.calls.at(-1)![0]).toMatchObject([{scope}]);f.monitor.dispose();
 });
 
 test('a follow-up-only bubble stops waiting without duplicating the original task completion notification',async()=>{

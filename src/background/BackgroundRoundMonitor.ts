@@ -41,11 +41,13 @@ export class BackgroundRoundMonitor {
                 const entries=[...this.entries.values()].filter(e=>e.scope.sessionId===sessionId);
                 try{
                     const rounds=await this.host.read(entries.map(e=>e.scope));if(this.disposed)return;this.errors.delete(sessionId);
+                    const settlements:Array<{entry:Checkpoint;round?:BackgroundRound}>=[];
                     for(const entry of entries){
                         const key=backgroundKey(entry.scope),round=rounds.find(r=>backgroundKey(r)===key);
+                        try{
                         if(!round){
                             if(entry.observed){this.defer(key,sessionId,'previously-observed-round-missing');continue;}
-                            if(!this.host.settleScope||await this.host.settleScope(entry.scope))this.entries.delete(key);continue;
+                            settlements.push({entry});continue;
                         }
                         const complete=round.phase==='complete'||round.phase==='failed';
                         let unread=false;
@@ -64,9 +66,21 @@ export class BackgroundRoundMonitor {
                             // A follow-up-only bubble closes with its original sealed
                             // reply; only the result-owning bubble announces new output.
                             if(round.replyId!==round.anchorId&&(entry.pending||unread)&&entry.notified!==round.version){entry.notified=round.version;await this.persist();if(!this.disposed)this.host.notify(round);}
-                            if(this.host.settle&&!await this.host.settle(round))continue;
-                            this.entries.delete(key);
+                            settlements.push({entry,round});
                         }else {entry.pending=true;if(round.children.length&&round.replySealed)entry.scope={...entry.scope,waitingReplyId:round.replyId};}
+                        this.errors.delete('delivery:'+key);
+                        }catch(error){this.entryFailure(key,sessionId,'delivery',error);}
+                    }
+                    // Publish EVERY task result before any Git/diff settlement.
+                    // One old task's file failure must not suppress newer finals.
+                    await this.persist();
+                    for(const {entry,round} of settlements){
+                        if(this.disposed)return;const key=backgroundKey(entry.scope);
+                        try{
+                            const done=round?(!this.host.settle||await this.host.settle(round)):(!this.host.settleScope||await this.host.settleScope(entry.scope));
+                            if(done){this.entries.delete(key);this.blocked.delete(key);}
+                            this.errors.delete('settlement:'+key);
+                        }catch(error){this.entryFailure(key,sessionId,'settlement',error);}
                     }
                     await this.persist();
                 }catch(e){const error=String(e);if(this.errors.get(sessionId)!==error){this.errors.set(sessionId,error);this.host.log(`EXT: background.read.failed | sessionId=${sessionId} | error=${error}`);}}
@@ -75,5 +89,6 @@ export class BackgroundRoundMonitor {
     }
     private persist(){const value=[...this.entries.values()].map(e=>({...e,scope:{...e.scope}}));const write=this.saveTail.catch(()=>undefined).then(()=>this.host.save(value));this.saveTail=write;return write;}
     private defer(key:string,sessionId:string,reason:string){if(this.blocked.get(key)===reason)return;this.blocked.set(key,reason);this.host.log(`EXT: background.delivery.deferred | sessionId=${sessionId} | scope=${key} | reason=${reason}`);}
+    private entryFailure(key:string,sessionId:string,stage:string,error:unknown){const id=stage+':'+key,value=String(error);if(this.errors.get(id)===value)return;this.errors.set(id,value);this.host.log(`EXT: background.entry.failed | sessionId=${sessionId} | scope=${key} | stage=${stage} | error=${value}`);}
     dispose(){this.disposed=true;if(this.timer)clearTimeout(this.timer);this.timer=undefined;}
 }

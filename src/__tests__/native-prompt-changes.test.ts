@@ -2,15 +2,21 @@ import { readPromptFileClaims, partitionPromptFileClaims } from '../background/N
 import { message } from '../transport/protocol/V2Codec';
 import type { V2Backend } from '../transport/protocol/V2Backend';
 
-test('native ranges split at input boundaries and child changes remain with their original prompt',async()=>{
+test('native diffs use inclusive user boundaries, never assistant/idle/notification records',async()=>{
     const row=(id:string,type:string)=>message({id,type,time:{created:100},...(type==='assistant'?{content:[]}:{})},'ses_parent');
     const records=[row('msg_A','user'),row('msg_a','assistant'),row('msg_B','user'),row('msg_b','assistant'),row('msg_reportA','synthetic'),row('msg_finalA','assistant')];
     const owners=new Map([['msg_A','msg_A'],['msg_a','msg_A'],['msg_B','msg_B'],['msg_b','msg_B'],['msg_reportA','msg_A'],['msg_finalA','msg_A']]);
-    const changedFiles=jest.fn(async(id:string,from:string)=>id==='ses_child'?['a.py','shared.py']:from==='msg_B'?['b.py','shared.py']:[]);
-    const backend={transport:{connection:{directory:'D:/workspace'}},controls:{changedFiles},sessions:{getSession:async()=>({parentId:'ses_parent',location:{directory:'D:/workspace'}}),messages:async(id:string,input:any)=>({items:[message({id:input.order==='asc'?'msg_childInput':'msg_childIdle',type:input.order==='asc'?'user':'idle',time:{created:100},outcome:'succeeded'},id)]})}} as unknown as V2Backend;
+    const users=new Set(['msg_A','msg_B','msg_childInput','msg_childLast']);
+    const changedFiles=jest.fn(async(id:string,from:string,to?:string)=>{
+        if(!users.has(from)||to!==undefined&&!users.has(to))throw Error('InvalidRequestError: boundary is not a user message');
+        return id==='ses_child'?['a.py','shared.py']:from==='msg_B'?['b.py','shared.py']:[];
+    });
+    const backend={transport:{connection:{directory:'D:/workspace'}},controls:{changedFiles},sessions:{getSession:async()=>({parentId:'ses_parent',location:{directory:'d:\\workspace\\'}}),messages:async(id:string,input:any)=>({items:input.order==='asc'
+        ?[message({id:'msg_childInput',type:'user',time:{created:100}},id)]
+        :[message({id:'msg_childIdle',type:'idle',time:{created:100},outcome:'succeeded'},id),message({id:'msg_childLast',type:'user',time:{created:100}},id)]})}} as unknown as V2Backend;
     const result=await readPromptFileClaims(backend,'ses_parent',{records,owners,children:[{childId:'ses_child',rootId:'msg_A',ambiguous:false}]},p=>p);
     expect(changedFiles.mock.calls).toEqual([
-        ['ses_parent','msg_A','msg_a'],['ses_parent','msg_B','msg_b'],['ses_parent','msg_reportA','msg_finalA'],['ses_child','msg_childInput','msg_childIdle']]);
+        ['ses_parent','msg_A'],['ses_parent','msg_B'],['ses_child','msg_childInput','msg_childLast']]);
     expect(result).toEqual([{rootId:'msg_A',files:['a.py','shared.py'],shared:['shared.py']},{rootId:'msg_B',files:['b.py','shared.py'],shared:['shared.py']}]);
 });
 

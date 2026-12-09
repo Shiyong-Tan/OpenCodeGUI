@@ -94,7 +94,7 @@ export class V2ControlAdapter {
             return item;
         } catch { throw new BackendOperationError('ambiguous', 'V2 compaction admission'); }
     }
-    /** Query the explicit prompt range; never default to whichever turn is newest. */
+    /** Inclusive USER-message boundaries; assistant/idle/synthetic IDs are invalid. */
     async changedFiles(sessionId: string, from: string, to?: string): Promise<string[]> {
         const query = new URLSearchParams({ from: identity(from, 'msg_'), context: '0' });
         if (to !== undefined && to !== from) query.set('to', identity(to, 'msg_'));

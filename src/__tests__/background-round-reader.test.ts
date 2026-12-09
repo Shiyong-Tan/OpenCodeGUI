@@ -121,6 +121,15 @@ test('same-root follow-ups do not leave an extra unresolved invocation after one
     expect((await reader.read(f.backend,[scope]))[0]).toMatchObject({phase:'complete',text:'Ready'});
 });
 
+test('a completed legacy blocking dispatch is not revived as a native background task after reload',async()=>{
+    const f=fixture(),old=f.rows()[1];
+    f.rows()[1]=f.record(old.id,'assistant',{content:[{type:'tool',id:'call_legacy',name:'supervisor_dispatch',state:{status:'completed',input:{},content:[{type:'text',text:JSON.stringify({event:'completed',phase:'terminal',childSessionId:'ses_oldLegacy',health:'ended'})}]}}]});
+    f.active({});
+    const result=await new BackgroundRoundReader().read(f.backend,[scope]);
+    expect(result).toMatchObject([{phase:'complete',replyId:'msg_anchorA',text:'Working in background',childIds:[]}]);
+    expect(f.getSession.mock.calls.some(([id])=>id==='ses_oldLegacy')).toBe(false);
+});
+
 test('a delivered A forwarding evidence to B does not inherit B completion, including an old waiting checkpoint',async()=>{
     const f=fixture(),reader=new BackgroundRoundReader(),other={...scope,rootId:'msg_B',anchorId:'msg_anchorB'};
     f.push(f.record('msg_B','user'),f.assistant('msg_startB','B','ses_childB'),f.assistant('msg_anchorB','B running'),f.record('msg_idleB','idle',{outcome:'succeeded'}));
