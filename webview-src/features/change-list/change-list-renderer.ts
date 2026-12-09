@@ -7,6 +7,7 @@ type ChangeListRow = Readonly<{
   additions?: number;
   deletions?: number;
   showStats: boolean;
+  shared: boolean;
 }>;
 
 export type ChangeListPresentation = Readonly<{
@@ -16,6 +17,7 @@ export type ChangeListPresentation = Readonly<{
   commitHead?: string;
   commitBase?: string;
   deltaColumnWidth: string;
+  shared: boolean;
   rows: ReadonlyArray<ChangeListRow>;
 }>;
 
@@ -51,6 +53,7 @@ export function deriveChangeListPresentation(message: any): ChangeListPresentati
       additions: stats?.additions,
       deletions: stats?.deletions,
       showStats: Boolean(stats && (Number.isFinite(stats.additions) || Number.isFinite(stats.deletions))),
+      shared: Array.isArray(message.meta.sharedFiles)&&message.meta.sharedFiles.includes(rawPath),
     }];
   });
   return Object.freeze({
@@ -60,6 +63,7 @@ export function deriveChangeListPresentation(message: any): ChangeListPresentati
     commitHead: typeof message.meta.commitHead === 'string' ? message.meta.commitHead : undefined,
     commitBase: typeof message.meta.commitBase === 'string' ? message.meta.commitBase : undefined,
     deltaColumnWidth: `${maxStatDigits + 1}ch`,
+    shared: Array.isArray(message.meta.sharedFiles)&&message.meta.sharedFiles.length>0,
     rows: Object.freeze(rows.map((row) => Object.freeze(row))),
   });
 }
@@ -82,6 +86,11 @@ export function createChangeListRenderer(options: {
     header.className = 'conflict-card-header';
     header.textContent = `Changed files (${presentation.fileCount})`;
     container.appendChild(header);
+    if(presentation.shared){
+      const notice=options.document.createElement('div');notice.className='change-list-reverted';
+      notice.textContent='Some files were changed by multiple prompts. Independent Undo is unavailable; shared files open without a prompt-specific diff.';
+      container.appendChild(notice);
+    }
     if (presentation.reverted) {
       const revertedNotice = options.document.createElement('div');
       revertedNotice.className = 'change-list-reverted';
@@ -99,7 +108,7 @@ export function createChangeListRenderer(options: {
       summary.style.textAlign = 'left';
       summary.addEventListener('click', () => {
         const sessionId = options.getSessionId();
-        if (row.markdown) options.openFile(row.normalizedPath, sessionId);
+        if (row.markdown||row.shared||!presentation.commitHead||!presentation.commitBase) options.openFile(row.normalizedPath, sessionId);
         else options.openDiff(row.normalizedPath, sessionId, presentation.commitHead, presentation.commitBase);
       });
       const nameWrap = options.document.createElement('span');

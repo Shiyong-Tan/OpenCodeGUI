@@ -22,6 +22,13 @@ function createHarness() {
 }
 
 describe('change-list event controller', () => {
+  test('late prompt-owned lists preserve unrelated undo segments and their original anchor',()=>{
+    const {session,calls,controller}=createHarness();
+    controller.handleDiffFileList('session-a',{promptOwned:true,files:['a.ts','shared.ts'],sharedFiles:['shared.ts','not-listed.ts'],changeListId:'list-A',anchorMessageId:'msg_A'},'chat');
+    expect(calls.discarded).toEqual([]);
+    expect(session.messagesById.get('list-A').meta).toMatchObject({anchorMessageId:'msg_A',promptOwned:true,sharedFiles:['shared.ts']});
+    expect(calls.placed[0]).toEqual(['list-A','msg_A','diffFileList']);
+  });
   test('replaces files, filters stats and places the record after its stable anchor', () => {
     const { session, calls, controller } = createHarness();
     session.messagesById.set('list-1', {

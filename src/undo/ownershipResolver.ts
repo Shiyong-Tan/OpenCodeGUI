@@ -44,6 +44,7 @@ function collectSupersededOwnerMsgIds(source: OwnershipSource): Set<string> {
 
     for (let index = source.entries.length - 1; index >= 0 && superseded.size < expectedCount; index -= 1) {
         const entry = source.entries[index];
+        if(entry.promptOwned)continue;
         const ownerMsgId = entry.finalAssistantMsgId || entry.assistantMsgId;
         if (!ownerMsgId || ownerMsgId === continuation.currentOwnerMsgId) continue;
         superseded.add(ownerMsgId);

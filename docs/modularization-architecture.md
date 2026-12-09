@@ -1,5 +1,32 @@
 # OpenCode GUI modularization architecture
 
+Native background file settlement uses the proven original prompt/invocation
+ownership from `BackgroundRoundReader`. `NativePromptChanges` splits parent diff
+queries at delivered input boundaries and reads child ranges only for their
+verified original owner. Forwarding evidence from a delivered task to another
+running task does not acquire that task's completion dependency. Explicit user
+follow-ups to unfinished work retain their existing dependency semantics.
+
+`BackgroundRoundMonitor` publishes/announces final replies immediately, retaining
+a separate settlement checkpoint until workspace writers are idle. Foreground
+finalization defers Git capture when background work exists; native child writes
+never enter the current parent turn's pending queue. The existing Git map is the
+canonical owner of pending/ambiguous Undo fences and explicit prompt commits.
+Settlement is serialized with baseline admission, rechecks backend identity and
+workspace activity, and never writes the current turn state. Ordinary turns with
+no deferred marker are not retrospectively re-committed. Changelists retain the
+original assistant anchor across reload. Files claimed by concurrent prompts
+remain visible, but shared-file diffs and independent Undo are unavailable;
+Force Undo cannot bypass provenance uncertainty. Child reuse across different
+prompt owners without native per-attempt ranges remains fail-closed.
+
+Prompt commits can finish out of timeline order. Their Undo selects commits by
+explicit prompt identity and commit order, then records an aggregate internal
+workspace checkpoint after selective file application. Restore checkpoints do
+the same, preserving another prompt's independent file state and the user's Git
+index. No existing user workspace or historical Git mapping is rewritten during
+development or inferred from a screenshot.
+
 Native Supervisor exception routing is a read-only extension of the existing
 background and Goal reply readers. `NativeReceiptCatalog` verifies bounded,
 HMAC-signed plugin receipts using the retained integration key, independently of

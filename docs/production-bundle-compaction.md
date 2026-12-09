@@ -1,5 +1,10 @@
 # Production Webview compaction
 
+The background prompt ownership repair budgets an additional 512 raw bytes for
+the feature bundle's shared-file explanation and safe file/Undo routing
+(62,464 to 62,976 bytes). The existing 20,736-byte gzip ceiling is unchanged;
+no dependency or rendering-bundle allowance is added.
+
 The Phase 4 baseline already exceeded the unchanged rendering (75 KiB) and continuation
 (51 KiB) limits. Production builds now run the pinned UglifyJS 3.19.3 after esbuild for
 these two bundles. Development/watch/source-map builds retain the existing pipeline.

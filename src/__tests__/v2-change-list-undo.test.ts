@@ -27,6 +27,62 @@ import * as gitRunner from '../undo/GitRunner';
 import { V2Backend } from '../transport/protocol/V2Backend';
 import { V2Transport } from '../transport/protocol/V2Transport';
 
+test('out-of-order background commits support selective Undo/Restore without touching another prompt or user Git index',async()=>{
+    const parent=path.join(process.cwd(),'.lab','prompt-ownership');await fs.promises.mkdir(parent,{recursive:true});
+    const root=await fs.promises.mkdtemp(path.join(parent,'git-out-of-order-'));
+    const write=(file:string,text:string)=>fs.promises.writeFile(path.join(root,file),text);
+    await write('a.txt','a0\n');await write('b.txt','b0\n');
+    cp.execFileSync('git',['init'],{cwd:root,windowsHide:true});
+    cp.execFileSync('git',['add','a.txt','b.txt'],{cwd:root,windowsHide:true});
+    const userIndex=await fs.promises.readFile(path.join(root,'.git','index'));
+    const engine=new GitUndoEngine(root,()=>undefined);(engine as any).capabilities={gitAvailable:true};
+    expect((await engine.ensureBaselineReady('ses_order','initial')).ok).toBe(true);
+    await engine.markPromptChangesPending('ses_order','msg_A','msg_anchorA');
+    expect(await engine.undoFromMessage('ses_order','msg_A',['msg_A'])).toMatchObject({applied:false,reason:'background-prompt-changes-pending'});
+    await write('a.txt','a1\n');await write('b.txt','b1\n');
+    await engine.commitPromptChanges('ses_order','msg_B','msg_anchorB',[{type:'update',path:'b.txt'}],[]);
+    await engine.commitPromptChanges('ses_order','msg_A','msg_anchorA',[{type:'update',path:'a.txt'}],[]);
+    const undoB=await engine.undoFromMessage('ses_order','msg_B',['msg_B','msg_anchorB']);
+    expect(undoB.applied).toBe(true);expect(await fs.promises.readFile(path.join(root,'a.txt'),'utf8')).toBe('a1\n');
+    expect(await fs.promises.readFile(path.join(root,'b.txt'),'utf8')).toBe('b0\n');
+    const undoA=await engine.undoFromMessage('ses_order','msg_A',['msg_A','msg_anchorA']);expect(undoA.applied).toBe(true);
+    expect(await fs.promises.readFile(path.join(root,'a.txt'),'utf8')).toBe('a0\n');
+    expect((await engine.restoreAll('ses_order',undoB.restoreCommit!,undoB.fileSet!,undoB.undoTargetCommit!)).applied).toBe(true);
+    expect(await fs.promises.readFile(path.join(root,'a.txt'),'utf8')).toBe('a0\n');expect(await fs.promises.readFile(path.join(root,'b.txt'),'utf8')).toBe('b1\n');
+    expect((await engine.restoreAll('ses_order',undoA.restoreCommit!,undoA.fileSet!,undoA.undoTargetCommit!)).applied).toBe(true);
+    expect(await fs.promises.readFile(path.join(root,'a.txt'),'utf8')).toBe('a1\n');
+    const both=await engine.undoFromMessage('ses_order','msg_A',['msg_A','msg_anchorA','msg_B','msg_anchorB']);expect(both.applied).toBe(true);
+    expect(await fs.promises.readFile(path.join(root,'a.txt'),'utf8')).toBe('a0\n');expect(await fs.promises.readFile(path.join(root,'b.txt'),'utf8')).toBe('b0\n');
+    expect(await fs.promises.readFile(path.join(root,'.git','index'))).toEqual(userIndex);
+    await engine.commitPromptChanges('ses_order','msg_shared','msg_sharedReply',[],['a.txt']);
+    expect(await engine.undoFromMessage('ses_order','msg_shared',['msg_shared'],true)).toMatchObject({applied:false,reason:'shared-prompt-file-ownership'});
+    await engine.mergePromptFileConflicts('ses_order','msg_shared',[{rootId:'msg_shared',shared:['a.txt']},{rootId:'msg_peer',shared:['a.txt']}]);
+    const reloaded=new GitUndoEngine(root,()=>undefined);(reloaded as any).capabilities={gitAvailable:true};
+    const persistedShared=await reloaded.mergePromptFileConflicts('ses_order','msg_peer',[]);expect(persistedShared).toEqual(['a.txt']);
+    await reloaded.commitPromptChanges('ses_order','msg_peer','msg_peerReply',[],persistedShared);
+    expect(await reloaded.undoFromMessage('ses_order','msg_peerReply',['msg_peerReply'],true)).toMatchObject({applied:false,reason:'shared-prompt-file-ownership'});
+});
+
+test('settlement retains the initial prompt commit when more files arrive after early final',async()=>{
+    const parent=path.join(process.cwd(),'.lab','prompt-ownership');await fs.promises.mkdir(parent,{recursive:true});
+    const root=await fs.promises.mkdtemp(path.join(parent,'git-partial-'));
+    const write=(file:string,text:string)=>fs.promises.writeFile(path.join(root,file),text);
+    await write('initial.txt','old\n');await write('late.txt','old\n');
+    cp.execFileSync('git',['init'],{cwd:root,windowsHide:true});cp.execFileSync('git',['add','initial.txt','late.txt'],{cwd:root,windowsHide:true});
+    const engine=new GitUndoEngine(root,()=>undefined);(engine as any).capabilities={gitAvailable:true};
+    expect((await engine.ensureBaselineReady('ses_partial','initial')).ok).toBe(true);
+    await write('initial.txt','first\n');
+    await engine.commitFileChanges('ses_partial','local-old','tmp-old','msg_anchor',[{type:'update',path:'initial.txt'}]);
+    await engine.finalizeBinding('ses_partial','tmp-old','msg_anchor','msg_root');
+    await write('late.txt','later\n');
+    await engine.commitPromptChanges('ses_partial','msg_root','msg_anchor',[{type:'update',path:'late.txt'}],[],['msg_final']);
+    const undo=await engine.undoFromMessage('ses_partial','msg_root',['msg_root','msg_anchor','msg_final']);
+    expect(undo.applied).toBe(true);expect(undo.fileSet?.sort()).toEqual(['initial.txt','late.txt']);
+    expect(await fs.promises.readFile(path.join(root,'initial.txt'),'utf8')).toBe('old\n');expect(await fs.promises.readFile(path.join(root,'late.txt'),'utf8')).toBe('old\n');
+    expect((await engine.forceRestore('ses_partial',undo.restoreCommit!,undo.fileSet!)).applied).toBe(true);
+    expect(await fs.promises.readFile(path.join(root,'initial.txt'),'utf8')).toBe('first\n');expect(await fs.promises.readFile(path.join(root,'late.txt'),'utf8')).toBe('later\n');
+});
+
 function clientFor(root: string, response: unknown) {
     const client = new OpenCodeClient() as any;
     client.workspaceRoot = root;

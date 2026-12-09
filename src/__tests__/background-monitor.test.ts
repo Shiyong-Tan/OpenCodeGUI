@@ -51,3 +51,19 @@ test('a follow-up-only bubble stops waiting without duplicating the original tas
     expect(f.host.publish).toHaveBeenCalledWith(followup);expect(f.host.notify).not.toHaveBeenCalled();
     expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);f.monitor.dispose();
 });
+
+test('completed text publishes immediately while file settlement waits and survives reload',async()=>{
+    const f=fixture();const settle=jest.fn(async()=>false);Object.assign(f.host,{settle});
+    await f.monitor.track(scope);f.host.read.mockResolvedValue([round('complete')]);await f.monitor.tick();
+    expect(f.host.publish).toHaveBeenCalledTimes(1);expect(f.host.notify).toHaveBeenCalledTimes(1);
+    const stored=f.host.save.mock.calls.at(-1)![0];f.monitor.dispose();
+    const g=fixture(stored);Object.assign(g.host,{settle:jest.fn(async()=>true)});g.host.read.mockResolvedValue([round('complete')]);
+    await g.monitor.tick();expect(g.host.notify).not.toHaveBeenCalled();expect(g.host.save.mock.calls.at(-1)![0]).toEqual([]);g.monitor.dispose();
+});
+
+test('a foreground-only prompt deferred by another task retains its file checkpoint without becoming a background bubble',async()=>{
+    const f=fixture();const settleScope=jest.fn(async()=>false);Object.assign(f.host,{settleScope});
+    await f.monitor.track(scope);f.host.read.mockResolvedValue([]);await f.monitor.tick();
+    expect(f.host.publish).not.toHaveBeenCalled();expect(f.monitor.hasSession(scope.sessionId)).toBe(true);
+    settleScope.mockResolvedValue(true);await f.monitor.tick();expect(f.monitor.hasSession(scope.sessionId)).toBe(false);f.monitor.dispose();
+});

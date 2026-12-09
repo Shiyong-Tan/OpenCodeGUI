@@ -351,6 +351,12 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                         const currentSegment = host.client.getRevertedSegment(ownerSessionId);
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_RESULT] applied=${result.applied} conflicts=${result.conflicts.length} touched=${result.touchedFiles.length} reason=${result.reason || 'null'} segmentStart=${currentSegment?.startMessageId || 'null'} segmentEnd=${currentSegment?.endMessageId || 'null'}`);
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_DONE] applied=${result.applied} conflicts=${result.conflicts.length} sessionId=${ownerSessionId}`);
+                        if(!result.applied&&['background-prompt-changes-pending','shared-prompt-file-ownership'].includes(result.reason||'')){
+                            const text=result.reason==='background-prompt-changes-pending'
+                                ? 'Undo is unavailable while background file changes are being finalized. Wait for the background tasks to finish.'
+                                : 'Independent Undo is unavailable because multiple prompts changed the same files. Their changes cannot be separated safely.';
+                            host.postAddResponse(activeWebview,text,{operationId,sessionId:ownerSessionId});break;
+                        }
                             if (!result.applied && result.conflicts.length) {
                                 const conflictId = host.createConflictId('undo', operationId);
                                 host.setPendingUndoConflict({

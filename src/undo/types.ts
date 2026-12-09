@@ -31,6 +31,7 @@ export type SessionEntry = {
     touchedFiles: string[];
     opType: 'update' | 'create' | 'delete' | 'rename' | 'multi';
     timestamp: number;
+    promptOwned?: boolean;
 };
 
 export type ContinuationLifecycleState = 'idle' | 'watching' | 'retry-ready';
@@ -63,6 +64,8 @@ export type SessionMap = {
     msgToCommit: Record<string, string>;
     msgToBaseCommit: Record<string, string>;
     continuation?: ContinuationHandoffMetadata;
+    blockedUndo?: Record<string,string[]>;
+    pendingPromptChanges?: string[];
 };
 
 export type FileChangeSpec =

@@ -1,7 +1,8 @@
 import { BackgroundEventRouter } from './background/BackgroundEventRouter';
 import { BackgroundRoundReader } from './background/BackgroundRoundReader';
+import { readPromptFileClaims } from './background/NativePromptChanges';
 import type { BackgroundScope } from './background/BackgroundProtocol';
-import { readGoalRuntime } from './goal/GoalRuntime';
+import { readGoalRuntime, readSessionRuntime } from './goal/GoalRuntime';
 import { GoalReplyReader, type GoalReplyScope } from './goal/GoalReply';
 import { GoalHistoryReader } from './goal/GoalHistory';
 import { GoalRootReader } from './goal/GoalRootReader';
@@ -1273,6 +1274,7 @@ export class OpenCodeClient {
     }
 
     public async ensureBaselineReady(sessionId: string, turnKey?: string): Promise<{ ok: boolean; reason?: string }> {
+        await this.nativeChangeSettlement?.catch(()=>undefined);
         if (!this.gitUndoAvailable || !this.gitUndo) {
             return { ok: false, reason: 'git-unavailable' };
         }
@@ -1285,6 +1287,7 @@ export class OpenCodeClient {
     }
 
     public async ensureBaselineForTurn(turnKey: string): Promise<{ ok: boolean; reason?: string }> {
+        await this.nativeChangeSettlement?.catch(()=>undefined);
         if (!this.gitUndoAvailable || !this.gitUndo) {
             return { ok: false, reason: 'git-unavailable' };
         }
@@ -4361,6 +4364,7 @@ export class OpenCodeClient {
     // Canonical live ingestion path for subagent→parent change tracking.
     // Replay (`source='resync'`) must never feed parent pending changes.
     private mirrorChangesToParentSession(subagentSessionId: string, changeSpecs: FileChangeSpec[], source: EventSource = 'sse'): void {
+        if(this.nativeBackend)return; // Native child provenance is settled by original prompt, never the live parent turn.
         if (!subagentSessionId || !changeSpecs.length) return;
         if (source === 'resync') return;
         const parentSessionId = this.subagentToParentSessionMap.get(subagentSessionId);
@@ -4403,6 +4407,7 @@ export class OpenCodeClient {
 
     // UI-driven helper for live subagent file events (SidebarProvider). Replay should not invoke this path.
     public queueSubagentChanges(mainSessionId: string, files: any[]): void {
+        if(this.nativeBackend)return;
         if (!mainSessionId || !files?.length) return;
         const normalizedFiles = this.normalizeIncomingFileSnapshots(files);
         const changeSpecs = this.buildChangeSpecs(normalizedFiles);
@@ -5422,6 +5427,46 @@ export class OpenCodeClient {
         alertRoot: async(session,id)=>(await this.normalSupervisor?.lookupNativeReceipt(session,id))?.rootId,
     });
     private readonly backgroundReader = new BackgroundRoundReader((session,id)=>this.normalSupervisor?.lookupNativeReceipt(session,id)??Promise.resolve(undefined));
+    private nativeChangeSettlement:Promise<unknown>=Promise.resolve();
+    public async hasNativeBackgroundWriters(sessionId:string):Promise<boolean>{
+        const backend=this.nativeBackend;if(!backend)return false;
+        try{return (await readSessionRuntime(backend,sessionId,'background')).children.length>0;}
+        catch(error){this.logUiDebug(`EXT: background.writers.unknown | sessionId=${sessionId} | error=${String(error)}`);return true;}
+    }
+    public async deferNativePromptChanges(sessionId:string,rootId:string,anchorId:string):Promise<void>{
+        if(this.gitUndoAvailable&&this.gitUndo&&this.isSessionUndoEnabled(sessionId))await this.gitUndo.markPromptChangesPending(sessionId,rootId,anchorId);
+    }
+    public settleNativePromptChanges(scope:BackgroundScope,replyId?:string):Promise<{files:string[];shared:string[];commitHead?:string;commitBase?:string}|undefined>{
+        const binding=this.protocolBinding;
+        const work=this.nativeChangeSettlement.catch(()=>undefined).then(async()=>{
+            if(!binding?.native||binding!==this.protocolBinding||!binding.isCurrent())return;
+            if(!replyId&&(!this.gitUndo||!await this.gitUndo.hasPendingPromptChanges(scope.sessionId,scope.rootId)))return {files:[],shared:[]};
+            const backend=binding.native;
+            const quiet=async()=>{
+                if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.has(scope.sessionId))return false;
+                const active=Object.keys(await backend.controls.active());if(active.length>128)throw Error('Workspace writer bound exceeded');
+                const directoryKey=(value:string)=>{const key=value.replace(/\\/g,'/').replace(/\/+$/,'');return /^[a-z]:/i.test(key)?key.toLowerCase():key;};
+                for(const id of active){const row=await backend.sessions.getSession(id);if(typeof row.location.directory!=='string')throw Error('Workspace writer directory unavailable');if(directoryKey(row.location.directory)===directoryKey(backend.transport.connection.directory))return false;}
+                return binding===this.protocolBinding&&binding.isCurrent();
+            };
+            if(!await quiet())return;
+            const proof=this.backgroundReader.changeProof(scope.sessionId);
+            if(!proof||!proof.owners.has(scope.rootId))throw Error('Prompt change ownership proof unavailable');
+            const claims=await readPromptFileClaims(backend,scope.sessionId,proof,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
+            const claim=claims.find(c=>c.rootId===scope.rootId);
+            if(!claim||!await quiet())return;
+            if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return {...claim,shared:claim.files};
+            const shared=await this.gitUndo.mergePromptFileConflicts(scope.sessionId,scope.rootId,claims);
+            claim.shared=[...new Set([...claim.shared,...shared])].filter(f=>claim.files.includes(f));
+            const exclusive=claim.files.filter(f=>!claim.shared.includes(f));
+            const changes=await this.buildValidatedAuthoritativeChangeSpecs(scope.sessionId,scope.rootId,exclusive);
+            if(!await quiet())return;
+            const committed=await this.gitUndo.commitPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,claim.shared,replyId?[replyId]:[]);
+            this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | commit=${committed.commitHash||'none'}`);
+            return {files:claim.files,shared:claim.shared,commitHead:committed.commitHash,commitBase:committed.baseCommit};
+        });
+        this.nativeChangeSettlement=work;return work;
+    }
     public get supportsIndependentBackgroundTasks(): boolean { return !!this.nativeBackend; }
     public async readBackgroundRounds(scopes: BackgroundScope[]) {
         const binding = this.protocolBinding;
@@ -7106,6 +7151,7 @@ export class OpenCodeClient {
     ): Promise<void> {
         await this.ensureServer();
         const sessionId = options.sessionId.trim();
+        await this.nativeChangeSettlement?.catch(()=>undefined);
         if (!sessionId) {
             throw new Error('Missing session ID for chat request.');
         }
@@ -7183,6 +7229,7 @@ export class OpenCodeClient {
         options: { model?: string; mode?: string; clientMessageId?: string; rootUserMsgId?: string } = {}
     ): Promise<void | { inboxId: string; generation: number }> {
         await this.ensureServer();
+        await this.nativeChangeSettlement?.catch(()=>undefined);
         if (!sessionId) {
             throw new Error('Missing session ID for append request.');
         }

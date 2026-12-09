@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Finish delivered replies when they only forward evidence to another prompt's running task, while preserving explicit follow-up dependencies.
+- Keep background file changes and internal undo commits with their original prompt; defer capture until workspace writers are idle and retain settlement checkpoints across reloads.
+- Support out-of-order prompt commits in selective Undo/Restore. Show shared files with an ownership explanation and block independent/forced Undo when their provenance cannot be separated safely.
+
 - Adapt panel opacity to the current VS Code theme and content behind each panel, improving contrast over bright/dark images with conservative media fallbacks and stable scroll behavior.
 - Set shared floating and side panels to 50% transparency, retaining the 9 px blur and opaque text.
 - Route authenticated Supervisor exceptions and follow-up replies to their original background task or Goal, preserving later prompts, sealed turn state and reload ownership.

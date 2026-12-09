@@ -34,6 +34,7 @@ export class ChangeListEmitter {
     async emit(identity: FinalizeTurnIdentity, target: ChangeListMessageTarget): Promise<void> {
         const sessionId = identity.sessionId;
         if (!this.options.isEnabled() || !sessionId) return;
+        if(identity.commitResult?.reason==='background-prompt-changes-deferred')return;
         const client = this.options.getClient();
         const repo = await this.options.resolveRepo(sessionId);
         if (!repo) return;

@@ -13,7 +13,7 @@ export function createChangeListEventController(options: {
   now(): number;
 }) {
   const handleDiffFileList = (sessionId: string, message: any, selectedMode: string): boolean => {
-    options.discardAllSegments(sessionId, 'file-change-detected', selectedMode || 'unknown');
+    if(message.promptOwned!==true)options.discardAllSegments(sessionId, 'file-change-detected', selectedMode || 'unknown');
     const files = Array.isArray(message?.files)
       ? message.files.filter((item: unknown): item is string => typeof item === 'string' && item.length > 0)
       : [];
@@ -54,6 +54,8 @@ export function createChangeListEventController(options: {
         commitBase: commitBase || undefined,
         reverted: message.reverted === true,
         statsByPath: filteredStats,
+        sharedFiles: Array.isArray(message.sharedFiles)?message.sharedFiles.filter((path:unknown)=>typeof path==='string'&&fileSet.has(path)):[],
+        promptOwned: message.promptOwned===true,
         anchorMessageId: anchorMessageId || existing?.meta?.anchorMessageId,
         stableAnchorMessageId: stableAnchorMessageId || existing?.meta?.stableAnchorMessageId,
       },

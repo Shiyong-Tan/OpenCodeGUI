@@ -19,6 +19,8 @@ export type ChangeListRecord = {
     rootUserMessageId?: string;
     latestAppendUserMessageId?: string;
     assistantMessageId?: string;
+    sharedFiles?: string[];
+    promptOwned?: boolean;
 };
 
 export type ChangeListInjectionCounts = {
@@ -55,6 +57,7 @@ function toChangeListMessage(record: ChangeListRecord, base?: SessionMessage): S
             commitBase: record.commitBase,
             reverted: record.reverted === true,
             statsByPath: record.statsByPath || {},
+            sharedFiles: record.sharedFiles || [],
         },
     };
 }
@@ -78,6 +81,7 @@ export function injectChangeListRecords(options: {
         skippedDuplicate: 0,
     };
     const resolveRecordAnchor = (record: ChangeListRecord): string | undefined => {
+        if(record.promptOwned)return idSet.has(record.anchorMessageId)?record.anchorMessageId:undefined;
         const raw = record as ChangeListRecord & Record<string, unknown>;
         const candidates = [
             record.anchorMessageId,

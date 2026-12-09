@@ -1,6 +1,10 @@
 import { deriveChangeListPresentation } from '../features/change-list/change-list-renderer';
 
 describe('change-list renderer presentation', () => {
+  test('shared files stay visible with explicit provenance instead of a misleading prompt diff',()=>{
+    const p=deriveChangeListPresentation({id:'list-A',meta:{kind:'changeList',files:['a.py','shared.py'],sharedFiles:['shared.py']}})!;
+    expect(p.shared).toBe(true);expect(p.rows.map(r=>[r.normalizedPath,r.shared])).toEqual([['a.py',false],['shared.py',true]]);
+  });
   test('normalizes paths, stats and markdown routing without changing file count', () => {
     const presentation = deriveChangeListPresentation({
       id: 'system:changeList:h1',

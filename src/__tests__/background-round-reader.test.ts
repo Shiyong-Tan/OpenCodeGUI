@@ -121,6 +121,21 @@ test('same-root follow-ups do not leave an extra unresolved invocation after one
     expect((await reader.read(f.backend,[scope]))[0]).toMatchObject({phase:'complete',text:'Ready'});
 });
 
+test('a delivered A forwarding evidence to B does not inherit B completion, including an old waiting checkpoint',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader(),other={...scope,rootId:'msg_B',anchorId:'msg_anchorB'};
+    f.push(f.record('msg_B','user'),f.assistant('msg_startB','B','ses_childB'),f.assistant('msg_anchorB','B running'),f.record('msg_idleB','idle',{outcome:'succeeded'}));
+    f.push(f.report('msg_doneA','ses_childA'));
+    const forwarding=f.assistant('msg_forward','Share the result','ses_childB');
+    (forwarding.tools[0].native!.state as any).input={sessionID:'ses_childB'};
+    f.push(forwarding,f.assistant('msg_finalA','T1 ready'),f.record('msg_sealedA','idle',{outcome:'succeeded'}));
+    f.active({ses_childB:'running'});
+    const [a,b]=await reader.read(f.backend,[{...scope,waitingReplyId:'msg_finalA'},other]);
+    expect(a).toMatchObject({phase:'complete',text:'T1 ready',childIds:['ses_childA']});
+    expect(b).toMatchObject({phase:'working',childIds:['ses_childB']});
+    expect(reader.reportRoot('ses_parent','ses_childB')).toBe('msg_B');
+    expect((await new BackgroundRoundReader().read(f.backend,[scope,other]))[0].phase).toBe('complete');
+});
+
 test('a new execution after the previous idle report belongs to its own prompt instead of the old task',async()=>{
     const f=fixture(),reader=new BackgroundRoundReader(),other={...scope,rootId:'msg_B',anchorId:'msg_anchorB'};
     f.push(f.report('msg_reportA','ses_childA'),f.assistant('msg_readyA','A ready'),f.record('msg_doneA','idle',{outcome:'succeeded'}));f.active({});
@@ -129,6 +144,7 @@ test('a new execution after the previous idle report belongs to its own prompt i
     f.push(f.record('msg_B','user'),followup,f.assistant('msg_anchorB','B running'),f.record('msg_idleB','idle',{outcome:'succeeded'}));f.active({ses_childA:'running'});
     const [a,b]=await reader.read(f.backend,[scope,other]);expect(a).toMatchObject({phase:'complete',text:'A ready'});expect(b.phase).toBe('working');
     expect(reader.reportRoot('ses_parent','ses_childA')).toBe('msg_B');
+    expect(reader.changeProof('ses_parent')?.children.filter(c=>c.childId==='ses_childA').every(c=>c.ambiguous)).toBe(true);
     f.push(f.report('msg_reportB','ses_childA'),f.assistant('msg_readyB','B ready'),f.record('msg_doneB','idle',{outcome:'succeeded'}));f.active({});
     const finals=await reader.read(f.backend,[scope,other]);expect(finals[0].text).toBe('A ready');expect(finals[1]).toMatchObject({phase:'complete',text:'B ready'});
 });

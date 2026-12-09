@@ -5,6 +5,8 @@ export interface BackgroundMonitorHost {
     publish(round:BackgroundRound):Promise<boolean|'unread'>;
     load():unknown; save(value:Checkpoint[]):Promise<void>;
     notify(round:BackgroundRound):void;
+    settle?(round:BackgroundRound):Promise<boolean>;
+    settleScope?(scope:BackgroundScope):Promise<boolean>;
     log(message:string):void;
 }
 /** Workspace-scoped read monitor. Independent of composer and foreground turn ownership. */
@@ -26,6 +28,7 @@ export class BackgroundRoundMonitor {
         if(this.entries.size>=32){this.host.log('EXT: background.track.blocked | reason=capacity');return;}
         this.entries.set(key,{scope,pending});try{await this.persist();}finally{this.schedule(0);}
     }
+    hasSession(sessionId:string){return [...this.entries.values()].some(e=>e.scope.sessionId===sessionId);}
     private schedule(delay=3000){if(this.disposed||this.timer)return;this.timer=setTimeout(()=>{this.timer=undefined;void this.tick();},delay);this.timer.unref?.();}
     async tick():Promise<void>{
         if(this.running||this.disposed)return;this.running=true;
@@ -38,7 +41,7 @@ export class BackgroundRoundMonitor {
                     const rounds=await this.host.read(entries.map(e=>e.scope));if(this.disposed)return;this.errors.delete(sessionId);
                     for(const entry of entries){
                         const key=backgroundKey(entry.scope),round=rounds.find(r=>backgroundKey(r)===key);
-                        if(!round){this.entries.delete(key);continue;}
+                        if(!round){if(!this.host.settleScope||await this.host.settleScope(entry.scope))this.entries.delete(key);continue;}
                         const complete=round.phase==='complete'||round.phase==='failed';
                         let unread=false;
                         if(entry.version!==round.version){
@@ -49,9 +52,12 @@ export class BackgroundRoundMonitor {
                             entry.version=round.version;
                         }
                         if(complete){
+                            // Rendering can finish immediately; file provenance may
+                            // need to wait until other workspace writers are idle.
                             // A follow-up-only bubble closes with its original sealed
                             // reply; only the result-owning bubble announces new output.
                             if(round.replyId!==round.anchorId&&(entry.pending||unread)&&entry.notified!==round.version){entry.notified=round.version;await this.persist();if(!this.disposed)this.host.notify(round);}
+                            if(this.host.settle&&!await this.host.settle(round))continue;
                             this.entries.delete(key);
                         }else {entry.pending=true;if(round.children.length&&round.replySealed)entry.scope={...entry.scope,waitingReplyId:round.replyId};}
                     }

@@ -1,6 +1,6 @@
 import { BackgroundRoundMonitor } from './background/BackgroundRoundMonitor';
 import { applyBackgroundRound } from './background/BackgroundSnapshot';
-import type { BackgroundRound } from './background/BackgroundProtocol';
+import type { BackgroundRound, BackgroundScope } from './background/BackgroundProtocol';
 import { supervisorRecoveryCandidate } from './supervisor/SupervisorHistoryRecovery';
 import { appendGoalReply, preserveGoalReplySuffix } from './goal/GoalReplySnapshot';
 import { isPendingGoalReply } from './goal/GoalReplyProtocol';
@@ -668,12 +668,33 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     private async trackBackgroundRound(identity: FinalizeTurnIdentity): Promise<void> {
         if (!this.client.supportsIndependentBackgroundTasks || !identity.userMessageId || !identity.assistantMessageId) return;
         try {
-            const scope={sessionId:identity.sessionId,rootId:identity.userMessageId,anchorId:identity.assistantMessageId};
+            const scope={sessionId:identity.sessionId,rootId:identity.rootUserMessageId||identity.userMessageId,anchorId:identity.assistantMessageId};
             // Prove notification routing before releasing this turn to another prompt.
-            try { await this.client.readBackgroundRounds([scope]); }
-            finally { await this.backgroundRounds.track(scope); }
+            let background:BackgroundRound[]|undefined;
+            try { background=await this.client.readBackgroundRounds([scope]); }
+            finally { if(!background||background.length||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope); }
         }
         catch(error) { this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`); }
+    }
+    private async settleBackgroundPromptChanges(scope:BackgroundScope&{replyId?:string}):Promise<boolean>{
+        const visible=async()=>{
+            const snapshot=await this.readSnapshot(scope.sessionId),data=snapshot?.obj?.sessionData;
+            const messages=Array.isArray(data?.messages)?data.messages:[];
+            return messages.some((m:any)=>m.id===scope.rootId&&m.role==='user')&&messages.some((m:any)=>m.id===scope.anchorId&&m.role==='assistant')&&
+                ![scope.rootId,scope.anchorId].some(id=>JSON.stringify(data?.segments||[]).includes(JSON.stringify(id)));
+        };
+        if(!await visible())return true;
+        const result=await this.client.settleNativePromptChanges(scope,scope.replyId);if(!result)return false;
+        if(!await visible())return true;
+        if(!result.files.length)return true;
+        const repo=result.commitHead?await this.resolveInternalRepo(scope.sessionId):null;
+        const statsByPath=repo&&result.commitBase&&result.commitHead?await this.getInternalDiffStats(repo,result.commitBase,result.commitHead):{};
+        const record:ChangeListRecord={id:`system:changeList:prompt:${scope.rootId}`,files:result.files,sharedFiles:result.shared,promptOwned:true,
+            commitHead:result.commitHead||'',commitBase:result.commitBase||'',statsByPath,anchorMessageId:scope.anchorId,
+            rootUserMessageId:scope.rootId,userMessageId:scope.rootId,assistantMessageId:scope.anchorId,createdAt:Date.now()};
+        await this.upsertChangeList(scope.sessionId,record,{preserveAuthoritativeFiles:true});
+        this._view?.webview.postMessage({type:'diffFileList',sessionId:scope.sessionId,...record,changeListId:record.id,source:'native-turn-diff',scope:'turn'});
+        return true;
     }
     private async finalizeResolvedTurn(sessionId: string | undefined, webview: vscode.Webview, assistantMsgId?: string): Promise<void> {
         await this.turnFinalizationCoordinator.finalize(sessionId, webview, assistantMsgId);
@@ -3166,7 +3187,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
 
     private async upsertChangeList(sessionId: string, record: ChangeListRecord, options: { preserveAuthoritativeFiles?: boolean } = {}): Promise<void> {
-        const resolvedAnchorMessageId = await this.resolveCurrentVisibleOwnerMessageId(sessionId, record.anchorMessageId);
+        const resolvedAnchorMessageId = record.promptOwned?record.anchorMessageId:await this.resolveCurrentVisibleOwnerMessageId(sessionId, record.anchorMessageId);
         const nextRecord = {
             ...record,
             anchorMessageId: resolvedAnchorMessageId || record.anchorMessageId
@@ -4641,6 +4662,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const identity = typeof identityInput === 'string'
             ? this.buildFinalizeTurnIdentity(identityInput)
             : identityInput;
+        if(this.client.supportsIndependentBackgroundTasks&&(this.backgroundRounds.hasSession(identity.sessionId)||await this.client.hasNativeBackgroundWriters(identity.sessionId))){
+            const rootId=identity.rootUserMessageId||identity.userMessageId;
+            if(!rootId||!identity.assistantMessageId)throw Error('Deferred prompt change identity unavailable');
+            await this.client.deferNativePromptChanges(identity.sessionId,rootId,identity.assistantMessageId);
+            return {status:'skipped',reason:'background-prompt-changes-deferred'};
+        }
         const authResult = await this.resolveAuthoritativeFilesForCommit(identity);
         return this.client.commitPendingTurnChanges(identity.sessionId, { authoritativeFiles: authResult.files });
     }
@@ -4816,6 +4843,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             load: () => this._context.workspaceState?.get('nativeBackgroundScopes.v1'),
             save: value => Promise.resolve(this._context.workspaceState?.update('nativeBackgroundScopes.v1', value)),
             log: message => this.uiDebugChannel.appendLine(message),
+            settle: round => this.settleBackgroundPromptChanges(round),
+            settleScope: scope => this.settleBackgroundPromptChanges(scope),
             publish: async round => {
                 let accepted = false, unread = false;
                 await this.getSnapshotStore().updateAtomic(round.sessionId, snapshot => {

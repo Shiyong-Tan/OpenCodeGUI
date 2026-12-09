@@ -5,6 +5,12 @@ function record(id: string, anchorMessageId: string, createdAt = 1): ChangeListR
 }
 
 describe('change-list injection', () => {
+    test('a prompt-owned background list cannot be migrated to a later continuation owner on reload',()=>{
+        const list={...record('cl-A','msg_A'),promptOwned:true,sharedFiles:['shared.py']};
+        const result=injectChangeListRecords({messages:[{id:'msg_A',role:'assistant',text:'A'},{id:'msg_B',role:'assistant',text:'B'}],records:[list],resolveOwner:()=> 'msg_B'});
+        expect(result.messages.map(m=>m.id)).toEqual(['msg_A','cl-A','msg_B']);
+        expect(result.messages[1].meta?.sharedFiles).toEqual(['shared.py']);
+    });
     test('places records immediately after their resolved owner in creation order', () => {
         const result = injectChangeListRecords({
             messages: [
