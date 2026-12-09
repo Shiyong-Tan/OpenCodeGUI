@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Require native child metadata before tracking a subagent dispatch. A rejected reuse request no longer creates a phantom background task or blocks another prompt's final reply; errors with confirmed child metadata remain conservatively tracked.
+
 - Finish a background result when its explicitly completed native final is followed directly by a new user prompt without an idle record. Require complete child notifications and retain active-descendant, waiting-reply and prompt-ownership guards.
 
 - Preserve background subagent activity after foreground final when history recovery expands a warm cache or another task's completion steers into the same user execution. Revalidate persisted foreground anchors across reload and keep unrelated child ownership isolated.

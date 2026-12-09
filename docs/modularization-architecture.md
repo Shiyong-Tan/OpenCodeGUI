@@ -17,7 +17,7 @@ Each monitor tick publishes all available replies before attempting file/Git
 settlement. Publication and settlement failures are isolated and coalesced per
 scope, so an obsolete task's file error cannot starve another prompt's final.
 Windows child directories compare normalized separators, casing and trailing
-slashes. Startup logs identify the `completed-native-final-v3` build.
+slashes. Startup logs identify the `native-child-proof-v4` build.
 Legacy blocking `supervisor_dispatch` returns with structured
 `event=completed / phase=terminal` are already delivered work, not pending native
 invocations. History recovery closes their stale background projection against
@@ -44,6 +44,11 @@ This proof requires all owned child notifications already received and the reply
 to remain the frame's last assistant, without tools. It does not synthesize an
 idle record or close the session. Active descendants, waiting-reply fences and
 prompt ownership still gate completion; later prompts never lend their idle.
+
+Native subagent invocation ownership requires the returned child metadata, not
+the requested `sessionID`. Validation may reject reuse before dispatch; that
+request cannot create a background completion dependency. An error that does
+retain confirmed child metadata remains tracked until independently settled.
 
 `BackgroundRoundMonitor` publishes/announces final replies immediately, retaining
 a separate settlement checkpoint until workspace writers are idle. Foreground

@@ -12,8 +12,11 @@ export function completedLegacyChild(tool:BackendTool):string|undefined{
 export function backgroundChild(tool:BackendTool):string|undefined {
     if(completedLegacyChild(tool))return;
     const state=tool.native?.state as Record<string,unknown>|undefined;
-    const input=state?.input as Record<string,unknown>|undefined,meta=state?.metadata as Record<string,unknown>|undefined;
-    let child=tool.name==='subagent'?(meta?.sessionID||input?.sessionID):undefined;
+    const meta=state?.metadata as Record<string,unknown>|undefined;
+    // Requested reuse is not dispatch evidence: validation can reject the call
+    // before the native executor runs. Retain even error results when they do
+    // contain a confirmed child, rather than assuming every error means stopped.
+    let child=tool.name==='subagent'?meta?.sessionID:undefined;
     if(tool.name==='supervisor_dispatch'&&Array.isArray(state?.content))for(const part of state.content){
         if(part?.type==='text'&&typeof part.text==='string')try{child=JSON.parse(part.text).childSessionId;}catch{/* Only structured child identity counts. */}
     }

@@ -230,6 +230,23 @@ test.each(['running-child','unreported-child','partial','commentary','tool-only'
     expect((await reader.read(f.backend,[{...scope,...(reason==='waiting-reply'?{waitingReplyId:'msg_finalA'}:{})}]))[0].phase).not.toBe('complete');
 });
 
+test('a rejected reuse cannot create a phantom child or block the final of another prompt',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader();
+    f.push(f.report('msg_reportA','ses_childA'),f.assistant('msg_resultA','Result A'),f.record('msg_doneA','idle',{outcome:'succeeded'}),
+        f.record('msg_B','user'),f.record('msg_rejected','assistant',{content:[{type:'tool',id:'call_rejected',name:'subagent',
+            state:{status:'error',input:{sessionID:'ses_childA'},error:{message:'Native report attempt cannot be verified for reused child'}}}]}),
+        f.assistant('msg_replyB','B failed to dispatch'),f.record('msg_doneB','idle',{outcome:'succeeded'}));
+    f.active({});const results=await reader.read(f.backend,[scope,{...scope,rootId:'msg_B',anchorId:'msg_replyB'}]);
+    expect(results).toHaveLength(1);expect(results[0]).toMatchObject({phase:'complete',childIds:['ses_childA'],replyId:'msg_resultA'});
+    expect(reader.reportRoot('ses_parent','ses_childA')).toBeUndefined();
+});
+
+test('an error with confirmed child metadata preserves uncertain work until a native report arrives',async()=>{
+    const f=fixture(),tool=f.rows()[1].tools[0];
+    (tool as {status:string}).status='error';(tool.native.state as {status:string}).status='error';
+    f.active({});expect((await new BackgroundRoundReader().read(f.backend,[scope]))[0]).toMatchObject({phase:'working',childIds:['ses_childA']});
+});
+
 test('a read started before service invalidation cannot repopulate routing ownership',async()=>{
     const f=fixture(),reader=new BackgroundRoundReader();let release!:()=>void;
     const gate=new Promise<void>(resolve=>{release=resolve;});
