@@ -205,6 +205,31 @@ test('canonical anchor hints cannot bridge another user turn or an unauthenticat
     }
 });
 
+test('a completed native final closes its original background round at the next user boundary without an idle record',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader();await reader.read(f.backend,[scope]);
+    f.push(f.report('msg_reportA','ses_childA'),f.record('msg_finalA','assistant',{
+        time:{created:200,completed:210},finish:'stop',content:[{type:'text',text:'Verified result',native:{phase:'final_answer'}}],
+    }));f.active({});
+    expect((await reader.read(f.backend,[scope]))[0].phase).toBe('summarizing');
+    f.push(f.record('msg_B','user'),f.assistant('msg_startB','B continues','ses_childB'));f.active({ses_parent:'running',ses_childB:'running'});
+    expect((await reader.read(f.backend,[scope]))[0]).toMatchObject({phase:'complete',replyId:'msg_finalA',text:'Verified result',completedAt:210,replySealed:true});
+    expect((await new BackgroundRoundReader().read(f.backend,[scope]))[0].phase).toBe('complete');
+    expect(reader.messageRoot('ses_parent','msg_startB')).toBe('msg_B');
+});
+
+test.each(['running-child','unreported-child','partial','commentary','tool-only','unknown-control','waiting-reply'])(
+    'a new user cannot turn %s into a completed background result',async reason=>{
+    const f=fixture(),reader=new BackgroundRoundReader();await reader.read(f.backend,[scope]);
+    if(reason!=='unreported-child')f.push(f.report('msg_reportA','ses_childA'));
+    f.push(f.record('msg_finalA','assistant',{time:{created:200,...(reason==='partial'?{}:{completed:210})},finish:'stop',
+        content:[{type:'text',text:'Result',native:{phase:reason==='commentary'?'commentary':'final_answer'}}]}));
+    if(reason==='tool-only')f.push(f.record('msg_tools','assistant'));
+    if(reason==='unknown-control')f.push(f.record('msg_unknown','synthetic',{metadata:{source:'unknown'}}));
+    f.push(f.record('msg_B','user'),f.assistant('msg_replyB','B result'),f.record('msg_idleB','idle',{outcome:'succeeded'}));
+    f.active(reason==='running-child'?{ses_childA:'running'}:{});
+    expect((await reader.read(f.backend,[{...scope,...(reason==='waiting-reply'?{waitingReplyId:'msg_finalA'}:{})}]))[0].phase).not.toBe('complete');
+});
+
 test('a read started before service invalidation cannot repopulate routing ownership',async()=>{
     const f=fixture(),reader=new BackgroundRoundReader();let release!:()=>void;
     const gate=new Promise<void>(resolve=>{release=resolve;});

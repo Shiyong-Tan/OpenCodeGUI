@@ -17,7 +17,7 @@ Each monitor tick publishes all available replies before attempting file/Git
 settlement. Publication and settlement failures are isolated and coalesced per
 scope, so an obsolete task's file error cannot starve another prompt's final.
 Windows child directories compare normalized separators, casing and trailing
-slashes. Startup logs identify the `canonical-background-anchor-v2` build.
+slashes. Startup logs identify the `completed-native-final-v3` build.
 Legacy blocking `supervisor_dispatch` returns with structured
 `event=completed / phase=terminal` are already delivered work, not pending native
 invocations. History recovery closes their stale background projection against
@@ -36,6 +36,14 @@ another task's native completion steer into that frame without stealing the
 canonical user reply. Tool invocations retain their original notification owner;
 unsigned Supervisor alerts cannot authorize a new anchor. No text/position/clock
 heuristic invents prompt identity, and the foreground turn is never reopened.
+
+When native admission omits idle between a completed result and the next user
+input, the background reader can seal the preceding owned reply using its
+explicit `final_answer`, `finish: stop` and validated completion timestamp.
+This proof requires all owned child notifications already received and the reply
+to remain the frame's last assistant, without tools. It does not synthesize an
+idle record or close the session. Active descendants, waiting-reply fences and
+prompt ownership still gate completion; later prompts never lend their idle.
 
 `BackgroundRoundMonitor` publishes/announces final replies immediately, retaining
 a separate settlement checkpoint until workspace writers are idle. Foreground

@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Finish a background result when its explicitly completed native final is followed directly by a new user prompt without an idle record. Require complete child notifications and retain active-descendant, waiting-reply and prompt-ownership guards.
+
 - Preserve background subagent activity after foreground final when history recovery expands a warm cache or another task's completion steers into the same user execution. Revalidate persisted foreground anchors across reload and keep unrelated child ownership isolated.
 
 - Fix native background file diffs passing assistant/idle IDs to user-only range boundaries. Isolate stale task settlement errors from newer final replies, normalize Windows child directories, and log a background-delivery build identifier.

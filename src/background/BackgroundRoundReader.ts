@@ -41,7 +41,7 @@ export class BackgroundRoundReader {
             if(records.slice(end+1).find(r=>['assistant','user','idle'].includes(r.kind))?.kind==='idle')anchorBindings.set(scope.anchorId,scope.rootId);
         }
         const roots=new Set(scopes.map(s=>s.rootId)),owners=new Map<string,string>(),calls=new Map<string,Invocation>(),invocations=new Map<string,Invocation>();
-        const groups=new Map<string,{latest?:BackendMessage;lastAssistant?:string;idle?:BackendMessage;reported:boolean;forwarded?:boolean;children:Set<string>;links:Set<string>}>();
+        const groups=new Map<string,{latest?:BackendMessage;lastAssistant?:string;idle?:BackendMessage;finalBoundaryAt?:number;reported:boolean;forwarded?:boolean;children:Set<string>;links:Set<string>}>();
         const ensureGroup=(root:string)=>{let group=groups.get(root);if(!group){group={reported:false,children:new Set(),links:new Set()};groups.set(root,group);}return group;};
         for(const root of roots)ensureGroup(root);
         const pendingAtAnchor=new Map<string,boolean>(),parents=new Map<string,string>();
@@ -54,6 +54,16 @@ export class BackgroundRoundReader {
         let owner:string|undefined;
         let lastAssistant:string|undefined,unverifiedAlert=false;
         for(const record of records){
+            // Native admission can continue directly into the next user input,
+            // omitting idle. Seal only the explicitly completed final of the
+            // preceding owned frame, with all native child reports received.
+            if(record.kind==='user'&&lastAssistant)for(const [root,g] of groups){
+                const reply=g.latest,time=reply?.native.time as Record<string,unknown>|undefined;
+                const completed=time?.completed,content=reply?.native.content;
+                if(reply?.id===lastAssistant&&g.lastAssistant===lastAssistant&&!pending(root)&&
+                    reply.native.finish==='stop'&&typeof completed==='number'&&Number.isFinite(completed)&&completed>=reply.createdAt&&
+                    reply.tools.length===0&&Array.isArray(content)&&content.some(p=>p?.type==='text'&&p.native?.phase==='final_answer'&&typeof p.text==='string'&&p.text.trim()))g.finalBoundaryAt=completed;
+            }
             if(record.kind==='user'){owner=record.id;inputId=record.id;ensureGroup(owner);lastAssistant=undefined;unverifiedAlert=false;}
             if(record.kind==='synthetic'){
                 lastAssistant=undefined;
@@ -66,11 +76,11 @@ export class BackgroundRoundReader {
                     if(epoch!==this.epoch)throw Error('Background observation binding changed');
                     const invocation=receipt?invocations.get(receipt.assistantId+':'+receipt.callId):undefined;
                     if(receipt&&receipt.parentSessionId===sessionId&&receipt.messageId===record.id&&invocation&&!invocation.ambiguous&&invocation.rootId===receipt.rootId&&invocation.childId===receipt.childSessionId){
-                        owner=receipt.rootId;const group=groups.get(owner);if(group){group.lastAssistant=undefined;group.idle=undefined;}
+                        owner=receipt.rootId;const group=groups.get(owner);if(group){group.lastAssistant=undefined;group.idle=undefined;group.finalBoundaryAt=undefined;}
                     }
                     if(!owner)unverifiedAlert=true;
                 }
-                if(call&&owner){const terminal=['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta?.state));if(terminal)call.reported=true;const g=groups.get(owner);if(g){g.reported ||= terminal;g.lastAssistant=undefined;g.idle=undefined;}}
+                if(call&&owner){const terminal=['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta?.state));if(terminal)call.reported=true;const g=groups.get(owner);if(g){g.reported ||= terminal;g.lastAssistant=undefined;g.idle=undefined;g.finalBoundaryAt=undefined;}}
             }
             const group=owner?groups.get(owner):undefined;
             const binding=!unverifiedAlert?anchorBindings.get(record.id):undefined;
@@ -80,7 +90,7 @@ export class BackgroundRoundReader {
             owners.set(record.id,displayOwner);if(binding||inputId)parents.set(record.id,binding||inputId!);
             if(record.kind==='assistant'){
                 lastAssistant=record.id;
-                if(displayGroup)displayGroup.lastAssistant=record.id;
+                if(displayGroup){displayGroup.lastAssistant=record.id;displayGroup.finalBoundaryAt=undefined;}
                 if(displayGroup&&textOf(record).trim()){displayGroup.latest=record;displayGroup.idle=undefined;}
                 for(const tool of record.tools){
                     if(!owner)continue;
@@ -140,7 +150,7 @@ export class BackgroundRoundReader {
             return group?.children.has(direct)&&call&&(call.rootId===root||group.links.has(call.rootId));
         });
         const completion=(root:string,seen=new Set<string>()):{at:number;failed:boolean}|undefined=>{
-            const group=groups.get(root);if(!group||seen.has(root)||childrenFor(root).length||!group.idle)return;
+            const group=groups.get(root);if(!group||seen.has(root)||childrenFor(root).length||!group.idle&&group.finalBoundaryAt===undefined)return;
             seen.add(root);
             const dependencies=[...group.links].map(link=>completion(link,new Set(seen)));
             if(dependencies.some(value=>!value))return;
@@ -148,7 +158,7 @@ export class BackgroundRoundReader {
             if(owned.some(c=>!c.reported||c.ambiguous))return;
             if(!owned.length&&dependencies.length)return {at:Math.max(...dependencies.map(d=>d!.at)),failed:dependencies.some(d=>d!.failed)};
             if(!group.reported||!group.latest||scopes.some(s=>s.rootId===root&&(group.latest!.id===s.anchorId||group.latest!.id===s.waitingReplyId&&!group.forwarded)))return;
-            return {at:Math.max(group.idle.createdAt,...dependencies.map(d=>d!.at)),failed:group.idle.outcome!=='succeeded'||dependencies.some(d=>d!.failed)};
+            return {at:Math.max(group.idle?.createdAt??group.finalBoundaryAt!,...dependencies.map(d=>d!.at)),failed:!!group.idle&&group.idle.outcome!=='succeeded'||dependencies.some(d=>d!.failed)};
         };
         const result:BackgroundRound[]=[];
         for(const root of relevant){const key=sessionId+':'+root;if(completion(root))this.pendingRoots.delete(key);else this.pendingRoots.add(key);}
@@ -164,8 +174,8 @@ export class BackgroundRoundReader {
             const phase:BackgroundRound['phase']=closed?(closed.failed?'failed':'complete'):children.length||unresolved||group.links.size?'working':'summarizing';
             const rootKey=sessionId+':'+scope.rootId;if(closed)this.pendingRoots.delete(rootKey);else this.pendingRoots.add(rootKey);
             const text=textOf(reply),completedAt=closed?.at;
-            const version=createHash('sha256').update(JSON.stringify([scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,phase,children,completedAt,group.idle?.id])).digest('hex');
-            result.push(parseBackgroundRound({...scope,phase,text,replySealed:!!group.idle,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
+            const version=createHash('sha256').update(JSON.stringify([scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,phase,children,completedAt,group.idle?.id,group.finalBoundaryAt])).digest('hex');
+            result.push(parseBackgroundRound({...scope,phase,text,replySealed:!!group.idle||group.finalBoundaryAt!==undefined,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
                 ...(completedAt?{completedAt}:{}),orderedIds:records.map(r=>r.id),childIds:ids,children,version}));
         }
         return result;
