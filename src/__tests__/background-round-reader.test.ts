@@ -171,6 +171,40 @@ test('a newly observed continuation outside the cached prefix rereads enough nat
     const result=(await reader.read(f.backend,[scope,other]))[1];expect(result).toMatchObject({phase:'complete',replyId:'msg_anchorB',text:'Progress requested'});
 });
 
+test('history discovery can add an older independent prompt outside a warm cache without starving newer tasks',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader();
+    f.rows().unshift(f.record('msg_old','user'),f.assistant('msg_oldStart','Old task','ses_old'),f.assistant('msg_oldAnchor','Old waiting'),f.record('msg_oldIdle','idle',{outcome:'succeeded'}));
+    f.active({ses_childA:'running',ses_old:'running'});await reader.read(f.backend,[scope]);
+    const old={...scope,rootId:'msg_old',anchorId:'msg_oldAnchor'};
+    const first=await reader.read(f.backend,[old,scope]);expect(first.map(r=>r.rootId)).toEqual(['msg_old','msg_A']);
+    expect((await reader.read(f.backend,[old,scope])).map(r=>r.phase)).toEqual(['working','working']);
+});
+
+test('a canonical user reply stays attached to its child when another task report steers into the same user frame',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader(),b={...scope,rootId:'msg_B',anchorId:'msg_anchorB'},bindings=new Map([['msg_anchorB','msg_B']]);
+    f.push(f.record('msg_B','user'),f.assistant('msg_startB','Starting B','ses_childB'),f.report('msg_reportA','ses_childA'),
+        f.assistant('msg_reviewA','Review A','ses_reviewA'),f.assistant('msg_anchorB','B response; work continues'),f.record('msg_idleB','idle',{outcome:'succeeded'}));
+    f.active({ses_childB:'running',ses_reviewA:'running'});
+    const initial=await reader.read(f.backend,[scope,b],bindings);
+    expect(initial[1]).toMatchObject({phase:'working',replyId:'msg_anchorB',text:'B response; work continues',children:[{sessionId:'ses_childB'}]});
+    expect(reader.messageRoot('ses_parent','msg_anchorB')).toBe('msg_B');expect(reader.messageRoot('ses_parent','msg_reviewA')).toBe('msg_A');
+    f.push(f.report('msg_reviewDone','ses_reviewA'),f.assistant('msg_finalA','A result'),f.record('msg_idleFinalA','idle',{outcome:'succeeded'}));f.active({ses_childB:'running'});
+    expect((await reader.read(f.backend,[scope,b],bindings))[1]).toMatchObject({phase:'working',text:'B response; work continues'});
+    f.push(f.report('msg_reportB','ses_childB'),f.assistant('msg_finalB','B result'),f.record('msg_idleFinalB','idle',{outcome:'succeeded'}));f.active({});
+    expect((await reader.read(f.backend,[scope,{...b,waitingReplyId:b.anchorId}],bindings))[1]).toMatchObject({phase:'complete',replyId:'msg_finalB',text:'B result'});
+});
+
+test('canonical anchor hints cannot bridge another user turn or an unauthenticated Supervisor alert',async()=>{
+    for(const input of ['user','synthetic']){
+        const f=fixture(),b={...scope,rootId:'msg_B',anchorId:'msg_anchorB'},reader=new BackgroundRoundReader();
+        f.push(f.record('msg_B','user'),f.assistant('msg_startB','B work','ses_childB'),
+            f.record('msg_foreignInput',input,input==='synthetic'?{metadata:{source:'supervisor'}}:{}),
+            f.assistant('msg_anchorB','Foreign reply'),f.record('msg_lastIdle','idle',{outcome:'succeeded'}));
+        f.active({ses_childA:'running',ses_childB:'running'});
+        expect(await reader.read(f.backend,[b],new Map([['msg_anchorB','msg_B']]))).toEqual([]);
+    }
+});
+
 test('a read started before service invalidation cannot repopulate routing ownership',async()=>{
     const f=fixture(),reader=new BackgroundRoundReader();let release!:()=>void;
     const gate=new Promise<void>(resolve=>{release=resolve;});

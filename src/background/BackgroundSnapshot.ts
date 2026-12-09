@@ -1,7 +1,19 @@
 import type { SessionMessage } from '../changes/ChangeListInjection';
 import { goalRootPosition } from '../goal/GoalRootProtocol';
-import { backgroundKey, parseBackgroundRound, type BackgroundRound } from './BackgroundProtocol';
+import { backgroundKey, parseBackgroundRound, type BackgroundRound, type BackgroundScope } from './BackgroundProtocol';
 interface Snapshot {sessionId?:string;sessionData?:{messages?:SessionMessage[];segments?:unknown[];meta?:Record<string,unknown>}}
+export function visibleBackgroundAnchor(snapshot:unknown,scope:BackgroundScope):boolean{
+    const doc=snapshot as Snapshot|null,data=doc?.sessionData;
+    const root=data?.messages?.find(m=>m.id===scope.rootId),anchor=data?.messages?.find(m=>m.id===scope.anchorId);
+    return doc?.sessionId===scope.sessionId&&root?.role==='user'&&anchor?.role==='assistant'&&
+        [scope.rootId,scope.anchorId].every(id=>!JSON.stringify(data?.segments||[]).includes(JSON.stringify(id))&&
+            (!Array.isArray(data?.meta?.timelineMessageIds)||data.meta.timelineMessageIds.includes(id))&&
+            !(Array.isArray(data?.meta?.segmentBackingMessageIds)&&data.meta.segmentBackingMessageIds.includes(id)));
+}
+export function canonicalBackgroundAnchor(snapshot:unknown,scope:BackgroundScope):boolean{
+    const anchor=(snapshot as Snapshot|null)?.sessionData?.messages?.find(m=>m.id===scope.anchorId);
+    return visibleBackgroundAnchor(snapshot,scope)&&(anchor?.meta?.parentID||anchor?.meta?.parentId||anchor?.meta?.parentClientMessageId)===scope.rootId;
+}
 /** A visible, still-owned root is retryable; hidden/reverted roots remain retired. */
 export function retryBackgroundPublication(snapshot:unknown,round:BackgroundRound):boolean{
     const doc=snapshot as Snapshot|null,data=doc?.sessionData;

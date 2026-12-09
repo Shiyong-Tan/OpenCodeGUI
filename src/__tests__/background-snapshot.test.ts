@@ -1,4 +1,4 @@
-import { applyBackgroundRound, preserveBackgroundRounds, retryBackgroundPublication } from '../background/BackgroundSnapshot';
+import { applyBackgroundRound, preserveBackgroundRounds, retryBackgroundPublication, canonicalBackgroundAnchor } from '../background/BackgroundSnapshot';
 import { preserveGoalReplySuffix } from '../goal/GoalReplySnapshot';
 import { SnapshotStore } from '../history/SnapshotStore';
 import type { BackgroundRound } from '../background/BackgroundProtocol';
@@ -21,6 +21,15 @@ test('a visible owner with an unknown native suffix retries without weakening or
     expect(applyBackgroundRound(old,round)).toBe(old);expect(retryBackgroundPublication(old,round)).toBe(true);
     expect(retryBackgroundPublication({...old,sessionData:{...old.sessionData,segments:[{stableId:'msg_anchorA'}]}},round)).toBe(false);
     expect(retryBackgroundPublication({...old,sessionData:{...old.sessionData,segments:[{stableId:round.replyId}]}},round)).toBe(false);
+});
+
+test('canonical anchor hints require the persisted user parent and reject hidden or foreign bindings',()=>{
+    const old=snapshot(),scope={sessionId:round.sessionId,rootId:round.rootId,anchorId:round.anchorId};
+    expect(canonicalBackgroundAnchor(old,scope)).toBe(false);
+    const owned={...old,sessionData:{...old.sessionData,messages:old.sessionData.messages.map(m=>m.id===scope.anchorId?{...m,meta:{...m.meta,parentID:scope.rootId}}:m)}};
+    expect(canonicalBackgroundAnchor(owned,scope)).toBe(true);
+    expect(canonicalBackgroundAnchor({...owned,sessionData:{...owned.sessionData,segments:[{stableId:scope.rootId}]}},scope)).toBe(false);
+    expect(canonicalBackgroundAnchor(owned,{...scope,rootId:'msg_B'})).toBe(false);
 });
 test('a verified later final is a separate backing record; sealed text, newer prompts and undo remain unchanged',()=>{
     const old=snapshot(),next=applyBackgroundRound(old,round) as ReturnType<typeof snapshot>;

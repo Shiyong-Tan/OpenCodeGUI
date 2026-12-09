@@ -22,7 +22,7 @@ export class BackgroundRoundReader {
     messageRoot(session:string,id:string) { return this.messageRoots.get(session+':'+id); }
     clearRouting(){this.epoch++;this.pendingRoots.clear();this.reportRoots.clear();this.messageRoots.clear();this.changeProofs.clear();}
     private readonly cache=new WeakMap<V2Backend,Map<string,BackendMessage[]>>();
-    async read(backend:V2Backend, scopes:BackgroundScope[]):Promise<BackgroundRound[]> {
+    async read(backend:V2Backend, scopes:BackgroundScope[],canonicalAnchors:ReadonlyMap<string,string>=new Map()):Promise<BackgroundRound[]> {
         const epoch=this.epoch;
         if(!scopes.length||scopes.length>32)return [];
         scopes=scopes.map(parseBackgroundScope);const sessionId=scopes[0].sessionId;
@@ -30,6 +30,16 @@ export class BackgroundRoundReader {
         const parent=await backend.sessions.getSession(sessionId);
         if(parent.id!==sessionId||directoryKey(parent.location.directory)!==directoryKey(backend.transport.connection.directory))throw Error('Background workspace mismatch');
         const records=await this.records(backend,sessionId,scopes.map(s=>s.rootId));
+        const anchorBindings=new Map<string,string>();
+        for(const scope of scopes){
+            if(canonicalAnchors.get(scope.anchorId)!==scope.rootId)continue;
+            const start=records.findIndex(r=>r.id===scope.rootId&&r.kind==='user'),end=records.findIndex(r=>r.id===scope.anchorId&&r.kind==='assistant');
+            // A native completion can steer into an already running user frame.
+            // The persisted foreground reply remains that user's anchor; task
+            // tools still belong to the notification's original invocation.
+            if(start<0||end<=start||records.slice(start+1,end).some(r=>r.kind==='user'||r.kind==='idle'))continue;
+            if(records.slice(end+1).find(r=>['assistant','user','idle'].includes(r.kind))?.kind==='idle')anchorBindings.set(scope.anchorId,scope.rootId);
+        }
         const roots=new Set(scopes.map(s=>s.rootId)),owners=new Map<string,string>(),calls=new Map<string,Invocation>(),invocations=new Map<string,Invocation>();
         const groups=new Map<string,{latest?:BackendMessage;lastAssistant?:string;idle?:BackendMessage;reported:boolean;forwarded?:boolean;children:Set<string>;links:Set<string>}>();
         const ensureGroup=(root:string)=>{let group=groups.get(root);if(!group){group={reported:false,children:new Set(),links:new Set()};groups.set(root,group);}return group;};
@@ -42,9 +52,11 @@ export class BackgroundRoundReader {
         };
         let inputId:string|undefined;
         let owner:string|undefined;
+        let lastAssistant:string|undefined,unverifiedAlert=false;
         for(const record of records){
-            if(record.kind==='user'){owner=record.id;inputId=record.id;ensureGroup(owner);}
+            if(record.kind==='user'){owner=record.id;inputId=record.id;ensureGroup(owner);lastAssistant=undefined;unverifiedAlert=false;}
             if(record.kind==='synthetic'){
+                lastAssistant=undefined;
                 inputId=record.id;
                 const meta=record.native.metadata as Record<string,unknown>|undefined;
                 const call=meta?.source==='subagent'&&typeof meta.childID==='string'?calls.get(meta.childID):undefined;
@@ -56,16 +68,22 @@ export class BackgroundRoundReader {
                     if(receipt&&receipt.parentSessionId===sessionId&&receipt.messageId===record.id&&invocation&&!invocation.ambiguous&&invocation.rootId===receipt.rootId&&invocation.childId===receipt.childSessionId){
                         owner=receipt.rootId;const group=groups.get(owner);if(group){group.lastAssistant=undefined;group.idle=undefined;}
                     }
+                    if(!owner)unverifiedAlert=true;
                 }
                 if(call&&owner){const terminal=['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta?.state));if(terminal)call.reported=true;const g=groups.get(owner);if(g){g.reported ||= terminal;g.lastAssistant=undefined;g.idle=undefined;}}
             }
             const group=owner?groups.get(owner):undefined;
-            if(!owner)continue;
-            owners.set(record.id,owner);if(inputId)parents.set(record.id,inputId);
+            const binding=!unverifiedAlert?anchorBindings.get(record.id):undefined;
+            const displayOwner=binding||owner,displayGroup=displayOwner?groups.get(displayOwner):undefined;
+            if(record.kind==='idle')for(const g of groups.values())if(lastAssistant&&g.latest?.id===lastAssistant&&g.lastAssistant===lastAssistant)g.idle=record;
+            if(!displayOwner)continue;
+            owners.set(record.id,displayOwner);if(binding||inputId)parents.set(record.id,binding||inputId!);
             if(record.kind==='assistant'){
-                if(group)group.lastAssistant=record.id;
-                if(group&&textOf(record).trim()){group.latest=record;group.idle=undefined;}
+                lastAssistant=record.id;
+                if(displayGroup)displayGroup.lastAssistant=record.id;
+                if(displayGroup&&textOf(record).trim()){displayGroup.latest=record;displayGroup.idle=undefined;}
                 for(const tool of record.tools){
+                    if(!owner)continue;
                     if(completedLegacyChild(tool))completedLegacyRoots.add(owner);
                     const childId=backgroundChild(tool);if(!childId)continue;
                     const key=record.id+':'+tool.callId,old=calls.get(childId);
@@ -86,8 +104,7 @@ export class BackgroundRoundReader {
                     calls.set(childId,invocation);invocations.set(key,invocation);group?.children.add(childId);
                 }
             }
-            if(scopes.some(s=>s.anchorId===record.id))pendingAtAnchor.set(record.id,pending(owner));
-            if(group&&record.kind==='idle'&&group.latest?.id===group.lastAssistant)group.idle=record;
+            for(const scope of scopes)if(scope.anchorId===record.id)pendingAtAnchor.set(record.id,pending(scope.rootId));
         }
         const relevant=new Set(roots),queue=[...roots];
         for(let i=0;i<queue.length;i++)for(const link of groups.get(queue[i])?.links||[])if(!relevant.has(link)){relevant.add(link);queue.push(link);}
@@ -169,7 +186,10 @@ export class BackgroundRoundReader {
         }
         if(!found)throw Error('Background transcript continuity unavailable');
         const records=boundary?[...old!.slice(0,-1),...incoming.reverse()]:incoming.reverse();
-        if(!roots.every(id=>records.some(r=>r.id===id)))throw Error('Background root proof unavailable');
+        if(!roots.every(id=>records.some(r=>r.id===id))){
+            if(boundary){cache.delete(sessionId);return this.records(backend,sessionId,roots);}
+            throw Error('Background root proof unavailable');
+        }
         if(boundary&&!backgroundPrefixProven(records)){cache.delete(sessionId);return this.records(backend,sessionId,roots);}
         if(records.length>4096)throw Error('Background retained proof bound');
         cache.delete(sessionId);cache.set(sessionId,records);while(cache.size>8)cache.delete(cache.keys().next().value!);

@@ -59,6 +59,16 @@ test('an observed working task disappearing from one read is not silently forgot
     expect(f.host.notify).toHaveBeenCalledTimes(1);f.monitor.dispose();
 });
 
+test('foreground anchor hints survive reload, while unproven history discoveries do not supply them',async()=>{
+    const f=fixture();await f.monitor.track(scope);await f.monitor.tick();
+    expect(f.host.read).toHaveBeenCalledWith([scope],new Map([[scope.anchorId,scope.rootId]]));
+    const saved=f.host.save.mock.calls.at(-1)![0];f.monitor.dispose();
+    const restored=fixture(saved);await restored.monitor.tick();
+    expect(restored.host.read).toHaveBeenCalledWith([scope],new Map([[scope.anchorId,scope.rootId]]));restored.monitor.dispose();
+    const history=fixture();await history.monitor.track(scope,false);history.host.read.mockResolvedValue([]);await history.monitor.tick();
+    expect(history.host.read).toHaveBeenCalledWith([scope],new Map());history.monitor.dispose();
+});
+
 test('an old file-settlement HTTP 400 cannot block newer finals, and failures are coalesced per task',async()=>{
     const f=fixture(),other={...scope,rootId:'msg_B',anchorId:'msg_anchorB'};
     const a=round('complete'),b={...a,...other,replyId:'msg_resultB'};

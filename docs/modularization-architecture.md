@@ -17,12 +17,25 @@ Each monitor tick publishes all available replies before attempting file/Git
 settlement. Publication and settlement failures are isolated and coalesced per
 scope, so an obsolete task's file error cannot starve another prompt's final.
 Windows child directories compare normalized separators, casing and trailing
-slashes. Startup logs identify the `user-boundaries-isolated-settlement-v1` build.
+slashes. Startup logs identify the `canonical-background-anchor-v2` build.
 Legacy blocking `supervisor_dispatch` returns with structured
 `event=completed / phase=terminal` are already delivered work, not pending native
 invocations. History recovery closes their stale background projection against
 the original sealed reply and idle record; it does not await a native child
 notification that this legacy route never emits. This is not process-stop proof.
+
+Discovering an older root outside a warm transcript cache triggers a bounded fresh
+prefix proof, rather than repeatedly rejecting the same narrow cache. Foreground
+finalization checkpoints retain their explicit user/reply anchor hint across
+reload (including old foreground checkpoints marked pending). History discoveries
+cannot create that hint; accepted native observations or an explicit persisted
+parent binding can establish it. Snapshot visibility is rechecked before use.
+The native reader additionally proves a single user frame without an intervening
+user/idle and with the anchor immediately preceding its terminal idle. This lets
+another task's native completion steer into that frame without stealing the
+canonical user reply. Tool invocations retain their original notification owner;
+unsigned Supervisor alerts cannot authorize a new anchor. No text/position/clock
+heuristic invents prompt identity, and the foreground turn is never reopened.
 
 `BackgroundRoundMonitor` publishes/announces final replies immediately, retaining
 a separate settlement checkpoint until workspace writers are idle. Foreground

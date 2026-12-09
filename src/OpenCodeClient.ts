@@ -5468,11 +5468,11 @@ export class OpenCodeClient {
         this.nativeChangeSettlement=work;return work;
     }
     public get supportsIndependentBackgroundTasks(): boolean { return !!this.nativeBackend; }
-    public async readBackgroundRounds(scopes: BackgroundScope[]) {
+    public async readBackgroundRounds(scopes: BackgroundScope[], canonicalAnchors:ReadonlyMap<string,string>=new Map()) {
         const binding = this.protocolBinding;
         if (!binding) throw new Error('OpenCode service is not connected.');
         if (!binding.native) return [];
-        const result = await this.backgroundReader.read(binding.native, scopes);
+        const result = await this.backgroundReader.read(binding.native, scopes,canonicalAnchors);
         if (binding !== this.protocolBinding || !binding.isCurrent()) throw new Error('Background service changed.');
         return result;
     }

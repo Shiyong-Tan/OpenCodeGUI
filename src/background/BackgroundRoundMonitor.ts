@@ -1,7 +1,7 @@
 import { backgroundKey, parseBackgroundScope, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
-interface Checkpoint { scope:BackgroundScope; version?:string; pending:boolean; notified?:string; observed?:boolean }
+interface Checkpoint { scope:BackgroundScope; version?:string; pending:boolean; notified?:string; observed?:boolean; anchorVerified?:boolean }
 export interface BackgroundMonitorHost {
-    read(scopes:BackgroundScope[]):Promise<BackgroundRound[]>;
+    read(scopes:BackgroundScope[],canonicalAnchors?:ReadonlyMap<string,string>):Promise<BackgroundRound[]>;
     publish(round:BackgroundRound):Promise<boolean|'unread'|'retry'>;
     load():unknown; save(value:Checkpoint[]):Promise<void>;
     notify(round:BackgroundRound):void;
@@ -20,7 +20,7 @@ export class BackgroundRoundMonitor {
     constructor(private readonly host:BackgroundMonitorHost){
         const stored=host.load();if(Array.isArray(stored))for(const v of stored.slice(-32))try{
             const scope=parseBackgroundScope(v.scope);this.entries.set(backgroundKey(scope),{scope,pending:v.pending===true,notified:typeof v.notified==='string'?v.notified:undefined,
-                observed:v.observed===true||typeof v.version==='string'&&/^[a-f0-9]{64}$/.test(v.version)});
+                observed:v.observed===true||typeof v.version==='string'&&/^[a-f0-9]{64}$/.test(v.version),anchorVerified:v.anchorVerified===true||v.pending===true});
         }catch{/* Restore routing hints only; reads must re-prove native ownership. */}
         if(this.entries.size)this.schedule();
     }
@@ -28,7 +28,7 @@ export class BackgroundRoundMonitor {
         scope=parseBackgroundScope(scope);const key=backgroundKey(scope);
         if(this.entries.has(key))return;
         if(this.entries.size>=32){this.host.log('EXT: background.track.blocked | reason=capacity');return;}
-        this.entries.set(key,{scope,pending});try{await this.persist();}finally{this.schedule(0);}
+        this.entries.set(key,{scope,pending,anchorVerified:pending});try{await this.persist();}finally{this.schedule(0);}
     }
     hasSession(sessionId:string){return [...this.entries.values()].some(e=>e.scope.sessionId===sessionId);}
     private schedule(delay=3000){if(this.disposed||this.timer)return;this.timer=setTimeout(()=>{this.timer=undefined;void this.tick();},delay);this.timer.unref?.();}
@@ -40,7 +40,8 @@ export class BackgroundRoundMonitor {
                 if(this.disposed)return;
                 const entries=[...this.entries.values()].filter(e=>e.scope.sessionId===sessionId);
                 try{
-                    const rounds=await this.host.read(entries.map(e=>e.scope));if(this.disposed)return;this.errors.delete(sessionId);
+                    const anchors=new Map(entries.filter(e=>e.anchorVerified).map(e=>[e.scope.anchorId,e.scope.rootId]));
+                    const rounds=await this.host.read(entries.map(e=>e.scope),anchors);if(this.disposed)return;this.errors.delete(sessionId);
                     const settlements:Array<{entry:Checkpoint;round?:BackgroundRound}>=[];
                     for(const entry of entries){
                         const key=backgroundKey(entry.scope),round=rounds.find(r=>backgroundKey(r)===key);
@@ -55,7 +56,7 @@ export class BackgroundRoundMonitor {
                             const published=await this.host.publish(round);unread=published==='unread';
                             if(published==='retry'){entry.observed=true;this.defer(key,sessionId,'snapshot-publication-deferred');continue;}
                             if(!published) {this.entries.delete(key);continue;}
-                            this.blocked.delete(key);entry.observed=true;
+                            this.blocked.delete(key);entry.observed=true;entry.anchorVerified=true;
                             if(this.disposed)return;
                             this.host.log(`EXT: background.round | sessionId=${sessionId} | anchorId=${round.anchorId} | replyId=${round.replyId} | phase=${round.phase}`);
                             entry.version=round.version;

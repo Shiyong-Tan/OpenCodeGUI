@@ -1,5 +1,5 @@
 import { BackgroundRoundMonitor } from './background/BackgroundRoundMonitor';
-import { applyBackgroundRound, retryBackgroundPublication } from './background/BackgroundSnapshot';
+import { applyBackgroundRound, retryBackgroundPublication, canonicalBackgroundAnchor, visibleBackgroundAnchor } from './background/BackgroundSnapshot';
 import type { BackgroundRound, BackgroundScope } from './background/BackgroundProtocol';
 import { supervisorRecoveryCandidate } from './supervisor/SupervisorHistoryRecovery';
 import { appendGoalReply, preserveGoalReplySuffix } from './goal/GoalReplySnapshot';
@@ -671,10 +671,17 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             const scope={sessionId:identity.sessionId,rootId:identity.rootUserMessageId||identity.userMessageId,anchorId:identity.assistantMessageId};
             // Prove notification routing before releasing this turn to another prompt.
             let background:BackgroundRound[]|undefined;
-            try { background=await this.client.readBackgroundRounds([scope]); }
+            try { background=await this.readBackgroundScopes([scope],new Map([[scope.anchorId,scope.rootId]])); }
             finally { if(!background||background.some(r=>r.phase==='working'||r.phase==='summarizing'||r.replyId!==scope.anchorId)||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope); }
         }
         catch(error) { this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`); }
+    }
+    private async readBackgroundScopes(scopes:BackgroundScope[],foregroundAnchors:ReadonlyMap<string,string>=new Map()){
+        const snapshots=new Map<string,unknown>();
+        for(const session of new Set(scopes.map(s=>s.sessionId)))snapshots.set(session,(await this.readSnapshot(session))?.obj);
+        const anchors=new Map(scopes.filter(s=>canonicalBackgroundAnchor(snapshots.get(s.sessionId),s)||
+            foregroundAnchors.get(s.anchorId)===s.rootId&&visibleBackgroundAnchor(snapshots.get(s.sessionId),s)).map(s=>[s.anchorId,s.rootId]));
+        return this.client.readBackgroundRounds(scopes,anchors);
     }
     private async settleBackgroundPromptChanges(scope:BackgroundScope&{replyId?:string}):Promise<boolean>{
         const visible=async()=>{
@@ -4785,7 +4792,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=user-boundaries-isolated-settlement-v1`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=canonical-background-anchor-v2`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -4840,7 +4847,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 source => this.supervisorRounds!.accepts(source));
         }
         this.backgroundRounds = new BackgroundRoundMonitor({
-            read: scopes => this.client.readBackgroundRounds(scopes),
+            read: (scopes,anchors) => this.readBackgroundScopes(scopes,anchors),
             load: () => this._context.workspaceState?.get('nativeBackgroundScopes.v1'),
             save: value => Promise.resolve(this._context.workspaceState?.update('nativeBackgroundScopes.v1', value)),
             log: message => this.uiDebugChannel.appendLine(message),
