@@ -2,6 +2,25 @@ import type { SessionMessage } from '../changes/ChangeListInjection';
 import { goalRootPosition } from '../goal/GoalRootProtocol';
 import { backgroundKey, parseBackgroundRound, type BackgroundRound } from './BackgroundProtocol';
 interface Snapshot {sessionId?:string;sessionData?:{messages?:SessionMessage[];segments?:unknown[];meta?:Record<string,unknown>}}
+/** A visible, still-owned root is retryable; hidden/reverted roots remain retired. */
+export function retryBackgroundPublication(snapshot:unknown,round:BackgroundRound):boolean{
+    const doc=snapshot as Snapshot|null,data=doc?.sessionData;
+    const backing=data?.meta?.segmentBackingMessageIds;
+    return doc?.sessionId===round.sessionId&&[round.rootId,round.anchorId].every(id=>data?.messages?.some(m=>m.id===id))&&
+        [round.rootId,round.anchorId,round.replyId].every(id=>
+        !JSON.stringify(data?.segments||[]).includes(JSON.stringify(id))&&!(Array.isArray(backing)&&backing.includes(id)));
+}
+function replyPosition(timeline:string[],messages:SessionMessage[],round:BackgroundRound):number|undefined{
+    const root={sessionId:round.sessionId,goalId:round.anchorId,id:round.replyId,text:round.text,createdAt:round.createdAt,orderedIds:round.orderedIds,genesis:false};
+    const position=goalRootPosition(timeline,root);if(position!==undefined)return position;
+    // Internal file cards have no native message identity. Preserve them in place
+    // without treating a trailing card as an unknown native conversation suffix.
+    const cards=new Set(messages.filter(m=>m.role==='system'&&m.meta?.kind==='changeList'&&m.id&&!m.id.startsWith('msg_')).map(m=>m.id!));
+    if(!cards.size)return;
+    const nativeTimeline=timeline.filter(id=>!cards.has(id)),nativePosition=goalRootPosition(nativeTimeline,root);
+    if(nativePosition===undefined)return;
+    return nativePosition<nativeTimeline.length?timeline.indexOf(nativeTimeline[nativePosition]):timeline.length;
+}
 export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound):unknown{
     const round=parseBackgroundRound(value),doc=snapshot as Snapshot|null,data=doc?.sessionData;
     if(doc?.sessionId!==round.sessionId||!Array.isArray(data?.messages))return snapshot;
@@ -20,7 +39,7 @@ export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound):unk
     if(round.completedAt&&round.replyId!==round.anchorId&&!messages.some(m=>m.id===round.replyId)){
         if(JSON.stringify(data.segments||[]).includes(JSON.stringify(round.replyId))||
             Array.isArray(data.meta?.segmentBackingMessageIds)&&data.meta.segmentBackingMessageIds.includes(round.replyId))return snapshot;
-        const position=goalRootPosition(timeline,{sessionId:round.sessionId,goalId:round.anchorId,id:round.replyId,text:round.text,createdAt:round.createdAt,orderedIds:round.orderedIds,genesis:false});
+        const position=replyPosition(timeline,messages,round);
         if(position===undefined)return snapshot;
         nextTimeline=[...timeline];nextTimeline.splice(position,0,round.replyId);
         messages=[...messages,{id:round.replyId,role:'assistant',text:round.text,meta:{isThinking:false,timeCreated:round.createdAt,timeCompleted:round.completedAt,

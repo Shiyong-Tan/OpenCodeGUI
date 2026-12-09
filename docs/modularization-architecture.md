@@ -7,6 +7,13 @@ verified original owner. Forwarding evidence from a delivered task to another
 running task does not acquire that task's completion dependency. Explicit user
 follow-ups to unfinished work retain their existing dependency semantics.
 
+Background delivery distinguishes a retired/hidden owner from a transient snapshot
+refusal. A previously observed scope remains monitored across a missing read or
+publication retry, including after reload; deferred reasons are logged once per
+scope/reason. Only a successful publication may notify completion. Verified final
+records can append after internal changed-file cards while native ordering and
+unknown/hidden suffix fences remain intact. This does not revive a sealed turn.
+
 `BackgroundRoundMonitor` publishes/announces final replies immediately, retaining
 a separate settlement checkpoint until workspace writers are idle. Foreground
 finalization defers Git capture when background work exists; native child writes

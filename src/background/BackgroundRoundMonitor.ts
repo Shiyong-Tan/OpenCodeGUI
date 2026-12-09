@@ -1,8 +1,8 @@
 import { backgroundKey, parseBackgroundScope, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
-interface Checkpoint { scope:BackgroundScope; version?:string; pending:boolean; notified?:string }
+interface Checkpoint { scope:BackgroundScope; version?:string; pending:boolean; notified?:string; observed?:boolean }
 export interface BackgroundMonitorHost {
     read(scopes:BackgroundScope[]):Promise<BackgroundRound[]>;
-    publish(round:BackgroundRound):Promise<boolean|'unread'>;
+    publish(round:BackgroundRound):Promise<boolean|'unread'|'retry'>;
     load():unknown; save(value:Checkpoint[]):Promise<void>;
     notify(round:BackgroundRound):void;
     settle?(round:BackgroundRound):Promise<boolean>;
@@ -15,10 +15,12 @@ export class BackgroundRoundMonitor {
     private timer:ReturnType<typeof setTimeout>|undefined;
     private saveTail:Promise<void>=Promise.resolve();
     private readonly errors=new Map<string,string>();
+    private readonly blocked=new Map<string,string>();
     private running=false;private disposed=false;
     constructor(private readonly host:BackgroundMonitorHost){
         const stored=host.load();if(Array.isArray(stored))for(const v of stored.slice(-32))try{
-            const scope=parseBackgroundScope(v.scope);this.entries.set(backgroundKey(scope),{scope,pending:v.pending===true,notified:typeof v.notified==='string'?v.notified:undefined});
+            const scope=parseBackgroundScope(v.scope);this.entries.set(backgroundKey(scope),{scope,pending:v.pending===true,notified:typeof v.notified==='string'?v.notified:undefined,
+                observed:v.observed===true||typeof v.version==='string'&&/^[a-f0-9]{64}$/.test(v.version)});
         }catch{/* Restore routing hints only; reads must re-prove native ownership. */}
         if(this.entries.size)this.schedule();
     }
@@ -41,12 +43,17 @@ export class BackgroundRoundMonitor {
                     const rounds=await this.host.read(entries.map(e=>e.scope));if(this.disposed)return;this.errors.delete(sessionId);
                     for(const entry of entries){
                         const key=backgroundKey(entry.scope),round=rounds.find(r=>backgroundKey(r)===key);
-                        if(!round){if(!this.host.settleScope||await this.host.settleScope(entry.scope))this.entries.delete(key);continue;}
+                        if(!round){
+                            if(entry.observed){this.defer(key,sessionId,'previously-observed-round-missing');continue;}
+                            if(!this.host.settleScope||await this.host.settleScope(entry.scope))this.entries.delete(key);continue;
+                        }
                         const complete=round.phase==='complete'||round.phase==='failed';
                         let unread=false;
                         if(entry.version!==round.version){
                             const published=await this.host.publish(round);unread=published==='unread';
+                            if(published==='retry'){entry.observed=true;this.defer(key,sessionId,'snapshot-publication-deferred');continue;}
                             if(!published) {this.entries.delete(key);continue;}
+                            this.blocked.delete(key);entry.observed=true;
                             if(this.disposed)return;
                             this.host.log(`EXT: background.round | sessionId=${sessionId} | anchorId=${round.anchorId} | replyId=${round.replyId} | phase=${round.phase}`);
                             entry.version=round.version;
@@ -67,5 +74,6 @@ export class BackgroundRoundMonitor {
         }finally{this.running=false;if(this.entries.size)this.schedule();}
     }
     private persist(){const value=[...this.entries.values()].map(e=>({...e,scope:{...e.scope}}));const write=this.saveTail.catch(()=>undefined).then(()=>this.host.save(value));this.saveTail=write;return write;}
+    private defer(key:string,sessionId:string,reason:string){if(this.blocked.get(key)===reason)return;this.blocked.set(key,reason);this.host.log(`EXT: background.delivery.deferred | sessionId=${sessionId} | scope=${key} | reason=${reason}`);}
     dispose(){this.disposed=true;if(this.timer)clearTimeout(this.timer);this.timer=undefined;}
 }

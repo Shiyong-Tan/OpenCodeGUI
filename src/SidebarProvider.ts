@@ -1,5 +1,5 @@
 import { BackgroundRoundMonitor } from './background/BackgroundRoundMonitor';
-import { applyBackgroundRound } from './background/BackgroundSnapshot';
+import { applyBackgroundRound, retryBackgroundPublication } from './background/BackgroundSnapshot';
 import type { BackgroundRound, BackgroundScope } from './background/BackgroundProtocol';
 import { supervisorRecoveryCandidate } from './supervisor/SupervisorHistoryRecovery';
 import { appendGoalReply, preserveGoalReplySuffix } from './goal/GoalReplySnapshot';
@@ -4846,16 +4846,17 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             settle: round => this.settleBackgroundPromptChanges(round),
             settleScope: scope => this.settleBackgroundPromptChanges(scope),
             publish: async round => {
-                let accepted = false, unread = false;
+                let accepted = false, unread = false, retry = false;
                 await this.getSnapshotStore().updateAtomic(round.sessionId, snapshot => {
                     const before = snapshot as {sessionData?:{messages?:Array<{id?:string}>}};
                     unread = !!round.completedAt && round.replyId !== round.anchorId && !before?.sessionData?.messages?.some(m => m.id === round.replyId);
                     const next = applyBackgroundRound(snapshot, round) as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}};
                     accepted = next?.sessionData?.meta?.backgroundRounds?.some(r => r.anchorId === round.anchorId && r.version === round.version) === true;
+                    retry = !accepted && retryBackgroundPublication(snapshot,round);
                     return next;
                 });
                 if (accepted) this._view?.webview.postMessage({type:'backgroundRound',sessionId:round.sessionId,round});
-                return accepted ? unread ? 'unread' : true : false;
+                return accepted ? unread ? 'unread' : true : retry ? 'retry' : false;
             },
             notify: round => {
                 const message = round.phase === 'complete' ? 'OpenCode: A background task has a final result. Open its conversation to view it.' : 'OpenCode: A background task ended with an error. Open its conversation for details.';

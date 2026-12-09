@@ -1,4 +1,4 @@
-import { applyBackgroundRound, preserveBackgroundRounds } from '../background/BackgroundSnapshot';
+import { applyBackgroundRound, preserveBackgroundRounds, retryBackgroundPublication } from '../background/BackgroundSnapshot';
 import { preserveGoalReplySuffix } from '../goal/GoalReplySnapshot';
 import { SnapshotStore } from '../history/SnapshotStore';
 import type { BackgroundRound } from '../background/BackgroundProtocol';
@@ -7,6 +7,21 @@ const round:BackgroundRound={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anch
     version:'a'.repeat(64),childIds:['ses_childA'],children:[],orderedIds:['msg_A','msg_anchorA','msg_B','msg_resultB','msg_reportA','msg_resultA','msg_idleA']};
 const snapshot=()=>({sessionId:'ses_A',sessionData:{messages:[{id:'msg_A',role:'user',text:'Make PPT'},{id:'msg_anchorA',role:'assistant',text:'Working in background',meta:{isThinking:false}},
     {id:'msg_B',role:'user',text:'Another task'},{id:'msg_resultB',role:'assistant',text:'B final'}],segments:[{stableId:'unrelated-undo'}],meta:{timelineMessageIds:['msg_A','msg_anchorA','msg_B','msg_resultB']}}});
+
+test('a trailing changed-files card does not reject a verified background final or move existing messages',()=>{
+    const base=snapshot(),card={id:'system:changeList:commitB',role:'system',text:'',meta:{kind:'changeList',files:['q15_maps.py']}};
+    const old={...base,sessionData:{...base.sessionData,messages:[...base.sessionData.messages,card],meta:{timelineMessageIds:[...base.sessionData.meta.timelineMessageIds,card.id]}}};
+    const next=applyBackgroundRound(old,round) as typeof old;
+    expect(next).not.toBe(old);expect(next.sessionData.messages.slice(0,-1)).toEqual(old.sessionData.messages);
+    expect(next.sessionData.meta.timelineMessageIds).toEqual([...old.sessionData.meta.timelineMessageIds,round.replyId]);
+});
+
+test('a visible owner with an unknown native suffix retries without weakening ordering or hidden-root fences',()=>{
+    const old=snapshot();old.sessionData.meta.timelineMessageIds.push('msg_unproven');
+    expect(applyBackgroundRound(old,round)).toBe(old);expect(retryBackgroundPublication(old,round)).toBe(true);
+    expect(retryBackgroundPublication({...old,sessionData:{...old.sessionData,segments:[{stableId:'msg_anchorA'}]}},round)).toBe(false);
+    expect(retryBackgroundPublication({...old,sessionData:{...old.sessionData,segments:[{stableId:round.replyId}]}},round)).toBe(false);
+});
 test('a verified later final is a separate backing record; sealed text, newer prompts and undo remain unchanged',()=>{
     const old=snapshot(),next=applyBackgroundRound(old,round) as ReturnType<typeof snapshot>;
     expect(next.sessionData.messages.slice(0,4)).toEqual(old.sessionData.messages);expect(next.sessionData.segments).toBe(old.sessionData.segments);

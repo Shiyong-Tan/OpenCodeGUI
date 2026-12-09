@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Retry background final delivery after a transient snapshot refusal or missing observation, retaining checkpoints across reload. Admit verified results after internal changed-file cards without relaxing native message ordering or hidden-message boundaries.
+
 - Finish delivered replies when they only forward evidence to another prompt's running task, while preserving explicit follow-up dependencies.
 - Keep background file changes and internal undo commits with their original prompt; defer capture until workspace writers are idle and retain settlement checkpoints across reloads.
 - Support out-of-order prompt commits in selective Undo/Restore. Show shared files with an ownership explanation and block independent/forced Undo when their provenance cannot be separated safely.

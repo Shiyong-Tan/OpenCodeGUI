@@ -5,7 +5,7 @@ const round=(phase:BackgroundRound['phase']='working'):BackgroundRound=>({...sco
     text:phase==='working'?'Working':'Ready',createdAt:100,observedAt:200,version:(phase==='working'?'a':'b').repeat(64),orderedIds:['msg_root','msg_anchor','msg_result'],childIds:['ses_child'],children:[],...(phase==='working'?{}:{completedAt:180})});
 beforeEach(()=>jest.useFakeTimers());afterEach(()=>{jest.clearAllTimers();jest.useRealTimers();});
 function fixture(stored:unknown=[]){
-    const host={load:()=>stored,save:jest.fn(async(_v:unknown)=>{}),read:jest.fn(async()=>[round()]),publish:jest.fn(async():Promise<boolean|'unread'>=>true),notify:jest.fn(),log:jest.fn()};
+    const host={load:()=>stored,save:jest.fn(async(_v:unknown)=>{}),read:jest.fn(async()=>[round()]),publish:jest.fn(async():Promise<boolean|'unread'|'retry'>=>true),notify:jest.fn(),log:jest.fn()};
     return {host,monitor:new BackgroundRoundMonitor(host)};
 }
 test('tracking survives an early final and sends one completion notification after the final result is published',async()=>{
@@ -42,6 +42,21 @@ test('observation failure is unknown rather than completion, and failure logging
 test('hidden or removed snapshot ownership prevents publication and notifications',async()=>{
     const f=fixture([{scope,pending:true}]);f.host.read.mockResolvedValue([round('complete')]);f.host.publish.mockResolvedValue(false);
     await f.monitor.tick();expect(f.host.notify).not.toHaveBeenCalled();expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);f.monitor.dispose();
+});
+
+test('a transient final publication rejection retains monitoring across reload and retries delivery once',async()=>{
+    const f=fixture();await f.monitor.track(scope);f.host.read.mockResolvedValue([round('complete')]);f.host.publish.mockResolvedValue('retry');
+    await f.monitor.tick();await f.monitor.tick();expect(f.host.notify).not.toHaveBeenCalled();expect(f.host.log).toHaveBeenCalledTimes(1);
+    const saved=f.host.save.mock.calls.at(-1)![0];expect(saved).toMatchObject([{observed:true}]);f.monitor.dispose();
+    const g=fixture(saved);g.host.read.mockResolvedValue([]);await g.monitor.tick();expect(g.monitor.hasSession(scope.sessionId)).toBe(true);
+    g.host.read.mockResolvedValue([round('complete')]);await g.monitor.tick();expect(g.host.notify).toHaveBeenCalledTimes(1);
+    expect(g.host.save.mock.calls.at(-1)![0]).toEqual([]);g.monitor.dispose();
+});
+
+test('an observed working task disappearing from one read is not silently forgotten',async()=>{
+    const f=fixture();await f.monitor.track(scope);await f.monitor.tick();f.host.read.mockResolvedValue([]);await f.monitor.tick();
+    expect(f.monitor.hasSession(scope.sessionId)).toBe(true);f.host.read.mockResolvedValue([round('complete')]);await f.monitor.tick();
+    expect(f.host.notify).toHaveBeenCalledTimes(1);f.monitor.dispose();
 });
 
 test('a follow-up-only bubble stops waiting without duplicating the original task completion notification',async()=>{
