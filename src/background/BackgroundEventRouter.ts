@@ -13,6 +13,7 @@ export class BackgroundEventRouter {
         foregroundRoot(sessionId:string):string|undefined;
         alertRoot?(sessionId:string,id:string):Promise<string|undefined>;
     }){}
+    private background(session:string,owner:Owner){return owner.rootId?owner.rootId!==this.host.foregroundRoot(session):owner.background;}
     async accepts(event:BackendEvent):Promise<boolean>{
         const session=event.sessionId;if(!session)return true;
         if(event.type==='session.inbox.delivered'){
@@ -20,25 +21,26 @@ export class BackgroundEventRouter {
             const epoch=this.epoch,record=await this.host.message(session,id);if(epoch!==this.epoch)return false;
             const meta=record.native.metadata as Record<string,unknown>|undefined;
             const alert=record.kind==='synthetic'&&meta?.source==='supervisor';
-            const root=alert?await this.host.alertRoot?.(session,id):record.kind==='synthetic'&&meta?.source==='subagent'&&typeof meta.childID==='string'?(this.host.messageRoot(session,id)||this.host.reportRoot(session,meta.childID)):undefined;
+            const report=record.kind==='synthetic'&&meta?.source==='subagent';
+            const root=record.kind==='user'?record.id:alert?await this.host.alertRoot?.(session,id):report&&typeof meta?.childID==='string'?(this.host.messageRoot(session,id)||this.host.reportRoot(session,meta.childID)):undefined;
             if(epoch!==this.epoch)return false;
-            const owner={rootId:root,background:alert&&!root||!!root&&root!==this.host.foregroundRoot(session),inputId:id};
-            this.inputs.set(session,owner);this.bound(this.inputs,128);return !owner.background;
+            const owner={rootId:root,background:(alert||report)&&!root,inputId:id};
+            this.inputs.set(session,owner);this.bound(this.inputs,128);return record.kind==='user'||!this.background(session,owner);
         }
         if(event.assistantMessageId){
             const key=session+':'+event.assistantMessageId;
             let owner=this.messages.get(key);
-            if(!owner){
-                const root=this.host.messageRoot(session,event.assistantMessageId);
+            const root=this.host.messageRoot(session,event.assistantMessageId);
+            if(!owner||root&&root!==owner.rootId){
                 owner=root?{rootId:root,background:root!==this.host.foregroundRoot(session),inputId:''}:this.inputs.get(session);
                 if(owner){this.messages.set(key,owner);this.bound(this.messages,4096);}
             }
-            if(owner?.background&&['text','reasoning','step','tool'].includes(event.category))return false;
+            if(owner&&this.background(session,owner)&&['text','reasoning','step','tool'].includes(event.category))return false;
         }
-        if(event.category==='execution'&&this.inputs.get(session)?.background)return false;
+        if(event.category==='execution'&&this.isBackgroundExecution(session))return false;
         return true;
     }
-    isBackgroundExecution(session:string):boolean{return this.inputs.get(session)?.background===true;}
+    isBackgroundExecution(session:string):boolean{const owner=this.inputs.get(session);return !!owner&&this.background(session,owner);}
     clear(){this.epoch++;this.inputs.clear();this.messages.clear();}
     private bound<T>(map:Map<string,T>,limit:number){while(map.size>limit)map.delete(map.keys().next().value!);}
 }

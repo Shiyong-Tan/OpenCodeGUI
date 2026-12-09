@@ -21,7 +21,9 @@ test('production error cleanup addresses A while B is visible and ignores stale 
     const remove = jest.fn();
     const context = { activeSessionId: 'B', getSessionState: jest.fn(() => session),
         removeMessageFromSession: remove, window: { __ocContinuation: { isEmptyFailedPlaceholder } } };
-    vm.runInNewContext(main.slice(start, end) + '\n}', context);
+    const guard = main.slice(main.indexOf('function shouldDropForeignAssistantUpdate'), main.indexOf('function handleAssistantMeta'));
+    const eventId = main.slice(main.indexOf('function getEventMessageId'), main.indexOf('function isSendBlockedByPendingState'));
+    vm.runInNewContext(eventId + '\n' + guard + '\n' + main.slice(start, end) + '\n}', context);
     const done = (context as unknown as { handleChatDone: (id: string, message: unknown) => void }).handleChatDone;
     done('A', { skipSnapshot: true, failedTmpKey: 'tmp:old' });
     expect(remove).not.toHaveBeenCalled();

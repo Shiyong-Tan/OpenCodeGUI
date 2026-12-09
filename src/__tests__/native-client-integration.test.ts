@@ -48,6 +48,33 @@ function harness() {
     return { client, native };
 }
 
+test('native recovery rejects explicit foreign ancestry even within the old two-second fallback window',async()=>{
+    const {client,native}=harness(),started=10000;
+    client.setCurrentTurnUserMsgId('ses_A','msg_current');client.currentTurnStartedAtBySession.set('ses_A',started);
+    expect(client.shouldReplayResyncMessage('ses_A',{id:'msg_foreign',role:'assistant',parentID:'msg_old_report',time:{created:started-1}})).toBe(false);
+    expect(client.shouldReplayResyncMessage('ses_A',{id:'msg_unknown',role:'assistant',time:{created:started}})).toBe(false);
+    expect(client.shouldReplayResyncMessage('ses_A',{id:'msg_current_reply',role:'assistant',parentID:'msg_current',time:{created:started}})).toBe(true);
+    client.turnStateBySession.set('ses_A',{assistantMessageIds:new Set(),turnMessageIds:new Set()});
+    (native as any).projection=jest.fn(async()=>({active:false,outcome:'succeeded',messages:[
+        {info:{id:'msg_foreign',role:'assistant',parentID:'msg_old_report',time:{created:started-1},finish:'stop'},parts:[]},
+        {info:{id:'msg_current_reply',role:'assistant',parentID:'msg_current',time:{created:started},finish:'stop'},parts:[]},
+    ]}));
+    client.handleClassifiedServerEvent=jest.fn();client.markTurnFinal=jest.fn();client.resolveTurnFinal=jest.fn();
+    await client.reconcileNativeExecution('ses_A');
+    expect(client.handleClassifiedServerEvent.mock.calls.every(([,payload]:any[])=>payload.info?.id!=='msg_foreign')).toBe(true);
+    expect(client.markTurnFinal).toHaveBeenCalledWith('ses_A','msg_current_reply','sse');
+});
+
+test('native content and file events retain their emitting prompt identity across delayed listeners',()=>{
+    const {client}=harness();client.setCurrentTurnUserMsgId('ses_A','msg_A');
+    const received:any[]=[];client.addChatEventListener((event:any)=>received.push(event));
+    client.emitChatEvents([{type:'text',sessionId:'ses_A',assistantMsgId:'msg_replyA',text:'A'},
+        {type:'files',sessionId:'ses_A',files:[]}]);
+    client.setCurrentTurnUserMsgId('ses_A','msg_B');
+    expect(received.map(e=>e.foregroundUserMsgId)).toEqual(['msg_A','msg_A']);
+    client.emitChatEvents([{...received[0]}]);expect(received[2].foregroundUserMsgId).toBe('msg_A');
+});
+
 test('live text and repeated mixed-content history replay append each text part exactly once', () => {
     const { client } = harness();
     client.setCurrentTurnUserMsgId('ses_A', 'msg_user');

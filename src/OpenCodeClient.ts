@@ -274,6 +274,8 @@ export type ChatEvent = {
     timeCreated?: number;
     completedAt?: number;
     lastText?: string;
+    /** Captured at emission, before asynchronous listener queues can admit another prompt. */
+    foregroundUserMsgId?: string;
     assistantMsgId?: string;
     rootUserMsgId?: string;
     appendUserMsgId?: string;
@@ -5822,8 +5824,11 @@ export class OpenCodeClient {
     private emitChatEvents(events: ChatEvent[]): void {
         if (!events.length) return;
         for (const event of events) {
+            const root = this.nativeBackend && event.sessionId && ['text', 'assistantMessageMeta', 'tool', 'toolPatch', 'files', 'diff'].includes(event.type)
+                ? this.currentTurnUserMsgIdBySession.get(event.sessionId) : undefined;
+            const ownedEvent = root && !event.foregroundUserMsgId ? { ...event, foregroundUserMsgId: root } : event;
             for (const listener of this.eventListeners) {
-                listener(event);
+                listener(ownedEvent);
             }
         }
     }
@@ -6928,6 +6933,10 @@ export class OpenCodeClient {
         const userMsgId = this.currentTurnUserMsgIdBySession.get(sessionId);
         const parentId = info?.parentID;
         if (userMsgId && parentId === userMsgId) return true;
+        // Explicit ancestry outranks temporal proximity. A previous background
+        // reply can finish milliseconds before the next prompt is admitted.
+        if (userMsgId && typeof parentId === 'string' && parentId) return false;
+        if (this.nativeBackend) return false;
         if (this.isCompactionSummaryInfo(info)) return false;
         const createdAt = info?.time?.created;
         const startedAt = this.currentTurnStartedAtBySession.get(sessionId);

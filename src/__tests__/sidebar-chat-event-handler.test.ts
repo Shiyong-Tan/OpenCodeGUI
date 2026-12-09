@@ -2,6 +2,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { handleSidebarChatEvent } from '../events/SidebarChatEventHandler';
 
+test.each(['text','assistantMessageMeta','files','tool','diff'] as const)('a queued A %s cannot mutate B after a new prompt begins',async type=>{
+  const postMessage=jest.fn(),host={client:{getCurrentTurnUserMsgId:()=> 'msg_B'},uiDebugChannel:{appendLine:jest.fn()}};
+  await handleSidebarChatEvent(host,{type,sessionId:'ses_parent',foregroundUserMsgId:'msg_A',assistantMsgId:'msg_replyA',text:'A'}, {postMessage} as never);
+  expect(postMessage).not.toHaveBeenCalled();expect(host.uiDebugChannel.appendLine).toHaveBeenCalledWith(expect.stringContaining('ASYNC_OWNER_DROP'));
+});
+
 test('retired side-question sessions cannot finalize into the ordinary conversation after temporary registry release',async()=>{
   const host={sideQuestions:{owns:(id:string)=>id==='ses_side'},smartSearchSessions:{owns:()=>false},finalizeResolvedTurn:jest.fn(),_view:{webview:{postMessage:jest.fn()}}};
   await handleSidebarChatEvent(host,{type:'turnResolved',sessionId:'ses_side',assistantMsgId:'msg_late'},host._view.webview as any);

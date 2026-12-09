@@ -1,5 +1,20 @@
 # OpenCode GUI modularization architecture
 
+Foreground resync requires explicit native user ancestry. A mismatching parent
+cannot pass a timestamp fallback; native records without proven ancestry remain
+outside the foreground replay. Notification routing retains immutable message
+ownership, reevaluates visibility against the current foreground root, and can
+replace an unknown cached route only with canonical reader proof. Unproven
+subagent notifications cannot borrow the latest user. The Webview rejects known
+foreign background metadata/chunks/finals before changing temporary bindings,
+text, timing or busy state. Buffer flushes carry their canonical assistant ID.
+Background projections remain the only delivery path for those task replies.
+Native content/tool/file events capture their foreground user identity at emission,
+before listener queues. The Sidebar rejects a queued event when that explicit
+identity differs from the active root, and the Webview rechecks it against the
+canonical user binding even before background discovery completes. Re-emission
+preserves the original identity. No observer can relabel queued A events as B.
+
 Native background file settlement uses the proven original prompt/invocation
 ownership from `BackgroundRoundReader`. `NativePromptChanges` queries inclusive
 native user-message diff ranges (never assistant, idle or synthetic IDs) and reads child ranges only for their
@@ -17,7 +32,7 @@ Each monitor tick publishes all available replies before attempting file/Git
 settlement. Publication and settlement failures are isolated and coalesced per
 scope, so an obsolete task's file error cannot starve another prompt's final.
 Windows child directories compare normalized separators, casing and trailing
-slashes. Startup logs identify the `native-child-proof-v4` build.
+slashes. Startup logs identify the `async-message-ownership-v5` build.
 Legacy blocking `supervisor_dispatch` returns with structured
 `event=completed / phase=terminal` are already delivered work, not pending native
 invocations. History recovery closes their stale background projection against

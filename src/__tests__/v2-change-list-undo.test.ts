@@ -63,6 +63,28 @@ test('out-of-order background commits support selective Undo/Restore without tou
     expect(await reloaded.undoFromMessage('ses_order','msg_peerReply',['msg_peerReply'],true)).toMatchObject({applied:false,reason:'shared-prompt-file-ownership'});
 });
 
+test('shared prompt files remain fenced across reload, including forced Undo and Restore',async()=>{
+    const parent=path.join(process.cwd(),'.lab','prompt-ownership');await fs.promises.mkdir(parent,{recursive:true});
+    const root=await fs.promises.mkdtemp(path.join(parent,'shared-undo-'));
+    const write=(file:string,text:string)=>fs.promises.writeFile(path.join(root,file),text);
+    await write('a.txt','a0');await write('shared.txt','s0');await write('unrelated.txt','user');
+    cp.execFileSync('git',['init','--quiet'],{cwd:root,windowsHide:true});
+    cp.execFileSync('git',['add','.'],{cwd:root,windowsHide:true});
+    const index=await fs.promises.readFile(path.join(root,'.git','index'));
+    const create=()=>{const engine=new GitUndoEngine(root,()=>undefined);(engine as any).capabilities={gitAvailable:true};return engine;};
+    let engine=create();expect((await engine.ensureBaselineReady('ses_shared','start')).ok).toBe(true);
+    await write('a.txt','a1');await write('shared.txt','combined A+B');
+    const result=await engine.commitPromptChanges('ses_shared','msg_A','msg_anchorA',[{type:'update',path:'a.txt'}],['shared.txt']);
+    engine=create();
+    for(const force of [false,true])expect(await engine.undoFromMessage('ses_shared','msg_A',['msg_A','msg_anchorA'],force))
+        .toMatchObject({applied:false,reason:'shared-prompt-file-ownership'});
+    expect((await engine.forceRestore('ses_shared',result.commitHash!,['shared.txt'])).applied).toBe(false);
+    expect(await fs.promises.readFile(path.join(root,'a.txt'),'utf8')).toBe('a1');
+    expect(await fs.promises.readFile(path.join(root,'shared.txt'),'utf8')).toBe('combined A+B');
+    expect(await fs.promises.readFile(path.join(root,'unrelated.txt'),'utf8')).toBe('user');
+    expect(await fs.promises.readFile(path.join(root,'.git','index'))).toEqual(index);
+});
+
 test('settlement retains the initial prompt commit when more files arrive after early final',async()=>{
     const parent=path.join(process.cwd(),'.lab','prompt-ownership');await fs.promises.mkdir(parent,{recursive:true});
     const root=await fs.promises.mkdtemp(path.join(parent,'git-partial-'));

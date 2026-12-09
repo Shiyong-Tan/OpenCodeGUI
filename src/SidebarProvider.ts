@@ -4792,7 +4792,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=native-child-proof-v4`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=async-message-ownership-v5`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -5993,6 +5993,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         webview.postMessage({
             type: 'assistantMessageMeta',
             lastText: text,
+            assistantMsgId: assistantMessageId,
+            messageId: assistantMessageId,
             sessionId,
             tmpKey,
             allowedSessionIds: this.getAssistantMetaAllowedSessionIds(sessionId),

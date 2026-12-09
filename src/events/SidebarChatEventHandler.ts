@@ -42,6 +42,11 @@ export async function handleSidebarChatEvent(
     event: ChatEvent,
     webview: vscode.Webview
 ): Promise<void> {
+        const currentRoot = event.foregroundUserMsgId && host.client?.getCurrentTurnUserMsgId?.(event.sessionId);
+        if (currentRoot && currentRoot !== event.foregroundUserMsgId) {
+            host.uiDebugChannel.appendLine(`[EXT][ASYNC_OWNER_DROP] sessionId=${event.sessionId} type=${event.type} rootId=${event.foregroundUserMsgId}`);
+            return;
+        }
         if (host.sideQuestions?.owns(event.sessionId)) return;
         if (host.smartSearchSessions.owns(event.sessionId)) {
             return;
@@ -589,6 +594,7 @@ export async function handleSidebarChatEvent(
                 messageId: event.messageId,
                 messageIndex: event.messageIndex,
                 lastText: event.lastText,
+                foregroundUserMsgId: event.foregroundUserMsgId,
                 sessionId,
                 parentSessionId: event.parentSessionId,
                 agentSessionId: event.agentSessionId,
@@ -641,6 +647,7 @@ export async function handleSidebarChatEvent(
                     ...(event.appendFollowup ? {} : { tmpKey: host.pendingAssistantTmpKeyBySession?.get(sessionId) }),
                     appendFollowup: event.appendFollowup,
                     lastText: cumulativeText ?? event.text,
+                    foregroundUserMsgId: event.foregroundUserMsgId,
                     isStatusUpdate: false,
                     allowedSessionIds: event.displayTarget === 'agent-lane' && event.agentSessionId
                         ? [event.agentSessionId, ...(event.parentSessionId ? [event.parentSessionId] : [])]

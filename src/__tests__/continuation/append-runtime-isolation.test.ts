@@ -287,7 +287,9 @@ function loadAppendChatDoneHarness() {
         postMessage: (message: any) => posts.push(message),
     });
     vm.createContext(context);
-    vm.runInContext(`${source.slice(normalizeStart, collectStart)}\n${source.slice(chatDoneStart, chatDoneEnd)}
+    const guard = source.slice(source.indexOf('function shouldDropForeignAssistantUpdate'), source.indexOf('function handleAssistantMeta'));
+    const eventId = source.slice(source.indexOf('function getEventMessageId'), source.indexOf('function isSendBlockedByPendingState'));
+    vm.runInContext(`${eventId}\n${guard}\n${source.slice(normalizeStart, collectStart)}\n${source.slice(chatDoneStart, chatDoneEnd)}
 this.handleChatDone = handleChatDone;
 this.normalizeSessionAppendItemsForFinalize = normalizeSessionAppendItemsForFinalize;`, context);
     return { context, posts, sessions, syncAppendSnapshotMetadata };

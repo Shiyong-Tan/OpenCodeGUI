@@ -25,6 +25,35 @@ test('service replacement during native identity lookup cannot repopulate routin
     expect(await pending).toBe(false);expect(await f.router.accepts(event('session.step.started','step',{assistantMessageId:'msg_new'}))).toBe(true);
 });
 
+test('a cached foreground message becomes background after another prompt starts without requiring a replay',async()=>{
+    let foreground='msg_A';
+    const router=new BackgroundEventRouter({message:async()=>({id:'msg_A',kind:'user',native:{}} as BackendMessage),
+        reportRoot:()=>undefined,messageRoot:()=>undefined,foregroundRoot:()=>foreground});
+    expect(await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_A'}}))).toBe(true);
+    expect(await router.accepts(event('session.text.delta','text',{assistantMessageId:'msg_replyA'}))).toBe(true);
+    foreground='msg_B';
+    expect(await router.accepts(event('session.text.delta','text',{assistantMessageId:'msg_replyA'}))).toBe(false);
+    expect(await router.accepts(event('session.tool.started','tool',{assistantMessageId:'msg_replyA'}))).toBe(false);
+    expect(await router.accepts(event('session.execution.succeeded','execution'))).toBe(false);
+    expect(await router.accepts(event('form.asked','interaction'))).toBe(true);
+});
+
+test('an unproven native child notification cannot borrow the current foreground root',async()=>{
+    const router=new BackgroundEventRouter({message:async()=>({id:'msg_report',sessionId:'ses_parent',createdAt:1,tools:[],kind:'synthetic',native:{metadata:{source:'subagent',childID:'ses_unknown'}}} as BackendMessage),
+        reportRoot:()=>undefined,messageRoot:()=>undefined,foregroundRoot:()=> 'msg_B'});
+    expect(await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_report'}}))).toBe(false);
+    expect(await router.accepts(event('session.text.delta','text',{assistantMessageId:'msg_unproven'}))).toBe(false);
+});
+
+test('later canonical proof can recover a cached unknown owner without borrowing a new input',async()=>{
+    let proven:string|undefined;
+    const router=new BackgroundEventRouter({message:async()=>({id:'msg_report',sessionId:'ses_parent',createdAt:1,tools:[],kind:'synthetic',native:{metadata:{source:'subagent',childID:'ses_unknown'}}} as BackendMessage),
+        reportRoot:()=>undefined,messageRoot:()=>proven,foregroundRoot:()=> 'msg_B'});
+    await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_report'}}));
+    expect(await router.accepts(event('session.text.delta','text',{assistantMessageId:'msg_replyB'}))).toBe(false);
+    proven='msg_B';expect(await router.accepts(event('session.text.delta','text',{assistantMessageId:'msg_replyB'}))).toBe(true);
+});
+
 test('authenticated Supervisor alert for A cannot attach its reply/tools to B or C',async()=>{
     const message=jest.fn(async()=>({sessionId:'ses_parent',id:'msg_alertA',createdAt:1,tools:[],kind:'synthetic',native:{metadata:{source:'supervisor'}}}) as BackendMessage);
     const alertRoot=jest.fn(async()=> 'msg_A');let foreground='msg_B';

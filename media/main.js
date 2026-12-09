@@ -13883,8 +13883,20 @@ function markVolatileAssistantPresentation(message) {
     };
 }
 
+function shouldDropForeignAssistantUpdate(sessionId, session, message) {
+    const id = message?.assistantMsgId || message?.lastAssistantMsgId || getEventMessageId(message);
+    const current = session?.currentTurnAssistantKey || session?.thinkingId;
+    const root = message?.foregroundUserMsgId;
+    const foreignRoot = root?.startsWith('msg_') && session?.lastTurnUserId?.startsWith('msg_') && root !== session.lastTurnUserId;
+    const background = session?.backgroundRounds?.find(round => round.anchorId === id || round.replyId === id);
+    if (!foreignRoot && (!background || background.anchorId === current)) return false;
+    vscode.postMessage({ type: 'ui-debug', payload: ['[WV][ASSIST_OWNER_DROP]', `sessionId=${sessionId}`, `messageId=${id}`, `anchorId=${background?.anchorId || ''}`] });
+    return true;
+}
+
 function handleAssistantMeta(sessionId, message, options = {}) {
         const session = getSessionState(sessionId, true);
+        if (shouldDropForeignAssistantUpdate(sessionId, session, message)) return { skipRender: true, reason: 'foreign-background-owner' };
         const backendId = getEventMessageId(message);
         const msgId = typeof message?.assistantMsgId === 'string' ? message.assistantMsgId : null;
         if (shouldDropHiddenControlAssistant(session, message, 'assistantMessageMeta', msgId)) {
@@ -14065,6 +14077,7 @@ function handleChatChunk(sessionId, message) {
         const session = getSessionState(sessionId, true);
         // agent timeout notice removed
         const backendId = getEventMessageId(message);
+        if (shouldDropForeignAssistantUpdate(sessionId, session, message)) return;
         const chunkText = getEventChunkText(message);
 
         if (!session?.thinkingId && !session?.currentTurnAssistantKey && !session?.backendTurnInFlight) {
@@ -14169,6 +14182,7 @@ function handleChatChunk(sessionId, message) {
 function handleChatDone(sessionId, message) {
         const session = getSessionState(sessionId);
         if (!session) return;
+        if (shouldDropForeignAssistantUpdate(sessionId, session, message)) return;
         const followup = session.appendFollowupIdentity;
         const skipSnapshot = message?.skipSnapshot === true;
         const preDoneAssistantKey = session.currentTurnAssistantKey || session.thinkingId || null;
@@ -17004,6 +17018,7 @@ function appendMessageImages(parentEl, message) {
                 const route = resolveContentEventRoute(message, 'chatDone');
                 if (!route) break;
                 const sessionId = route.sessionId;
+                if (shouldDropForeignAssistantUpdate(sessionId, getSessionState(sessionId, false), message)) break;
                 logIdCandidates('[DBG_CHATDONE]', message, sessionId, activeSessionId);
                 const session = getSessionState(sessionId);
                 const trace = appendPresentationDiagnostics.get(sessionId);
