@@ -146,6 +146,32 @@ test('consecutive undo and reload restore real files, with conflicts retained un
     } finally { await x.client.dispose(); await fs.promises.rm(root, { recursive: true, force: true }); }
 }, 30000);
 
+test('a long Windows path list can establish the baseline and bind a real undo commit', async () => {
+    const base = path.join(process.cwd(), '.lab', 'undo-long-paths');
+    await fs.promises.mkdir(base, { recursive: true });
+    const root = await fs.promises.mkdtemp(path.join(base, 'w-'));
+    const files = Array.from({ length: 205 }, (_, i) => `${'x'.repeat(163)}-${i}.txt`);
+    const engine = new GitUndoEngine(root, () => undefined);
+    (engine as any).capabilities = { gitAvailable: true };
+    try {
+        await Promise.all(files.map(file => fs.promises.writeFile(path.join(root, file), 'before')));
+        cp.execFileSync('git', ['init', '--quiet'], { cwd: root, windowsHide: true });
+        for (let i = 0; i < files.length; i += 40) {
+            cp.execFileSync('git', ['add', '--', ...files.slice(i, i + 40)], { cwd: root, windowsHide: true });
+        }
+        const userIndex = await fs.promises.readFile(path.join(root, '.git', 'index'));
+        expect((await engine.ensureBaselineReady('ses_long', 'turn_long')).ok).toBe(true);
+        await fs.promises.writeFile(path.join(root, files[0]), 'after');
+        expect((await engine.commitFileChanges('ses_long', 'turn_long', 'tmp_long', 'msg_reply',
+            [{ type: 'update', path: files[0] }])).commitHash).toBeTruthy();
+        await engine.finalizeBinding('ses_long', 'tmp_long', 'msg_reply', 'msg_user');
+        const undone = await engine.undoFromMessage('ses_long', 'msg_user', ['msg_user', 'msg_reply']);
+        expect(undone.applied).toBe(true);
+        expect(await fs.promises.readFile(path.join(root, files[0]), 'utf8')).toBe('before');
+        expect(await fs.promises.readFile(path.join(root, '.git', 'index'))).toEqual(userIndex);
+    } finally { await fs.promises.rm(root, { recursive: true, force: true }); }
+}, 30000);
+
 test('restore cannot report success after checkout failure or a failed content verification', async () => {
     const engine = new GitUndoEngine(process.cwd(), () => undefined) as any;
     const repo = { workTree: process.cwd(), gitDir: 'unused', indexFile: 'unused', repoId: 'fixture' };

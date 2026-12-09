@@ -1,6 +1,7 @@
 import { BackendOperationError, type BackendPrompt, type BackendSessionPort, type Delivery } from './BackendContract';
 import * as codec from './V2Codec';
 import { V2Transport } from './V2Transport';
+import * as path from 'path';
 
 /** Native V2 operations; no emulated V1 requests or inferred session completion. */
 export class V2SessionAdapter implements BackendSessionPort {
@@ -8,14 +9,19 @@ export class V2SessionAdapter implements BackendSessionPort {
     private sessionPath(sessionId: string) { return `/api/session/${encodeURIComponent(codec.identity(sessionId, 'ses_'))}`; }
     private inboxPath(sessionId: string, inboxId: string) { return `${this.sessionPath(sessionId)}/inbox/${encodeURIComponent(codec.identity(inboxId, 'msg_'))}`; }
     async listSessions(input: { cursor?: string; limit?: number } = {}) {
-        // Native directory filtering is case-sensitive even on Windows. VS Code
-        // may lowercase only the drive letter; retain the rest of the path.
-        const directory = this.transport.connection.directory.replace(/^([a-z]):([\\/])/, (_, drive: string, slash: string) => drive.toUpperCase() + ':' + slash);
-        const query = new URLSearchParams({ directory });
+        const directory = this.transport.connection.directory;
+        const windows = /^[a-z]:[\\/]|^[\\/]{2}[^\\/]/i.test(directory);
+        // V2 filters directory strings case-sensitively. Windows sessions can be
+        // stored with either casing, so filter each native page locally instead.
+        const query = new URLSearchParams(windows ? {} : { directory });
         if (input.cursor) query.set('cursor', input.cursor);
         else query.set('order', 'desc');
         if (input.limit !== undefined) query.set('limit', String(this.limit(input.limit)));
-        return codec.page(await this.transport.request('GET', `/api/session?${query}`), item => codec.session(item));
+        const result = codec.page(await this.transport.request('GET', `/api/session?${query}`), item => codec.session(item));
+        if (!windows) return result;
+        const normalize = (value: string) => path.win32.normalize(value).replace(/[\\/]+$/, '').toLowerCase();
+        return { ...result, items: result.items.filter(item => typeof item.location.directory === 'string'
+            && normalize(item.location.directory) === normalize(directory)) };
     }
     async getSession(sessionId: string) {
         return codec.session(codec.data(await this.transport.request('GET', this.sessionPath(sessionId))), sessionId);

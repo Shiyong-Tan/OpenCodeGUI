@@ -38,7 +38,7 @@ test('session list honors explicit directory and cursor without inferring a whol
 });
 
 test.each(['g:\\MRI_Project', 'g:/MRI_Project', 'G:\\MRI_Project', '/mnt/g/MRI_Project', '//server/Share/MRI_Project'])(
-    'session list normalizes only a Windows drive letter across pages: %s', async directory => {
+    'session list preserves pagination and filters Windows paths locally: %s', async directory => {
         const fetcher = jest.fn(async () => json({ data: [nativeSession()], cursor: { next: 'next', previous: null } }));
         const transport = new V2Transport({ baseUrl: 'http://127.0.0.1:42000', directory,
             authorization: 'Basic fixture', isCurrent: () => true }, fetcher);
@@ -46,12 +46,31 @@ test.each(['g:\\MRI_Project', 'g:/MRI_Project', 'G:\\MRI_Project', '/mnt/g/MRI_P
         const page = await api.listSessions({ limit: 100 });
         await api.listSessions({ limit: 100, cursor: page.next });
         for (const args of fetcher.mock.calls as unknown as [URL, RequestInit][]) {
-            expect(args[0].searchParams.get('directory')).toBe(directory.replace(/^g:/, 'G:'));
+            expect(args[0].searchParams.get('directory')).toBe(directory.startsWith('/mnt/') ? directory : null);
             expect(args[0].searchParams.get('limit')).toBe('100');
         }
         expect(transport.connection.directory).toBe(directory);
         expect((fetcher.mock.calls as unknown as [URL, RequestInit][])[1][0].searchParams.get('cursor')).toBe('next');
     });
+
+test('Windows history includes both stored drive casings without admitting another workspace', async () => {
+    const records = [
+        { ...nativeSession('ses_lower'), location: { directory: 'd:/0.Code/OpenCodeGUI' } },
+        { ...nativeSession('ses_upper'), location: { directory: 'D:/0.Code/OpenCodeGUI' } },
+        { ...nativeSession('ses_foreign'), location: { directory: 'D:/0.Code/Other' } },
+        { ...nativeSession('ses_missing'), location: {} },
+    ];
+    const fetcher = jest.fn(async (input: RequestInfo | URL) => {
+        const directory = new URL(String(input)).searchParams.get('directory');
+        return json({ data: directory ? records.filter(item => item.location.directory === directory) : records,
+            cursor: { next: 'next-page' } });
+    });
+    const api = new V2SessionAdapter(new V2Transport({ baseUrl: 'http://127.0.0.1:42000',
+        directory: 'd:\\0.Code\\OpenCodeGUI', authorization: 'fixture', isCurrent: () => true }, fetcher));
+    const page = await api.listSessions({ limit: 100 });
+    expect(page.items.map(item => item.id)).toEqual(['ses_lower', 'ses_upper']);
+    expect(page.next).toBe('next-page');
+});
 
 test('new child creation includes the captured location and verifies returned parent', async () => {
     const f = harness(); f.fetcher.mockResolvedValueOnce(json({ data: { ...nativeSession('ses_child'), parentID: 'ses_A' } }));

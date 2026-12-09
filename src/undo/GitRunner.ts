@@ -9,15 +9,24 @@ type RunGitOptions = {
     cwd?: string;
 };
 
-const buildChunks = (paths: string[]): string[][] => {
+const COMMAND_LENGTH_BUDGET = 24000;
+// Conservative UTF-16 bound, including Windows quoting/backslash expansion.
+const argumentLength = (value: string): number => value.length * 2 + 3;
+
+const buildChunks = (paths: string[], fixedLength: number): string[][] => {
     const chunks: string[][] = [];
     let current: string[] = [];
+    let currentLength = fixedLength;
     for (const p of paths) {
-        current.push(p);
-        if (current.length >= WIN_PATHSPEC_CHUNK) {
+        const length = argumentLength(p);
+        if (fixedLength + length > COMMAND_LENGTH_BUDGET) throw new Error('Git path exceeds the command length budget.');
+        if (current.length && (current.length >= WIN_PATHSPEC_CHUNK || currentLength + length > COMMAND_LENGTH_BUDGET)) {
             chunks.push(current);
             current = [];
+            currentLength = fixedLength;
         }
+        current.push(p);
+        currentLength += length;
     }
     if (current.length) chunks.push(current);
     return chunks;
@@ -36,26 +45,40 @@ const runOnce = (repo: GitRepoRef, args: string[], opts?: RunGitOptions): Promis
             GIT_WORK_TREE: repo.workTree,
             GIT_CONFIG_NOSYSTEM: '1'
         };
-        const child = cp.spawn('git', ['--git-dir', repo.gitDir, '--work-tree', repo.workTree, ...finalArgs], {
-            env,
-            cwd: opts?.cwd || repo.workTree,
-            shell: false
-        });
+        let child: cp.ChildProcess;
+        try {
+            child = cp.spawn('git', ['--git-dir', repo.gitDir, '--work-tree', repo.workTree, ...finalArgs], {
+                env,
+                cwd: opts?.cwd || repo.workTree,
+                shell: false,
+                windowsHide: true
+            });
+        } catch (error) {
+            resolve({ stdout: '', stderr: String(error), code: 1 });
+            return;
+        }
         let stdout = '';
         let stderr = '';
         const timeout = typeof opts?.timeoutMs === 'number' ? opts.timeoutMs : 60000;
+        let timedOut = false;
         const timer = setTimeout(() => {
+            timedOut = true;
+            stderr += `Git command timed out after ${timeout}ms.`;
             child.kill();
         }, timeout);
-        child.stdout.on('data', (data) => {
+        child.stdout?.on('data', (data) => {
             stdout += String(data);
         });
-        child.stderr.on('data', (data) => {
+        child.stderr?.on('data', (data) => {
             stderr += String(data);
         });
         child.on('close', (code) => {
             clearTimeout(timer);
-            resolve({ stdout, stderr, code: typeof code === 'number' ? code : 1 });
+            resolve({ stdout, stderr, code: !timedOut && typeof code === 'number' ? code : 1 });
+        });
+        child.on('error', (error: NodeJS.ErrnoException) => {
+            clearTimeout(timer);
+            resolve({ stdout, stderr: `${stderr}${error.code || 'spawn-error'}: ${error.message}`, code: 1 });
         });
     });
 };
@@ -72,7 +95,11 @@ export const runGit = async (
     if (!paths) {
         return runOnce(repo, args, opts);
     }
-    const chunks = buildChunks(paths);
+    const fixedArgs = ['git', '--git-dir', repo.gitDir, '--work-tree', repo.workTree,
+        ...(opts?.commitIdentity ? ['-c', 'user.name=OpenCode', '-c', 'user.email=opencode@local'] : []), ...args, '--'];
+    let chunks: string[][];
+    try { chunks = buildChunks(paths, fixedArgs.reduce((total, value) => total + argumentLength(value), 0)); }
+    catch (error) { return { stdout: '', stderr: String(error), code: 1 }; }
     let stdout = '';
     let stderr = '';
     let code = 0;
@@ -82,6 +109,7 @@ export const runGit = async (
         stderr += result.stderr;
         if (result.code !== 0) {
             code = result.code;
+            break;
         }
     }
     return { stdout, stderr, code };

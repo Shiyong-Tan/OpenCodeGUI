@@ -650,6 +650,19 @@ explicit override; collapsed/expanded members during history synchronization;
 nested discarded ranges after hydration; duplicate restore acknowledgements;
 session switching before a control click; and active-turn restore rejection.
 
+Internal Git path batches are bounded by both path count and a conservative Windows
+command-line length, including repository arguments. Launch errors return a failed
+result and stop later batches, allowing baseline failure to disable Undo explicitly
+instead of leaving initialization pending. A missing pre-change baseline cannot be
+reconstructed by snapshotting the already modified workspace.
+
+V2 history queries retain native opaque pagination. For Windows drive/UNC workspaces,
+the adapter filters each page by normalized Windows directory identity locally,
+because native exact-string directory filters can omit sessions created with a
+different drive or directory casing. Foreign or missing locations are excluded;
+an empty filtered page retains its native next cursor. POSIX queries keep the native
+case-sensitive directory filter.
+
 ## Side questions
 
 The rightmost header entry toggles the panel in both directions. A pointer-down
