@@ -2,6 +2,7 @@ import * as cp from 'child_process';
 import { GitRepoRef, WIN_PATHSPEC_CHUNK } from './types';
 
 type RunGitOptions = {
+    input?: string;
     paths?: string[];
     commitIdentity?: boolean;
     env?: Record<string, string>;
@@ -80,6 +81,9 @@ const runOnce = (repo: GitRepoRef, args: string[], opts?: RunGitOptions): Promis
             clearTimeout(timer);
             resolve({ stdout, stderr: `${stderr}${error.code || 'spawn-error'}: ${error.message}`, code: 1 });
         });
+        // Git's exit/error owns the result if it closes before consuming stdin.
+        child.stdin?.on('error', () => undefined);
+        child.stdin?.end(opts?.input);
     });
 };
 

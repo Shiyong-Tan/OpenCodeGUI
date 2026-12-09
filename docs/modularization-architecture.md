@@ -656,6 +656,13 @@ result and stop later batches, allowing baseline failure to disable Undo explici
 instead of leaving initialization pending. A missing pre-change baseline cannot be
 reconstructed by snapshotting the already modified workspace.
 
+Baseline discovery also normalizes paths returned by the user's Git index: tracked
+`.opencode` state is excluded even if it is already tracked in the user repository.
+Ignored-file recovery checks all candidates in one NUL-delimited Git stdin query,
+not one subprocess per file. Unexpected initialization errors become explicit
+failure results. A slow-preparation notice never releases the composer while the
+pre-change baseline is still pending; only its actual success/failure does so.
+
 V2 history queries retain native opaque pagination. For Windows drive/UNC workspaces,
 the adapter filters each page by normalized Windows directory identity locally,
 because native exact-string directory filters can omit sessions created with a

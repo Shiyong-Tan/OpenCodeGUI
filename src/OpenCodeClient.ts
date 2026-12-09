@@ -1276,14 +1276,24 @@ export class OpenCodeClient {
         if (!this.gitUndoAvailable || !this.gitUndo) {
             return { ok: false, reason: 'git-unavailable' };
         }
-        return this.gitUndo.ensureBaselineReady(sessionId, turnKey);
+        try {
+            return await this.gitUndo.ensureBaselineReady(sessionId, turnKey);
+        } catch (error) {
+            this.logUiDebug(`baseline.failed | sessionId=${sessionId} err=${String(error)}`);
+            return { ok: false, reason: 'baseline-initialization-failed' };
+        }
     }
 
     public async ensureBaselineForTurn(turnKey: string): Promise<{ ok: boolean; reason?: string }> {
         if (!this.gitUndoAvailable || !this.gitUndo) {
             return { ok: false, reason: 'git-unavailable' };
         }
-        return this.gitUndo.ensureBaselineForTurn(turnKey);
+        try {
+            return await this.gitUndo.ensureBaselineForTurn(turnKey);
+        } catch (error) {
+            this.logUiDebug(`baseline.failed | turnKey=${turnKey} err=${String(error)}`);
+            return { ok: false, reason: 'baseline-initialization-failed' };
+        }
     }
 
     public isGitUndoEnabled(): boolean {

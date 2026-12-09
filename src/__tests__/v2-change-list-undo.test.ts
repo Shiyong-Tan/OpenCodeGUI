@@ -172,6 +172,38 @@ test('a long Windows path list can establish the baseline and bind a real undo c
     } finally { await fs.promises.rm(root, { recursive: true, force: true }); }
 }, 30000);
 
+test('baseline excludes tracked internal state and batches ignored-file recovery', async () => {
+    const base = path.join(process.cwd(), '.lab', 'undo-baseline-ignore');
+    await fs.promises.mkdir(base, { recursive: true });
+    const root = await fs.promises.mkdtemp(path.join(base, 'w-'));
+    const engine = new GitUndoEngine(root, () => undefined);
+    (engine as any).capabilities = { gitAvailable: true };
+    const runner = jest.spyOn(gitRunner, 'runGit');
+    try {
+        await fs.promises.mkdir(path.join(root, '.opencode'), { recursive: true });
+        await fs.promises.mkdir(path.join(root, 'cache'), { recursive: true });
+        await fs.promises.writeFile(path.join(root, '.gitignore'), '.opencode/\ncache/\n');
+        await fs.promises.writeFile(path.join(root, '.opencode', 'tracked.json'), '{}');
+        await fs.promises.writeFile(path.join(root, 'value.txt'), 'before');
+        await Promise.all(Array.from({ length: 12 }, (_, i) => fs.promises.writeFile(path.join(root, 'cache', `${i}.txt`), 'ignored')));
+        cp.execFileSync('git', ['init', '--quiet'], { cwd: root, windowsHide: true });
+        cp.execFileSync('git', ['add', '-f', '--', '.opencode/tracked.json', 'cache', '.gitignore', 'value.txt'], { cwd: root, windowsHide: true });
+        const files = await (engine as any).listFilesFromWorkspaceGitignore();
+        expect(files).not.toContain('.opencode/tracked.json');
+        expect((await engine.ensureBaselineReady('ses_ignore', 'turn_ignore')).ok).toBe(true);
+        const ignoreCalls = runner.mock.calls.filter(([, args]) => args[0] === 'check-ignore');
+        expect(ignoreCalls).toHaveLength(1);
+        expect(ignoreCalls[0][1]).toEqual(['check-ignore', '-z', '--stdin']);
+        await fs.promises.writeFile(path.join(root, 'value.txt'), 'after');
+        expect((await engine.commitFileChanges('ses_ignore', 'turn_ignore', 'tmp_ignore', 'msg_reply',
+            [{ type: 'update', path: 'value.txt' }])).commitHash).toBeTruthy();
+        await engine.finalizeBinding('ses_ignore', 'tmp_ignore', 'msg_reply', 'msg_user');
+        expect((await engine.undoFromMessage('ses_ignore', 'msg_user', ['msg_user', 'msg_reply'])).applied).toBe(true);
+        expect(await fs.promises.readFile(path.join(root, 'value.txt'), 'utf8')).toBe('before');
+        expect(await fs.promises.readFile(path.join(root, '.opencode', 'tracked.json'), 'utf8')).toBe('{}');
+    } finally { runner.mockRestore(); await fs.promises.rm(root, { recursive: true, force: true }); }
+}, 30000);
+
 test('restore cannot report success after checkout failure or a failed content verification', async () => {
     const engine = new GitUndoEngine(process.cwd(), () => undefined) as any;
     const repo = { workTree: process.cwd(), gitDir: 'unused', indexFile: 'unused', repoId: 'fixture' };

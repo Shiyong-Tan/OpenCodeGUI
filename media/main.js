@@ -981,12 +981,11 @@ function armBaselinePreparingTimeout() {
     resetBaselinePreparingTimeout();
     baselinePreparingTimer = setTimeout(() => {
         if (!baselinePreparing) return;
-        baselinePreparing = false;
-        setSystemNotice('Git baseline is taking too long. You can continue sending; undo may be unavailable.');
+        setSystemNotice('Git baseline is still initializing. Sending will be available when initialization finishes.');
         updateSendGate();
         vscode.postMessage({
             type: 'ui-debug',
-            payload: ['baselineStatus', 'fallback-unblock', `timeoutMs=${BASELINE_PREPARING_MAX_MS}`]
+            payload: ['baselineStatus', 'still-preparing', `timeoutMs=${BASELINE_PREPARING_MAX_MS}`]
         });
     }, BASELINE_PREPARING_MAX_MS);
 }

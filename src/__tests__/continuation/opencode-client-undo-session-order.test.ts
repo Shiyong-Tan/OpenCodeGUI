@@ -39,6 +39,12 @@ function createClient(): any {
 }
 
 describe('OpenCodeClient undo session-scoped message order', () => {
+    it.each(['ensureBaselineReady', 'ensureBaselineForTurn'])(
+        'reports %s exceptions as an explicit failure rather than leaving initialization pending', async method => {
+            const client = createClient();
+            client.gitUndo[method] = jest.fn().mockRejectedValue(Error('storage unavailable'));
+            await expect(client[method]('ses_A')).resolves.toEqual({ ok: false, reason: 'baseline-initialization-failed' });
+        });
     it('does not manufacture a collapsed undo segment when the engine cannot apply undo', async () => {
         const client = createClient();
         client.registerMessage('msg_anchor', 'ses_A');

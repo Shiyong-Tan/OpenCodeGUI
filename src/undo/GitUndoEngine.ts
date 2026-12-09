@@ -129,7 +129,8 @@ export class GitUndoEngine {
                         .split('\0')
                         .map((line) => line.trim())
                         .filter((line) => Boolean(line))
-                        .map((line) => line.replace(/\\/g, '/'));
+                        .map((line) => normalizeRepoPath(this.workspaceRoot, line))
+                        .filter((line): line is string => line !== null);
                     this.logger(`baseline.scan.gitLsFiles.ok | count=${files.length}`);
                     resolve(files);
                 }
@@ -711,7 +712,7 @@ export class GitUndoEngine {
         const out: string[] = [];
         for (const filePath of paths) {
             if (!filePath) continue;
-            const normalized = filePath.replace(/\\/g, '/').trim();
+            const normalized = normalizeRepoPath(this.workspaceRoot, filePath);
             if (!normalized) continue;
             const base = path.basename(normalized).toLowerCase();
             // Windows reserved device names frequently surface as phantom entries.
@@ -725,11 +726,18 @@ export class GitUndoEngine {
             } catch {
                 continue;
             }
-            const ignoreResult = await runGit(repo, ['check-ignore', '-q'], { paths: [normalized] });
-            if (ignoreResult.code === 0) continue;
             out.push(normalized);
         }
-        return out;
+        if (!out.length) return out;
+        // One NUL-delimited stdin query avoids thousands of process launches and
+        // preserves spaces/newlines in paths without a command-length limit.
+        const ignoreResult = await runGit(repo, ['check-ignore', '-z', '--stdin'], { input: `${out.join('\0')}\0` });
+        if (ignoreResult.code !== 0 && ignoreResult.code !== 1) {
+            this.logger(`baseline.ignore.failed | code=${ignoreResult.code} stderr=${ignoreResult.stderr}`);
+            return [];
+        }
+        const ignored = new Set(ignoreResult.stdout.split('\0').filter(Boolean));
+        return out.filter(file => !ignored.has(file));
     }
 
     private getOrderedCommitsForMessages(
