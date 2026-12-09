@@ -702,7 +702,7 @@ The Settings menu adopts the stable `supervisor-settings-slot` from the page she
 The Supervisor module retains sole ownership of its switch, acknowledgements and
 busy locks; moving its DOM host adds no preference writer or duplicate switch.
 The Goal composer entry anchors to the variant control independently of Supervisor.
-`media/main.css` owns shared floating-surface tokens: a 32% theme background with
+`media/main.css` owns shared floating-surface tokens: a 50% theme background with
 9 px backdrop blur, subdued borders and shadows, and fully opaque content. Menus,
 history, side panes, floating question cards and Supervisor consume these tokens.
 Unsupported backdrop filtering, reduced transparency and forced colors use solid

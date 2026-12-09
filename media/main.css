@@ -9,7 +9,7 @@
 }
 @supports (backdrop-filter: blur(1px)) and (background: color-mix(in srgb, black, transparent)) {
     :root {
-        --oc-panel-background: color-mix(in srgb, var(--vscode-editor-background, #202020) 32%, transparent);
+        --oc-panel-background: color-mix(in srgb, var(--vscode-editor-background, #202020) 50%, transparent);
         --oc-panel-filter: blur(9px) saturate(115%);
     }
 }

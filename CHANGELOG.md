@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Set shared floating and side panels to 50% transparency, retaining the 9 px blur and opaque text.
 - Route authenticated Supervisor exceptions and follow-up replies to their original background task or Goal, preserving later prompts, sealed turn state and reload ownership.
 - Route authenticated Supervisor exceptions and follow-up replies to their original background task or Goal, preserving later prompts, sealed turn state and reload ownership.
 - Fix background results remaining stuck after progress follow-ups reuse a running child session. Preserve the original task's result ownership, recover the verified final report after reload, close related waiting bubbles without duplicate results/notifications, and keep later independent child executions isolated.
