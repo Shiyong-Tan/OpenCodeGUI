@@ -6,6 +6,7 @@ type RenderElement = any;
 
 import { appendAssistantProcessingTime } from './processing-time';
 import { planUserMessageCollapse } from './user-message-collapse';
+import { appendPreviousAnswers } from './previous-answers';
 
 type SubagentTextExpansionState = {
     get(key: string): boolean | undefined;
@@ -314,6 +315,11 @@ export function renderMessageElement(
             div.classList.add('streaming');
         }
         div.dataset.messageId = message.id;
+        if (message.role === 'assistant' && session && Array.isArray(message.meta?.previousAnswers)) {
+            appendPreviousAnswers(div, session, message.id, message.meta.previousAnswers, (body, answer) =>
+                host.renderAssistantMarkdown(body, { ...message, id: answer.messageId, text: answer.text,
+                    meta: { ...message.meta, isThinking: false, currentSegment: answer.text, textSegments: [] } }));
+        }
         const provenance = supervisorRoundLabel(message.meta?.supervisorRound);
         if (provenance) {
             const label = document.createElement('div');

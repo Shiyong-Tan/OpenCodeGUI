@@ -95,15 +95,15 @@ test('an invalid or foreign handoff round cannot partially mutate a sealed bubbl
  expect(JSON.stringify(anchor)).toBe(before);
 });
 
-test('multiple formal answers render together while raw final body, timeline and foreground stay independent',()=>{
+test('latest formal answer renders with earlier answers folded while history and foreground stay independent',()=>{
  const f=fixture(),anchor=f.s.messagesById.get('msg_anchorA')!,raw=anchor.text,other=f.s.messagesById.get('msg_replyB')!;
  const final:BackgroundRound={...working,phase:'complete',replyId:'msg_resultA',parentId:'msg_reportA',text:'Supplement',completedAt:350,observedAt:400,version:'b'.repeat(64),orderedIds:[...working.orderedIds,'msg_reportA','msg_resultA'],children:[],finalAnswers:[{messageId:anchor.id,text:'Complete explanation'},{messageId:'msg_resultA',text:'Supplement'}]};
  expect(acceptBackgroundRound('ses_A',f.s,final,f.write)).toBe(true);
- expect(projectBackgroundMessage(f.s,anchor)).toMatchObject({text:'Complete explanation\n\nSupplement',meta:{isThinking:false}});
+ expect(projectBackgroundMessage(f.s,anchor)).toMatchObject({text:'Supplement',meta:{isThinking:false,previousAnswers:[{messageId:anchor.id,text:'Complete explanation'}]}});
  expect(f.s.messagesById.get('msg_resultA')!.text).toBe('Supplement');expect(anchor.text).toBe(raw);expect(projectBackgroundMessage(f.s,other)).toBe(other);
  expect(acceptBackgroundRound('ses_A',f.s,final,f.write)).toBe(true);expect(f.write).toHaveBeenCalledTimes(1);
  const restored=fixture();hydrateBackgroundRounds('ses_A',restored.s,JSON.parse(JSON.stringify(f.s.backgroundRounds)));
- expect(projectBackgroundMessage(restored.s,restored.s.messagesById.get(anchor.id)!)).toMatchObject({text:'Complete explanation\n\nSupplement'});
+ expect(projectBackgroundMessage(restored.s,restored.s.messagesById.get(anchor.id)!)).toMatchObject({text:'Supplement',meta:{previousAnswers:[{messageId:anchor.id,text:'Complete explanation'}]}});
  expect(isBackgroundBacking(f.s,{id:'msg_resultA'})).toBe(true);
 });
 test('formal answer receipts reject duplicates, foreign IDs and inverted ordering',()=>{

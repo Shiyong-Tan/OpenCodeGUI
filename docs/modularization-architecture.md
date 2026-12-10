@@ -18,8 +18,7 @@ segments and hidden fences. The Webview applies that same persisted repair to it
 own session store without changing composer ownership. Accepted repair receipts
 survive stale exports; malformed hints and hidden/reverted users cannot recover.
 This path never imports arbitrary remote history or calls a model. All formal
-answers remain expanded, including progress notices marked final_answer by the
-provider; there is no content-based classifier.
+answers remain in their proven prompt receipt; there is no content-based classifier.
 
 
 Native formal-answer presentation uses completed `content[].native.phase=final_answer`
@@ -27,8 +26,14 @@ parts, grouped in native order only after BackgroundRoundReader proves their ori
 prompt ownership. `BackgroundRound.finalAnswers` persists this display receipt while
 `text` and every backing message retain the latest raw canonical body. The same
 receipt supports synchronous multi-answer prompts without inventing child tasks.
-The projector combines distinct formal message IDs, replaces streaming updates by
-identity, and excludes completed commentary. Unknown-phase providers retain the
+The projector shows the latest formal answer and exposes earlier formal message IDs
+as a collapsed previous-answer list, in native order. Pending current text still replaces
+the main body, and completed commentary cannot replace the last formal answer.
+The renderer owns only session/anchor-scoped fold expansion; it lazily renders rich
+previous answers without changing canonical bodies, timeline, Undo or changelists.
+A fixed reserved line above the bubble prevents hover from shifting layout. Quotes
+from an expanded answer retain that answer's canonical ID and context.
+Streaming updates replace by identity, and completed commentary is excluded. Unknown-phase providers retain the
 legacy fallback. Temporary-history preferences cannot overwrite a proven formal
 projection. Visible saved background rounds also seed native rechecks when an older anchor
 lacks parentID; these are read hints, never ownership proof. Reload and stale

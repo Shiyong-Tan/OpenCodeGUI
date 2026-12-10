@@ -11,7 +11,8 @@ if (!fs.existsSync(file)) throw new Error('Build media/rendering.bundle.js first
 const source = fs.readFileSync(file);
 const text = source.toString('utf8');
 const gzipBytes = zlib.gzipSync(source, { level: 9 }).byteLength;
-const limits = { minified: 78 * 1024, gzip: 26 * 1024 };
+// Includes the lazy, session-scoped previous-answer fold renderer.
+const limits = { minified: 80 * 1024, gzip: 27 * 1024 };
 const forbidden = [
   [/\beval\s*\(/, 'eval'],
   [/\bnew\s+Function\b/, 'new Function'],

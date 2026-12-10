@@ -16,11 +16,14 @@ export function finalAnswer(record: BackendMessage): FinalAnswer | undefined {
         .map(part => part.text as string).join('\n\n');
     return text.trim() ? { messageId: record.id, text } : undefined;
 }
-/** The raw latest reply remains separate from the combined display. */
-export function finalAnswerDisplay(round: {finalAnswers?:FinalAnswer[];replyPhase?:string;replyId:string;text:string;phase:string}): string {
-    if (!round.finalAnswers?.length) return round.text;
-    const texts = round.finalAnswers.map(answer => answer.text);
-    if ((!['complete','failed'].includes(round.phase) || round.replyPhase!=='commentary') && round.text.trim() &&
-        !round.finalAnswers.some(answer => answer.messageId === round.replyId)) texts.push(round.text);
-    return texts.join('\n\n');
+/** Presentation only: receipts retain every answer and its proven prompt owner. */
+export function finalAnswerPresentation(round: {finalAnswers?:FinalAnswer[];replyPhase?:string;replyId:string;text:string;phase:string}): {text:string;previousAnswers:FinalAnswer[]} {
+    const answers=round.finalAnswers||[];
+    const latest=answers[answers.length-1];
+    const useReply=round.text.trim()&&(!['complete','failed'].includes(round.phase)||round.replyPhase!=='commentary');
+    const selected=useReply?answers.find(answer=>answer.messageId===round.replyId)||{messageId:round.replyId,text:round.text}:latest;
+    return {text:selected?.text||round.text,previousAnswers:answers.filter(answer=>answer.messageId!==selected?.messageId)};
+}
+export function finalAnswerDisplay(round: Parameters<typeof finalAnswerPresentation>[0]):string {
+    return finalAnswerPresentation(round).text;
 }

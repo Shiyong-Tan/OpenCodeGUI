@@ -131,7 +131,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         }
         // Known hidden/virtualized anchors must not jump to an unrelated bubble.
         if (id && !node) card.remove();
-        const parent = node?.querySelector('.message-content') || node || document.getElementById('chat');
+        const parent = node?.querySelector(':scope > .message-content') || node || document.getElementById('chat');
         const prepared = node && parent?.querySelector<HTMLElement>('.oc-goal');
         if (prepared?.dataset.goalCardGoal === goal.id) card = prepared;
         if (parent && (!id || node) && card.parentElement !== parent) parent.insertBefore(card, parent.firstChild);
@@ -141,7 +141,7 @@ export function mountGoal(document: Document, host: GoalUiHost, send: (value: un
         const bubble = assistant && Array.from(document.querySelectorAll<HTMLElement>('#chat .message[data-message-id]')).find(el => el.dataset.messageId === assistant.id);
         const preparedLive = bubble && assistantCards.adopt(bubble, goal.id);
         if (preparedLive && preparedLive !== live) { live.element.remove(); live.badge.remove(); live = preparedLive; live.update(goal, runtime, error || replyError, Date.now(), replyPending); }
-        const target = bubble?.querySelector('.message-content') || bubble;
+        const target = bubble?.querySelector(':scope > .message-content') || bubble;
         if (bubble) { if (live.badge.parentElement !== bubble) bubble.insertBefore(live.badge, bubble.firstChild); }
         else live.badge.remove();
         if (target && !host.busy()) {

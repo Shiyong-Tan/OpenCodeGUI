@@ -6689,8 +6689,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const sourceSession = getSessionState(activeSessionId, false);
         const sourceMessage = startMessage === endMessage && sourceSession?.messagesById.get(startMessage?.dataset.messageId);
         const displayedSource = sourceMessage && (sourceSession?.backgroundRounds?.length || sourceMessage?.meta?.backgroundHandoff) ? window.__ocContinuation.projectBackgroundMessage(sourceSession, sourceMessage) : sourceMessage;
-        quoteSelectionSource = displayedSource?.role === 'assistant' && activeSessionId && displayedSource.text ? {
-            sessionId:activeSessionId, messageId:sourceMessage.id, quote:getSelectionMarkdownText(selection), context:displayedSource.text
+        const startPrevious = startEl?.closest?.('[data-previous-answer-id]');
+        const endPrevious = endEl?.closest?.('[data-previous-answer-id]');
+        const previousSource = startPrevious && startPrevious === endPrevious
+            ? displayedSource?.meta?.previousAnswers?.find(answer => answer.messageId === startPrevious.dataset.previousAnswerId) : null;
+        const selectionSource = startPrevious || endPrevious ? previousSource : displayedSource;
+        quoteSelectionSource = displayedSource?.role === 'assistant' && activeSessionId && selectionSource?.text ? {
+            sessionId:activeSessionId, messageId:previousSource?.messageId || sourceMessage.id,
+            quote:getSelectionMarkdownText(selection), context:selectionSource.text
         } : null;
         const rect = range.getBoundingClientRect();
         if (!rect || (!rect.width && !rect.height)) {

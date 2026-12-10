@@ -1,5 +1,5 @@
 import { applyBackgroundRootRepair, type BackgroundRootRepair } from '../../src/background/BackgroundRootRepair';
-import { finalAnswerDisplay } from '../../src/background/FinalAnswers';
+import { finalAnswerPresentation } from '../../src/background/FinalAnswers';
 import { parseBackgroundScope, supersedesBackgroundRound, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
 import { applyBackgroundRound, backgroundAppendRoots } from '../../src/background/BackgroundSnapshot';
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,any>;[key:string]:unknown}
@@ -78,9 +78,10 @@ export function projectBackgroundMessage(session:Session,message:Message):Messag
         return Array.isArray(subagents)&&subagents.some(a=>background.has(a.agentSessionId||a.sessionId))?{...message,meta:{...message.meta,subagents:subagents.filter(a=>!background.has(a.agentSessionId||a.sessionId))}}:message;
     }
     const pending=round.phase!=='complete'&&round.phase!=='failed';
-    const displayText=finalAnswerDisplay(round)||message.text;
+    const presentation=finalAnswerPresentation(round);
+    const displayText=presentation.text||message.text;
     return {...message,text:displayText,meta:{...message.meta,formalAnswerDisplay:!!round.finalAnswers?.length,isThinking:pending,
-        currentSegment:displayText||'',textSegments:[],
+        currentSegment:displayText||'',textSegments:[],previousAnswers:presentation.previousAnswers,
         statusText:pending?(round.children.length?'Background tasks running':'Waiting for background results'):'',
         processingCompletedAt:round.completedAt,timeCompleted:round.completedAt,
         subagents:round.children.map(row=>({agentSessionId:row.sessionId,parentSessionId:round.sessionId,title:row.title,mode:row.agent,
