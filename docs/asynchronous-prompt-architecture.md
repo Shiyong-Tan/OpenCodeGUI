@@ -96,3 +96,30 @@ filesystem problem cannot permanently block every subsequent Undo or Restore.
 These tests prove the exercised event sequences, not compatibility with every
 future native protocol change. Existing native identity and response bounds remain
 in force; unavailable proof is diagnosed and retried conservatively.
+
+
+## Admission and completed settlement reuse
+
+File evidence reads use a preparation queue that is never awaited by prompt
+admission, append or baseline initialization. `WorkspaceMutationGate` serializes
+only actual Git mutations, baselines and native admission. Admission increments a
+revision before queuing; a file proof prepared before that revision cannot commit
+later. Read-only native checks remain outside the mutation gate. The critical
+commit section retains shared-file fences, original identity and binding checks.
+Queued requests recheck cancellation and their captured turn/service identity.
+Background append additionally rechecks whether its original scope is still pending.
+Native admission logs distinguish waiting for mutations, entering admission and
+receiving acknowledgement, without recording user text.
+
+Successful file publication stores `settledReplyId` on the prompt-owned changelist
+record. Reuse requires the exact session-local root, anchor and final reply, and no
+pending-settlement flag. This includes read-only and zero-file results; empty
+receipt records are omitted from rendered history. A different later reply still
+requires fresh settlement. Existing legacy records may be promoted only when the
+persisted Git map binds root, anchor and that exact reply to the saved commit and
+has no pending fence. File names or a commit hash alone are not success proof.
+
+History discovery skips native rechecks for a saved terminal round with a matching
+successful receipt. Restored unfinished checkpoints still retry independently.
+The settlement monitor retires only after file metadata publication succeeds; Git
+failure preserves the read-only preview and never creates a completion receipt.

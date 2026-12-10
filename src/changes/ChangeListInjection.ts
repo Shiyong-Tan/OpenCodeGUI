@@ -22,6 +22,7 @@ export type ChangeListRecord = {
     sharedFiles?: string[];
     unverifiedFiles?: string[];
     settlementPending?: boolean;
+    settledReplyId?: string;
     promptOwned?: boolean;
 };
 
@@ -115,6 +116,7 @@ export function injectChangeListRecords(options: {
     };
 
     for (const record of records) {
+        if(record.promptOwned&&record.settledReplyId&&!record.files.length)continue;
         const resolvedAnchor = resolveRecordAnchor(record);
         const effectiveRecord = resolvedAnchor && resolvedAnchor !== record.anchorMessageId
             ? { ...record, anchorMessageId: resolvedAnchor }

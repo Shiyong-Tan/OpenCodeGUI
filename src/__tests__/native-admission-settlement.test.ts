@@ -1,0 +1,65 @@
+jest.mock('vscode',()=>({workspace:{getConfiguration:()=>({get:(_k:string,d:unknown)=>d})},window:{createOutputChannel:()=>({appendLine(){},dispose(){}})}}),{virtual:true});
+import { OpenCodeClient } from '../OpenCodeClient';
+import { message } from '../transport/protocol/V2Codec';
+
+function deferred(){let resolve:()=>void=()=>{};const promise=new Promise<void>(r=>resolve=r);return {promise,resolve};}
+function fixture(){
+ const client=new OpenCodeClient() as any,scope={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA'};
+ const rows=['msg_A','msg_anchorA','msg_finalA'].map((id,i)=>message({id,type:i?'assistant':'user',time:{created:100},content:[]},scope.sessionId));
+ const admit=jest.fn(async()=>{}),commit=jest.fn(async()=>({commitHash:'head_A',baseCommit:'base_A'}));
+ const native={transport:{connection:{directory:'D:/workspace'}},sessions:{admit,getSession:async()=>({location:{directory:'D:/workspace'}})},controls:{active:async()=>({}),changedFiles:async()=>['a.py'],selectAgent:async()=>{}}};
+ client.workspaceRoot='D:/workspace';client.protocolBinding={native,generation:7,isCurrent:()=>true};
+ client.ensureServer=async()=>{};client.waitForTurnCompletionFinal=async()=>{};client.handleClassifiedServerEvent=()=>{};
+ client.gitUndoAvailable=true;client.isSessionUndoEnabled=()=>true;
+ client.gitUndo={markPromptChangesPending:async()=>{},mergePromptFileConflicts:async()=>[],commitPromptChanges:commit,ensureBaselineReady:jest.fn(async()=>({ok:true})),ensureBaselineForTurn:jest.fn(async()=>({ok:true}))};
+ client.buildValidatedAuthoritativeChangeSpecs=async()=>[{type:'update',path:'a.py'}];
+ client.backgroundReader.changeProof=()=>({records:rows,owners:new Map(rows.map(r=>[r.id,'msg_A'])),children:[]});
+ client.readBackgroundRounds=jest.fn(async()=>[]);
+ client.turnStateBySession.set('ses_B',{});
+ return {client,scope,admit,commit};
+}
+async function bounded<T>(work:Promise<T>):Promise<T|'blocked'>{let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([work,new Promise<'blocked'>(r=>timer=setTimeout(()=>r('blocked'),400))]);}finally{if(timer)clearTimeout(timer);}}
+
+test.each(['chat','append','baseline'])('%s is admitted while an old prompt is still reading file evidence',async kind=>{
+ const f=fixture(),gate=deferred(),entered=deferred();
+ f.client.readBackgroundRounds=async()=>{entered.resolve();await gate.promise;return [];};
+ const old=f.client.settleNativePromptChanges(f.scope,'msg_finalA');await entered.promise;
+ try{
+  if(kind==='chat')expect(await bounded(f.client.chat('new task',{sessionId:'ses_B'}))).not.toBe('blocked');
+  else if(kind==='baseline')expect(await bounded(f.client.ensureBaselineReady('ses_B'))).toEqual({ok:true});
+  else{
+   f.client.canAppendToCurrentTurn=()=>true;
+   f.client.appendTurnStateBySession.set('ses_B',{pending:[{clientMessageId:'local_B'}],appendUserMsgIds:new Set()});
+   expect(await bounded(f.client.appendPrompt('ses_B','append',{clientMessageId:'local_B'}))).toMatchObject({generation:7});
+  }
+  if(kind!=='baseline')expect(f.admit).toHaveBeenCalledTimes(1);
+ }finally{gate.resolve();await old;}
+ expect(f.commit).not.toHaveBeenCalled(); // The admission invalidated that preparation.
+});
+
+test.each([false,true])('only the actual Git write holds admission; cancellation=%s is rechecked after waiting',async cancel=>{
+ const f=fixture(),gate=deferred(),entered=deferred();
+ f.commit.mockImplementation(async()=>{entered.resolve();await gate.promise;return {commitHash:'head_A',baseCommit:'base_A'};});
+ const old=f.client.settleNativePromptChanges(f.scope,'msg_finalA');await entered.promise;
+ const current=f.client.chat('new task',{sessionId:'ses_B'});const result=current.then(()=> 'submitted',()=> 'cancelled');
+ try{
+  await Promise.resolve();await Promise.resolve();expect(f.admit).not.toHaveBeenCalled();
+  if(cancel)f.client.cancelTurn('ses_B');
+ }finally{gate.resolve();await old;}
+ expect(await result).toBe(cancel?'cancelled':'submitted');expect(f.admit).toHaveBeenCalledTimes(cancel?0:1);
+});
+
+test('a superseded turn waiting for service readiness cannot borrow the next prompt on admission',async()=>{
+ const f=fixture(),gate=deferred();f.client.ensureServer=async()=>{await gate.promise;};
+ const request=f.client.chat('old prompt',{sessionId:'ses_B'});const result=expect(request).rejects.toThrow('superseded');
+ f.client.turnStateBySession.set('ses_B',{newer:true});gate.resolve();await result;expect(f.admit).not.toHaveBeenCalled();
+});
+test('an append rechecks eligibility after a real Git write rather than binding stale pending input',async()=>{
+ const f=fixture(),gate=deferred(),entered=deferred();let eligible=true;
+ f.client.canAppendToCurrentTurn=()=>eligible;
+ const pending={clientMessageId:'local_B'};f.client.appendTurnStateBySession.set('ses_B',{pending:[pending],appendUserMsgIds:new Set()});
+ f.commit.mockImplementation(async()=>{entered.resolve();await gate.promise;return {commitHash:'head_A',baseCommit:'base_A'};});
+ const old=f.client.settleNativePromptChanges(f.scope,'msg_finalA');await entered.promise;
+ const append=f.client.appendPrompt('ses_B','extra',{clientMessageId:'local_B'});const result=expect(append).rejects.toThrow('no longer');
+ await Promise.resolve();eligible=false;gate.resolve();await old;await result;expect(f.admit).not.toHaveBeenCalled();expect(pending).not.toHaveProperty('serverMsgId');
+});

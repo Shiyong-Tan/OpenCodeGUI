@@ -61,3 +61,9 @@ test('readonly related-file metadata survives reload and stays attached to the o
  expect(next.messages.map(m=>m.id)).toEqual(['msg_A','related-A','msg_B']);
  expect(next.messages[1].meta).toMatchObject({unverifiedFiles:['related.py'],settlementPending:true,promptOwned:true,anchorMessageId:'msg_A'});
 });
+
+test('a persisted empty settlement receipt does not become a visible file card on reload',()=>{
+ const messages:import('../changes/ChangeListInjection').SessionMessage[]=[{id:'msg_root',role:'user',text:'Question'},{id:'msg_anchor',role:'assistant',text:'Answer'}];
+ const result=injectChangeListRecords({messages,records:[{id:'system:changeList:prompt:msg_root',files:[],promptOwned:true,settledReplyId:'msg_final',anchorMessageId:'msg_anchor',rootUserMessageId:'msg_root',commitHead:'',commitBase:'',createdAt:1}],resolveOwner:()=>null});
+ expect(result.messages).toEqual(messages);
+});

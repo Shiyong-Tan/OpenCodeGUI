@@ -19,3 +19,30 @@ test('unchanged pending lists do not repeatedly persist or render, and keep the 
  expect(await f.p.settleBackgroundPromptChanges(f.scope)).toBe(false);expect(await f.p.settleBackgroundPromptChanges(f.scope)).toBe(false);
  expect(f.p.upsertChangeList).toHaveBeenCalledTimes(1);expect(f.postMessage).toHaveBeenCalledTimes(1);
 });
+
+test.each([{files:['code.py']},{files:[] as string[]}])('successful settlement is reused across reload, including no-file results: %j',async ({files})=>{
+ const f=fixture();f.p.client={settleNativePromptChanges:jest.fn(async()=>({files,shared:[]}))};
+ expect(await f.p.settleBackgroundPromptChanges(f.scope)).toBe(true);
+ expect(f.records[0]).toMatchObject({files,settledReplyId:'msg_final',settlementPending:false});
+ const g=fixture();g.records.push(...JSON.parse(JSON.stringify(f.records)));g.p.client={settleNativePromptChanges:jest.fn()};
+ expect(await g.p.settleBackgroundPromptChanges(g.scope)).toBe(true);expect(g.p.client.settleNativePromptChanges).not.toHaveBeenCalled();
+ if(!files.length)expect(f.postMessage).not.toHaveBeenCalled();
+});
+test('an older completed reply cannot suppress settlement of a newer result for the same prompt',async()=>{
+ const f=fixture();f.records.push({id:'system:changeList:prompt:msg_root',rootUserMessageId:'msg_root',anchorMessageId:'msg_anchor',promptOwned:true,files:['old.py'],settledReplyId:'msg_older'});
+ f.p.client={settleNativePromptChanges:jest.fn(async()=>({files:['new.py'],shared:[]}))};
+ expect(await f.p.settleBackgroundPromptChanges(f.scope)).toBe(true);expect(f.p.client.settleNativePromptChanges).toHaveBeenCalledTimes(1);
+});
+test('legacy lists reuse only the persisted Git binding for root, anchor and exact final reply',async()=>{
+ const f=fixture();f.records.push({id:'system:changeList:prompt:msg_root',rootUserMessageId:'msg_root',anchorMessageId:'msg_anchor',promptOwned:true,files:['a.py'],commitHead:'head_A'});
+ f.p.readPersistedSessionMap=jest.fn(async()=>({msgToCommit:{msg_root:'head_A',msg_anchor:'head_A',msg_final:'head_A'}}));
+ f.p.client={settleNativePromptChanges:jest.fn()};
+ expect(await f.p.settleBackgroundPromptChanges(f.scope)).toBe(true);expect(f.p.client.settleNativePromptChanges).not.toHaveBeenCalled();expect(f.records[0].settledReplyId).toBe('msg_final');
+});
+
+test('a legacy commit with a pending fence is not accepted as completed settlement',async()=>{
+ const f=fixture();f.records.push({id:'system:changeList:prompt:msg_root',rootUserMessageId:'msg_root',anchorMessageId:'msg_anchor',promptOwned:true,files:['a.py'],commitHead:'head_A'});
+ f.p.readPersistedSessionMap=async()=>({msgToCommit:{msg_root:'head_A',msg_anchor:'head_A',msg_final:'head_A'},pendingPromptChanges:['msg_root']});
+ f.p.client={settleNativePromptChanges:jest.fn(async()=>undefined)};
+ expect(await f.p.settleBackgroundPromptChanges(f.scope)).toBe(false);expect(f.p.client.settleNativePromptChanges).toHaveBeenCalledTimes(1);
+});

@@ -1,3 +1,4 @@
+import { settledPromptRecord, legacyPromptSettlement, ownedSettlementRecord } from './changes/PromptSettlementReceipt';
 import { applyBackgroundRootRepair } from './background/BackgroundRootRepair';
 import { readForegroundHandoff } from './background/ForegroundHandoff';
 import type { NativePromptFileList } from './background/NativePromptChanges';
@@ -723,6 +724,17 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         }
         return rounds;
     }
+    private async reuseBackgroundSettlement(scope:BackgroundScope&{replyId?:string}):Promise<boolean>{
+        const recordId=`system:changeList:prompt:${scope.rootId}`,replyId=scope.replyId||scope.anchorId;
+        const saved=(await this.readChangeLists(scope.sessionId)).find(r=>r.id===recordId);
+        if(settledPromptRecord(saved,scope,replyId))return true;
+        if(ownedSettlementRecord(saved,scope)&&!saved.settledReplyId&&saved.commitHead&&saved.settlementPending!==true&&
+            legacyPromptSettlement(saved,scope,replyId,await this.readPersistedSessionMap(scope.sessionId))){
+            await this.upsertChangeList(scope.sessionId,{...saved,settledReplyId:replyId},{preserveAuthoritativeFiles:true});
+            return true;
+        }
+        return false;
+    }
     private async settleBackgroundPromptChanges(scope:BackgroundScope&{replyId?:string}):Promise<boolean>{
         const visible=async()=>{
             const snapshot=await this.readSnapshot(scope.sessionId),data=snapshot?.obj?.sessionData;
@@ -731,18 +743,19 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 ![scope.rootId,scope.anchorId].some(id=>JSON.stringify(data?.segments||[]).includes(JSON.stringify(id)));
         };
         if(!await visible())return true;
+        const recordId=`system:changeList:prompt:${scope.rootId}`,replyId=scope.replyId||scope.anchorId;
+        if(await this.reuseBackgroundSettlement(scope))return true;
         const publish=async(result:NativePromptFileList):Promise<boolean>=>{
             if(!await visible())return false;
-            if(!result.files.length)return true;
             const repo=result.commitHead?await this.resolveInternalRepo(scope.sessionId):null;
             const statsByPath=repo&&result.commitBase&&result.commitHead?await this.getInternalDiffStats(repo,result.commitBase,result.commitHead):{};
-            const record:ChangeListRecord={id:`system:changeList:prompt:${scope.rootId}`,files:result.files,sharedFiles:result.shared,unverifiedFiles:result.unverified||[],settlementPending:result.settlementPending===true,promptOwned:true,
+            const record:ChangeListRecord={id:`system:changeList:prompt:${scope.rootId}`,files:result.files,sharedFiles:result.shared,unverifiedFiles:result.unverified||[],settlementPending:result.settlementPending===true,settledReplyId:result.settlementPending?undefined:replyId,promptOwned:true,
                 commitHead:result.commitHead||'',commitBase:result.commitBase||'',statsByPath,anchorMessageId:scope.anchorId,
                 rootUserMessageId:scope.rootId,userMessageId:scope.rootId,assistantMessageId:scope.anchorId,createdAt:Date.now()};
             const previous=(await this.readChangeLists(scope.sessionId)).find(r=>r.id===record.id);
             if(previous&&JSON.stringify({...previous,createdAt:0})===JSON.stringify({...record,createdAt:0}))return true;
             await this.upsertChangeList(scope.sessionId,record,{preserveAuthoritativeFiles:true});
-            this._view?.webview.postMessage({type:'diffFileList',sessionId:scope.sessionId,...record,changeListId:record.id,source:'native-turn-diff',scope:'turn'});
+            if(result.files.length)this._view?.webview.postMessage({type:'diffFileList',sessionId:scope.sessionId,...record,changeListId:record.id,source:'native-turn-diff',scope:'turn'});
             return true;
         };
         const result=await this.client.settleNativePromptChanges(scope,scope.replyId,publish);
@@ -4831,7 +4844,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=isolated-prompt-mailboxes-v18`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=unblocked-native-admission-v19`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -4970,6 +4983,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                     const snapshot=(await this.readSnapshot(scope.sessionId))?.obj;
                     if(!visibleBackgroundAnchor(snapshot,scope))continue;
                     try{
+                        const persisted=(snapshot as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}})?.sessionData?.meta?.backgroundRounds?.find(round=>
+                            round.sessionId===scope.sessionId&&round.rootId===scope.rootId&&round.anchorId===scope.anchorId&&['complete','failed'].includes(round.phase));
+                        if(persisted&&await this.reuseBackgroundSettlement(persisted)){
+                            this.postPromptTaskStatus(scope,persisted.phase==='failed'?'attention':'complete',true);continue;
+                        }
                         const rounds=this.client.supportsIndependentBackgroundTasks?await this.readBackgroundScopes([scope]):[];
                         const round=rounds.find(r=>r.anchorId===scope.anchorId);
                         const complete=round?round.phase==='complete'||round.phase==='failed':this.client.supportsIndependentBackgroundTasks?await this.client.isNativePromptFinal(scope):true;

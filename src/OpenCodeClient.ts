@@ -1,3 +1,4 @@
+import { WorkspaceMutationGate } from './runtime/WorkspaceMutationGate';
 import { BackendOperationError } from './transport/protocol/BackendContract';
 import { BackgroundEventRouter } from './background/BackgroundEventRouter';
 import { BackgroundRoundReader } from './background/BackgroundRoundReader';
@@ -1278,29 +1279,31 @@ export class OpenCodeClient {
     }
 
     public async ensureBaselineReady(sessionId: string, turnKey?: string): Promise<{ ok: boolean; reason?: string }> {
-        await this.nativeChangeSettlement?.catch(()=>undefined);
-        if (!this.gitUndoAvailable || !this.gitUndo) {
-            return { ok: false, reason: 'git-unavailable' };
-        }
-        try {
-            return await this.gitUndo.ensureBaselineReady(sessionId, turnKey);
-        } catch (error) {
-            this.logUiDebug(`baseline.failed | sessionId=${sessionId} err=${String(error)}`);
-            return { ok: false, reason: 'baseline-initialization-failed' };
-        }
+        return this.getWorkspaceMutationGate().admit(async()=>{
+            if (!this.gitUndoAvailable || !this.gitUndo) {
+                return { ok: false, reason: 'git-unavailable' };
+            }
+            try {
+                return await this.gitUndo.ensureBaselineReady(sessionId, turnKey);
+            } catch (error) {
+                this.logUiDebug(`baseline.failed | sessionId=${sessionId} err=${String(error)}`);
+                return { ok: false, reason: 'baseline-initialization-failed' };
+            }
+        });
     }
 
     public async ensureBaselineForTurn(turnKey: string): Promise<{ ok: boolean; reason?: string }> {
-        await this.nativeChangeSettlement?.catch(()=>undefined);
-        if (!this.gitUndoAvailable || !this.gitUndo) {
-            return { ok: false, reason: 'git-unavailable' };
-        }
-        try {
-            return await this.gitUndo.ensureBaselineForTurn(turnKey);
-        } catch (error) {
-            this.logUiDebug(`baseline.failed | turnKey=${turnKey} err=${String(error)}`);
-            return { ok: false, reason: 'baseline-initialization-failed' };
-        }
+        return this.getWorkspaceMutationGate().admit(async()=>{
+            if (!this.gitUndoAvailable || !this.gitUndo) {
+                return { ok: false, reason: 'git-unavailable' };
+            }
+            try {
+                return await this.gitUndo.ensureBaselineForTurn(turnKey);
+            } catch (error) {
+                this.logUiDebug(`baseline.failed | turnKey=${turnKey} err=${String(error)}`);
+                return { ok: false, reason: 'baseline-initialization-failed' };
+            }
+        });
     }
 
     public isGitUndoEnabled(): boolean {
@@ -5425,7 +5428,7 @@ export class OpenCodeClient {
     private readonly inboxSteering = new InboxSteering(async () => { await this.ensureServer(); return this.protocolBinding; });
     private readonly nativeCompaction = new NativeCompaction(() => this.protocolBinding);
     public usesBackendCompactionModel(): boolean { return Boolean(this.nativeBackend); }
-    public steerQueuedPrompt(input: SteeringInput) { return this.inboxSteering.steer(input); }
+    public steerQueuedPrompt(input: SteeringInput) { return this.getWorkspaceMutationGate().admit(()=>this.inboxSteering.steer(input)); }
     private get nativeBackend(): V2Backend | undefined { return this.protocolBinding?.native; }
     private invalidateBackend(): void {
         this.protocolOwner?.invalidate(); this.protocolBinding = undefined; this.nativeEvents = undefined;
@@ -5452,7 +5455,9 @@ export class OpenCodeClient {
         alertRoot: async(session,id)=>(await this.normalSupervisor?.lookupNativeReceipt(session,id))?.rootId,
     });
     private readonly backgroundReader = new BackgroundRoundReader((session,id)=>this.normalSupervisor?.lookupNativeReceipt(session,id)??Promise.resolve(undefined));
-    private nativeChangeSettlement:Promise<unknown>=Promise.resolve();
+    private nativeSettlementPreparation:Promise<unknown>=Promise.resolve();
+    private workspaceMutationGate?:WorkspaceMutationGate;
+    private getWorkspaceMutationGate(){return this.workspaceMutationGate??=new WorkspaceMutationGate();}
     public async hasNativeBackgroundWriters(sessionId:string):Promise<boolean>{
         const backend=this.nativeBackend;if(!backend)return false;
         try{return (await readSessionRuntime(backend,sessionId,'background')).children.length>0;}
@@ -5463,10 +5468,10 @@ export class OpenCodeClient {
     }
     public settleNativePromptChanges(scope:BackgroundScope,replyId?:string,publishFiles?:(files:NativePromptFileList)=>Promise<boolean>):Promise<NativePromptFileList|undefined>{
         const binding=this.protocolBinding;
-        const work=this.nativeChangeSettlement.catch(()=>undefined).then(async()=>{
+        const work=this.nativeSettlementPreparation.catch(()=>undefined).then(async()=>{
             if(!binding?.native||binding!==this.protocolBinding||!binding.isCurrent())return;
             if(!replyId&&(!this.gitUndo||!await this.gitUndo.hasPendingPromptChanges(scope.sessionId,scope.rootId)))return {files:[],shared:[]};
-            const backend=binding.native;
+            const backend=binding.native,gate=this.getWorkspaceMutationGate(),revision=gate.revision;
             const quiet=async()=>{
                 if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.has(scope.sessionId))return false;
                 const active=Object.keys(await backend.controls.active());if(active.length>128)throw Error('Workspace writer bound exceeded');
@@ -5474,6 +5479,7 @@ export class OpenCodeClient {
                 for(const id of active){const row=await backend.sessions.getSession(id);if(typeof row.location.directory!=='string')throw Error('Workspace writer directory unavailable');if(directoryKey(row.location.directory)===directoryKey(backend.transport.connection.directory))return false;}
                 return binding===this.protocolBinding&&binding.isCurrent();
             };
+            const initiallyQuiet=await quiet();
             const owns=(proof:ReturnType<BackgroundRoundReader['changeProof']>)=>!!proof&&
                 proof.owners.get(scope.rootId)===scope.rootId&&proof.owners.get(scope.anchorId)===scope.rootId&&
                 (!replyId||proof.owners.get(replyId)===scope.rootId);
@@ -5487,21 +5493,25 @@ export class OpenCodeClient {
             const claim=claims.find(c=>c.rootId===scope.rootId);
             if(!claim||binding!==this.protocolBinding||!binding.isCurrent())return;
             if(publishFiles){await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);if(!await publishFiles({...claim,shared:claim.files,settlementPending:true}))return;}
-            if(!await quiet()){
+            if(!initiallyQuiet){
                 if(!publishFiles)await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
                 return {...claim,shared:claim.files,settlementPending:true};
             }
             if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return {...claim,shared:claim.files};
-            const shared=await this.gitUndo.mergePromptFileConflicts(scope.sessionId,scope.rootId,claims);
-            claim.shared=[...new Set([...claim.shared,...shared])].filter(f=>claim.files.includes(f));
-            const exclusive=claim.files.filter(f=>!claim.shared.includes(f));
-            const changes=await this.buildValidatedAuthoritativeChangeSpecs(scope.sessionId,scope.rootId,exclusive);
             if(!await quiet())return;
-            const committed=await this.gitUndo.commitPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,claim.shared,replyId?[replyId]:[]);
-            this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | commit=${committed.commitHash||'none'}`);
-            return {files:claim.files,shared:claim.shared,...(claim.unverified?{unverified:claim.unverified}:{}),commitHead:committed.commitHash,commitBase:committed.baseCommit};
+            const gitUndo=this.gitUndo;
+            return gate.commit(revision,async()=>{
+                if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.has(scope.sessionId))return;
+                const shared=await gitUndo.mergePromptFileConflicts(scope.sessionId,scope.rootId,claims);
+                claim.shared=[...new Set([...claim.shared,...shared])].filter(f=>claim.files.includes(f));
+                const exclusive=claim.files.filter(f=>!claim.shared.includes(f));
+                const changes=await this.buildValidatedAuthoritativeChangeSpecs(scope.sessionId,scope.rootId,exclusive);
+                const committed=await gitUndo.commitPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,claim.shared,replyId?[replyId]:[]);
+                this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | commit=${committed.commitHash||'none'}`);
+                return {files:claim.files,shared:claim.shared,...(claim.unverified?{unverified:claim.unverified}:{}),commitHead:committed.commitHash,commitBase:committed.baseCommit};
+            });
         });
-        this.nativeChangeSettlement=work;return work;
+        this.nativeSettlementPreparation=work;return work;
     }
     public get supportsIndependentBackgroundTasks(): boolean { return !!this.nativeBackend; }
     public async isNativePromptFinal(scope:BackgroundScope):Promise<boolean>{
@@ -5519,7 +5529,11 @@ export class OpenCodeClient {
         if(!round||['complete','failed'].includes(round.phase)||binding!==this.protocolBinding||!binding.isCurrent())throw Error('This background task is no longer appendable.');
         const inboxId=`msg_${Date.now().toString(36)}_${crypto.randomBytes(10).toString('hex')}`;
         const roots=this.nativeAppendRootsBySession.get(session)||new Map<string,string>();roots.set(inboxId,root);this.nativeAppendRootsBySession.set(session,roots);
-        try{await binding.native.sessions.admit(session,{id:inboxId,text,delivery:'queue'});}
+        try{await this.getWorkspaceMutationGate().admit(async()=>{
+            if(binding!==this.protocolBinding||!binding.isCurrent())throw Error('Background append service binding changed.');
+            if(this.backgroundReader.pendingScope(session,root)?.anchorId!==scope.anchorId)throw Error('This background task is no longer appendable.');
+            await binding.native!.sessions.admit(session,{id:inboxId,text,delivery:'queue'});
+        });}
         catch(error){
             if(error instanceof BackendOperationError&&error.reason==='ambiguous')return {inboxId,anchorId:scope.anchorId,generation:binding.generation,uncertain:true};
             roots.delete(inboxId);throw error;
@@ -7243,9 +7257,9 @@ export class OpenCodeClient {
         options: { model?: string; variant?: string; sessionId: string; continueSession?: boolean; files?: ChatFilePart[]; mode?: string; nativeGoal?: GoalAction; signal?: AbortSignal },
         onEvent?: (event: ChatEvent) => void
     ): Promise<void> {
-        await this.ensureServer();
         const sessionId = options.sessionId.trim();
-        await this.nativeChangeSettlement?.catch(()=>undefined);
+        const admittedTurn=this.turnStateBySession.get(sessionId);
+        await this.ensureServer();
         if (!sessionId) {
             throw new Error('Missing session ID for chat request.');
         }
@@ -7278,23 +7292,34 @@ export class OpenCodeClient {
             }));
         }
 
-        const turn = this.turnStateBySession.get(sessionId);
+        const turn = this.nativeBackend?admittedTurn:this.turnStateBySession.get(sessionId);
         if (listener) this.eventListeners.add(listener);
         let cancelWait: (() => void) | undefined;
         try {
             if (this.nativeBackend) {
-                const native = this.nativeBackend, id = `msg_${Date.now().toString(36)}_${crypto.randomBytes(10).toString('hex')}`;
-                if (modelRef) await native.controls.selectModel(sessionId, { providerID: modelRef.providerID, id: modelRef.modelID, ...(options.variant ? { variant: options.variant } : {}) });
-                await native.controls.selectAgent(sessionId, options.mode || 'plan');
-                if (options.signal?.aborted) throw new Error('Chat request cancelled.');
-                if (options.nativeGoal) {
-                    await new V2GoalAdapter(native.transport).command(sessionId, options.nativeGoal);
-                } else {
-                this.setCurrentTurnUserMsgId(sessionId, id, 'native-admission-owner');
-                await native.sessions.admit(sessionId, { id, text: message, delivery: this.backgroundRouter.isBackgroundExecution(sessionId) ? 'queue' : 'steer', files: options.files?.map(file =>
-                    ({ uri: typeof file === 'string' ? vscode.Uri.file(file).toString() : file.url })) });
-                this.handleClassifiedServerEvent('message.updated', { info: { id, sessionID: sessionId, role: 'user', time: { created: Date.now() } } }, 'sse', 0);
-                }
+                const binding=this.protocolBinding!,waitingAt=Date.now();
+                this.logUiDebug(`EXT: native.admission.wait | sessionId=${sessionId}`);
+                await this.getWorkspaceMutationGate().admit(async()=>{
+                    const assertCurrent=()=>{
+                        if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.get(sessionId)!==turn||
+                            this.canceledActiveTurnBySession.get(sessionId)===true||options.signal?.aborted)throw Error('Chat request superseded or cancelled.');
+                    };
+                    assertCurrent();
+                    this.logUiDebug(`EXT: native.admission.start | sessionId=${sessionId} | waitedMs=${Date.now()-waitingAt}`);
+                    const native = binding.native!, id = `msg_${Date.now().toString(36)}_${crypto.randomBytes(10).toString('hex')}`;
+                    if (modelRef) await native.controls.selectModel(sessionId, { providerID: modelRef.providerID, id: modelRef.modelID, ...(options.variant ? { variant: options.variant } : {}) });
+                    await native.controls.selectAgent(sessionId, options.mode || 'plan');
+                    assertCurrent();
+                    if (options.nativeGoal) {
+                        await new V2GoalAdapter(native.transport).command(sessionId, options.nativeGoal);
+                    } else {
+                    this.setCurrentTurnUserMsgId(sessionId, id, 'native-admission-owner');
+                    await native.sessions.admit(sessionId, { id, text: message, delivery: this.backgroundRouter.isBackgroundExecution(sessionId) ? 'queue' : 'steer', files: options.files?.map(file =>
+                        ({ uri: typeof file === 'string' ? vscode.Uri.file(file).toString() : file.url })) });
+                    this.handleClassifiedServerEvent('message.updated', { info: { id, sessionID: sessionId, role: 'user', time: { created: Date.now() } } }, 'sse', 0);
+                    }
+                    this.logUiDebug(`EXT: native.admission.submitted | sessionId=${sessionId} | elapsedMs=${Date.now()-waitingAt}`);
+                });
             } else {
                 if (options.signal?.aborted) throw new Error('Chat request cancelled.');
                 await this.requestJson('POST', `/session/${sessionId}/prompt_async`, payload);
@@ -7323,20 +7348,23 @@ export class OpenCodeClient {
         options: { model?: string; mode?: string; clientMessageId?: string; rootUserMsgId?: string } = {}
     ): Promise<void | { inboxId: string; generation: number }> {
         await this.ensureServer();
-        await this.nativeChangeSettlement?.catch(()=>undefined);
         if (!sessionId) {
             throw new Error('Missing session ID for append request.');
         }
         if (this.nativeBackend) {
-            if (!this.canAppendToCurrentTurn(sessionId, options.rootUserMsgId)) throw new Error('This turn can no longer be appended to.');
-            const binding = this.protocolBinding!, id = `msg_${Date.now().toString(36)}_${crypto.randomBytes(10).toString('hex')}`;
-            const pending = this.appendTurnStateBySession.get(sessionId)?.pending.find(item => item.clientMessageId === options.clientMessageId && !item.serverMsgId);
-            if (!pending) throw new Error('This append request is no longer pending.');
-            // Bind durable identity before admission so a fast delivered event cannot bind another item.
-            pending.serverMsgId = id;
-            this.appendTurnStateBySession.get(sessionId)!.appendUserMsgIds.add(id);
-            await this.nativeBackend.sessions.admit(sessionId, { id, text: message, delivery: 'queue' });
-            return { inboxId: id, generation: binding.generation };
+            const captured=this.protocolBinding!;
+            return this.getWorkspaceMutationGate().admit(async()=>{
+                if(captured!==this.protocolBinding||!captured.isCurrent())throw Error('Append service binding changed.');
+                if (!this.canAppendToCurrentTurn(sessionId, options.rootUserMsgId)) throw new Error('This turn can no longer be appended to.');
+                const binding = this.protocolBinding!, id = `msg_${Date.now().toString(36)}_${crypto.randomBytes(10).toString('hex')}`;
+                const pending = this.appendTurnStateBySession.get(sessionId)?.pending.find(item => item.clientMessageId === options.clientMessageId && !item.serverMsgId);
+                if (!pending) throw new Error('This append request is no longer pending.');
+                // Bind durable identity before admission so a fast delivered event cannot bind another item.
+                pending.serverMsgId = id;
+                this.appendTurnStateBySession.get(sessionId)!.appendUserMsgIds.add(id);
+                await captured.native!.sessions.admit(sessionId, { id, text: message, delivery: 'queue' });
+                return { inboxId: id, generation: binding.generation };
+            });
         }
         const rootUserMsgId = typeof options.rootUserMsgId === 'string' && options.rootUserMsgId
             ? options.rootUserMsgId
