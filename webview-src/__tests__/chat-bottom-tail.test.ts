@@ -14,20 +14,41 @@ function extract(name: string): string {
     throw Error('Missing scroll function');
 }
 function harness(keys: string[], pinned = true) {
+    let now = 1000;
     const calls: string[] = [], frames: Array<() => void> = [];
     const state = { sessionId: 'ses_A', allUnits: keys.map(key => ({ key })),
         adapter: { scrollToKey: (key: string) => { calls.push(key); return true; } },
-        fineAnchorRestoreToken: 0, imageAnchorRestoreToken: 0 };
+        fineAnchorRestoreToken: 0, imageAnchorRestoreToken: 0, directScrollInputUntil: 0 };
     const context = vm.createContext({ activeSessionId: 'ses_A', chatWindowState: state,
         autoScrollPinnedToBottom: pinned, scrollToBottomGeneration: 0,
         chatContainer: { scrollTop: 0, scrollHeight: 9000 },
+        Date: {now:()=>now}, Number,
+        isNearBottom:()=>true, captureChatWindowAnchor:()=>undefined, hideQuoteSelectionButton:()=>undefined,
         getSessionState: () => ({ currentTurnAssistantKey: 'assistant', currentTurnAssistantMsgId: 'assistant', thinkingId: 'assistant' }),
         requestAnimationFrame: (callback: () => void) => frames.push(callback), updateChatJumpBottomButton: () => undefined });
     vm.runInContext(`${extract('scrollVirtualizedChatToBottom')}
 ${extract('scrollToBottom')}
-globalThis.scroll = scrollToBottom;`, context);
-    return { context, state, calls, flush: () => { while (frames.length) frames.shift()!(); }, scroll: (force = false) => (context as any).scroll(force) };
+${extract('handleChatContainerWheel')}
+${extract('handleChatContainerScroll')}
+${extract('isDirectChatScrollInputActive')}
+Object.assign(globalThis,{scroll:scrollToBottom,wheel:handleChatContainerWheel,onScroll:handleChatContainerScroll});`, context);
+    return { context, state, calls, advance:()=>{now+=1000;}, flush: () => { while (frames.length) frames.shift()!(); }, scroll: (force = false) => (context as any).scroll(force) };
 }
+
+test('upward reading cancels queued alignment and layout events cannot re-arm following after the input timeout',()=>{
+    const h=harness(['assistant']);
+    h.scroll(true);
+    (h.context as any).wheel({deltaY:-20});
+    h.advance();
+    (h.context as any).onScroll();
+    h.scroll();h.flush();
+    expect(h.calls).toEqual(['assistant']);
+    expect((h.context as any).autoScrollPinnedToBottom).toBe(false);
+    (h.context as any).wheel({deltaY:20});
+    (h.context as any).onScroll();
+    h.scroll();h.flush();
+    expect(h.calls).toEqual(['assistant','assistant','assistant']);
+});
 
 test('repeated final/list measurements align the actual trailing changelist, not its assistant anchor', () => {
     const h = harness(['history', 'assistant', 'change-list']);

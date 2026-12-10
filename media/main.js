@@ -6243,7 +6243,10 @@ document.addEventListener('DOMContentLoaded', () => {
             // immediately re-arm forced bottom alignment and undo the user's
             // attempt to leave the tail.
             const upwardIntentActive = Date.now() < Number(chatWindowState.upwardScrollIntentUntil || 0);
-            autoScrollPinnedToBottom = !upwardIntentActive && isNearBottom(chatContainer);
+            if (upwardIntentActive) autoScrollPinnedToBottom = false;
+            else if (autoScrollPinnedToBottom || Date.now() < Number(chatWindowState.directScrollInputUntil || 0)) {
+                autoScrollPinnedToBottom = isNearBottom(chatContainer);
+            }
             if (!autoScrollPinnedToBottom) captureChatWindowAnchor();
         }
         updateChatJumpBottomButton();
@@ -14032,7 +14035,7 @@ function handleAssistantMeta(sessionId, message, options = {}) {
                     if (statusText) statusEl.textContent = statusText;
                     else statusEl.remove();
                     chatWindowState.adapter?.invalidateMeasurement?.(targetId);
-                    scrollToBottom(true);
+                    scrollToBottom();
                     vscode.postMessage({ type: 'ui-debug', payload: ['handleAssistantMeta', 'status-update-local', targetId] });
                     return { skipRender: true, reason: 'status-dom-patched' };
                 }
@@ -14651,7 +14654,7 @@ function appendMessageImages(parentEl, message) {
             } else {
                 window.__oc?.renderFromState?.('sendPrompt:user-append-fallback');
             }
-            scrollToBottom();
+            scrollToBottom(true);
             logSessionState(activeSessionId, 'UI_SEND_PROMPT');
         }
 

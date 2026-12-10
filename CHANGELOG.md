@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Preserve the reading position after an upward scroll during a reply; tool status updates no longer force bottom navigation. Sending a new prompt resumes following.
+
 - Mark files excluded from automatic Undo in red, show ownership explanations on hover, and ask for English Continue/Cancel confirmation before Undo without overriding safety checks.
 
 - Stop new prompts and append requests from waiting for historical file scans. Serialize actual workspace writes and admission under a revision-checked gate, reject stale/cancelled requests after waiting, and reuse successfully settled prompt/reply records across reload, including empty file lists.

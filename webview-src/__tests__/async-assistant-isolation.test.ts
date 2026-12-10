@@ -51,3 +51,15 @@ test('the production chatDone dispatcher rejects a foreign final before clearing
     vm.runInContext('switch(message.type){'+clause!.getText(source)+'}',f.context);
     expect(f.context.handleChatDone).not.toHaveBeenCalled();expect(f.context.clearBusyForSession).not.toHaveBeenCalled();
 });
+
+
+test('a local tool status patch follows reading intent instead of forcing bottom navigation',()=>{
+    const f=fixture(), status={textContent:'old',remove:jest.fn()};
+    f.context.document={querySelector:()=>status};
+    f.context.scrollToBottom=jest.fn();
+    f.context.chatWindowState={adapter:{invalidateMeasurement:jest.fn()}};
+    fn('handleAssistantMeta',f.context)('ses_parent',{assistantMsgId:'msg_B',messageId:'msg_B',isStatusUpdate:true,lastText:'Running tool'});
+    expect(status.textContent).toBe('Running tool');
+    expect(f.context.scrollToBottom).toHaveBeenCalledWith();
+    expect(f.a.text).toBe('A original');
+});

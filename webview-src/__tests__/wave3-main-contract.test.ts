@@ -928,10 +928,10 @@ describe('B4S-R3 self-contained owner behavior matrices', () => {
 
   test('scroll matrix preserves programmatic, pinned, and unpinned ordered effects', () => {
     const body = extractOwnedBlock('function handleChatContainerScroll()').body;
-    const run = (programmaticScroll: boolean, nearBottom: boolean, upwardIntentUntil = 0) => {
+    const run = (programmaticScroll: boolean, nearBottom: boolean, upwardIntentUntil = 0, directInputUntil = 1400) => {
       const trace: string[] = [];
       const context = executeRecoveredFunction('owner', '', body, {
-        chatWindowState: { programmaticScroll, upwardScrollIntentUntil: upwardIntentUntil }, autoScrollPinnedToBottom: false, chatContainer: {},
+        chatWindowState: { programmaticScroll, upwardScrollIntentUntil: upwardIntentUntil, directScrollInputUntil: directInputUntil }, autoScrollPinnedToBottom: false, chatContainer: {},
         Date: { now: () => 1000 }, Number,
         isNearBottom: () => { trace.push('isNearBottom'); return nearBottom; },
         captureChatWindowAnchor: () => trace.push('captureAnchor'),
@@ -945,6 +945,7 @@ describe('B4S-R3 self-contained owner behavior matrices', () => {
     expect(run(false, true)).toEqual({ trace: ['isNearBottom', 'updateJumpBottom', 'hideQuote'], returned: undefined, pinned: true });
     expect(run(false, false)).toEqual({ trace: ['isNearBottom', 'captureAnchor', 'updateJumpBottom', 'hideQuote'], returned: undefined, pinned: false });
     expect(run(false, true, 1400)).toEqual({ trace: ['captureAnchor', 'updateJumpBottom', 'hideQuote'], returned: undefined, pinned: false });
+    expect(run(false, true, 0, 0)).toEqual({ trace: ['captureAnchor', 'updateJumpBottom', 'hideQuote'], returned: undefined, pinned: false });
     expect(source.match(/chatContainer\.addEventListener\('scroll'[\s\S]*?\}, \{ passive: true \}\);/g) || []).toHaveLength(1);
     expect(extractOwnedBlock('function handleChatContainerScroll()').slice).not.toContain('scheduleRenderFromState');
   });
@@ -1191,8 +1192,8 @@ describe('B4S-E4 named owner mutation rejection', () => {
     if (!/rekeyKeyedChatPresentation = \(oldKey, newKey, sessionId\) => \{\s*return applyKeyedChatPresentationAliasMigration\(oldKey, newKey, sessionId\);\s*\};/.test(candidate)) errors.push('assignment:alias-boolean');
     const frozen = [
       // Goal blocks ordinary submissions between execution rounds; normal-send matrices remain unchanged.
-      ['body:primary', 'function handlePrimarySendClick(goalRequest)', 'ab8b01ab6c262b9d53cb6e755d307e61d6092d68ca951c170b8d181811ca8117'],
-      ['body:scroll', 'function handleChatContainerScroll()', '37199bab4bed5022e619960dd29f95f5b1ebffa4c64ff567005e6fa4bee93e85'],
+      ['body:primary', 'function handlePrimarySendClick(goalRequest)', '7d732ed0092eb6723755ee21dd32e5487b66ac8f4ba1c88bf1a2884a7e1a0a9e'],
+      ['body:scroll', 'function handleChatContainerScroll()', '6f917225d4d6d908ce569d136108ebf821a8cb10a66955090205db588c4ae7f7'],
       ['body:alias', 'function applyKeyedChatPresentationAliasMigration(', '013e6cad3d3bf432449d48b1488d9f95c9f636caee5dd82cb362bb81bf8741a1'],
     ];
     for (const [label, marker, hash] of frozen) if (sourceHash(extractCandidateBlock(candidate, marker)) !== hash) errors.push(label);

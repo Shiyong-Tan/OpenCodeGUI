@@ -393,7 +393,7 @@ function runScrollOwner(callbacks = 1) {
   let nearCalls = 0;
   let hideCalls = 0;
   const context = {
-    chatWindowState: { programmaticScroll: false }, autoScrollPinnedToBottom: false, chatContainer: {},
+    chatWindowState: { programmaticScroll: false, directScrollInputUntil: Infinity }, autoScrollPinnedToBottom: false, chatContainer: {},
     isNearBottom: () => { nearCalls += 1; return true; }, captureChatWindowAnchor: () => undefined,
     updateChatJumpBottomButton: () => undefined,
     hideQuoteSelectionButton: () => { hideCalls += 1; },

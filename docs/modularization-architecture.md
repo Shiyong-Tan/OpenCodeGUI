@@ -1,5 +1,7 @@
 # OpenCode GUI modularization architecture
 
+Chat viewport follow intent remains owned by `autoScrollPinnedToBottom`. Sending a new prompt or explicitly jumping to the bottom enables following. Upward wheel input cancels queued alignment immediately; passive layout events cannot re-enable following after that input expires. Direct navigation back to the bottom can resume it. Tool status patches use ordinary follow-aware scrolling.
+
 The implemented async ownership, publication and recovery boundaries are documented in
 [Asynchronous prompt architecture](asynchronous-prompt-architecture.md). Delivery and
 file settlement now use independent mailboxes; native reads and file-card mutations

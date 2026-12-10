@@ -356,6 +356,7 @@ describe('A2.1 dormant chat-window facade contract', () => {
       'decideChatWindowAdaptivePolicy',
       'createMarkdownController',
       'renderMessageElement',
+      'confirmMessageUndo',
       'patchSubagentTools',
       'renderSubagentCards',
     ]);
@@ -367,6 +368,7 @@ describe('A2.1 dormant chat-window facade contract', () => {
       'decideChatWindowAdaptivePolicy',
       'createMarkdownController',
       'renderMessageElement',
+      'confirmMessageUndo',
       'patchSubagentTools',
       'renderSubagentCards',
     ]) {

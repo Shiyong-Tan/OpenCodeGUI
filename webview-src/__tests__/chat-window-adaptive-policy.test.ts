@@ -522,10 +522,11 @@ describe('B1-RED-1 dormant non-enumerable facade contract', () => {
       'decideChatWindowAdaptivePolicy',
       'createMarkdownController',
       'renderMessageElement',
+      'confirmMessageUndo',
       'patchSubagentTools',
       'renderSubagentCards',
     ]);
-    for (const member of [...existingHiddenMembers, 'decideChatWindowAdaptivePolicy', 'createMarkdownController', 'renderMessageElement', 'patchSubagentTools', 'renderSubagentCards']) {
+    for (const member of [...existingHiddenMembers, 'decideChatWindowAdaptivePolicy', 'createMarkdownController', 'renderMessageElement', 'confirmMessageUndo', 'patchSubagentTools', 'renderSubagentCards']) {
       expect(Object.getOwnPropertyDescriptor(facade, member)).toMatchObject({
         value: expect.any(Function),
         enumerable: false,
