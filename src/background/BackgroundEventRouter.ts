@@ -12,6 +12,7 @@ export class BackgroundEventRouter {
         messageRoot(sessionId:string,id:string):string|undefined;
         foregroundRoot(sessionId:string):string|undefined;
         alertRoot?(sessionId:string,id:string):Promise<string|undefined>;
+        inputRoot?(sessionId:string,id:string):Promise<string|undefined>;
     }){}
     private background(session:string,owner:Owner){return owner.rootId?owner.rootId!==this.host.foregroundRoot(session):owner.background;}
     async accepts(event:BackendEvent):Promise<boolean>{
@@ -22,7 +23,7 @@ export class BackgroundEventRouter {
             const meta=record.native.metadata as Record<string,unknown>|undefined;
             const alert=record.kind==='synthetic'&&meta?.source==='supervisor';
             const report=record.kind==='synthetic'&&meta?.source==='subagent';
-            const root=record.kind==='user'?(this.host.messageRoot(session,id)||record.id):alert?await this.host.alertRoot?.(session,id):report&&typeof meta?.childID==='string'?(this.host.messageRoot(session,id)||this.host.reportRoot(session,meta.childID)):undefined;
+            const root=record.kind==='user'?(this.host.messageRoot(session,id)||record.id):alert?await this.host.alertRoot?.(session,id):report&&typeof meta?.childID==='string'?(this.host.messageRoot(session,id)||await this.host.inputRoot?.(session,id)||this.host.reportRoot(session,meta.childID)):undefined;
             if(epoch!==this.epoch)return false;
             const owner={rootId:root,background:(alert||report)&&!root,inputId:id};
             this.inputs.set(session,owner);this.bound(this.inputs,128);return record.kind==='user'&&root===record.id||!this.background(session,owner);

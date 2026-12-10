@@ -1,0 +1,31 @@
+import type { BackendMessage } from './BackendContract';
+import { backgroundChild, completedLegacyChild } from '../../background/BackgroundInvocation';
+
+/** Read-only ancestry proof. A notification is owned only through a confirmed dispatch. */
+export function nativeInputRoots(records: readonly BackendMessage[]): ReadonlyMap<string, string> {
+    const roots = new Map<string, string>();
+    const children = new Map<string, string | undefined>();
+    let owner: string | undefined;
+    let afterIdle = false;
+    for (const record of records) {
+        if (record.kind === 'idle') afterIdle = true;
+        if (record.kind === 'user') { owner = record.id; roots.set(record.id, owner); afterIdle = false; }
+        else if (record.kind === 'synthetic') {
+            const meta = record.native.metadata as Record<string, unknown> | undefined;
+            if (meta?.source === 'subagent') {
+                owner = typeof meta.childID === 'string' ? children.get(meta.childID) : undefined;
+            } else if (meta?.source === 'goal') {
+                if (typeof record.native.description === 'string' || afterIdle) { owner = record.id; afterIdle = false; }
+            } else owner = undefined;
+            if (owner) roots.set(record.id, owner);
+        } else if (record.kind === 'assistant') {
+            if (owner) roots.set(record.id, owner);
+            for (const tool of record.tools) {
+                const child = backgroundChild(tool) || completedLegacyChild(tool);
+                if (!child) continue;
+                children.set(child, children.has(child) && children.get(child) !== owner ? undefined : owner);
+            }
+        }
+    }
+    return roots;
+}

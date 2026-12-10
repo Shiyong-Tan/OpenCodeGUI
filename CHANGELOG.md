@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Recover final replies after waited subagent notifications using confirmed dispatch ancestry and native execution outcomes; keep foreign prompt results isolated and preserve final ownership in recent history.
+
 - Show the first three changed files by default, with an expandable list for the remaining files.
 - Place Show less after the expanded files and remove the shared-file banner while retaining shared-file Undo protection.
 

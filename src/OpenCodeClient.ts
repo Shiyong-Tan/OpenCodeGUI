@@ -16,6 +16,7 @@ import { ProtocolConnectionOwner, type ProtocolBinding } from './transport/proto
 import { decodeV2Event, type BackendEvent } from './transport/protocol/V2EventAdapter';
 import { V2EventIntegration, nativeToolFragment } from './transport/protocol/V2EventIntegration';
 import type { V2Backend } from './transport/protocol/V2Backend';
+import { nativeInputRoots } from './transport/protocol/V2InputOwnership';
 import { InboxSteering, type SteeringInput } from './transport/protocol/InboxSteering';
 import { NativeCompaction } from './transport/protocol/NativeCompaction';
 import { probeServerHealth } from './transport/protocol/ProtocolNegotiator';
@@ -5429,6 +5430,13 @@ export class OpenCodeClient {
     private readonly backgroundRouter = new BackgroundEventRouter({
         message: async (session,id) => { const backend=this.protocolBinding?.native; if(!backend)throw Error('Native service unavailable'); return backend.sessions.message(session,id); },
         reportRoot: (session,child) => this.backgroundReader.reportRoot(session,child),
+        inputRoot: async (session,id) => {
+            const binding = this.protocolBinding;
+            if (!binding?.native) return;
+            const records = await binding.native.transcript(session, 200);
+            if (binding !== this.protocolBinding || !binding.isCurrent()) return;
+            return nativeInputRoots(records).get(id);
+        },
         messageRoot: (session,id) => this.nativeAppendRootsBySession.get(session)?.get(id)||this.backgroundReader.messageRoot(session,id),
         foregroundRoot: session => {const id=this.currentTurnUserMsgIdBySession.get(session);return id?this.nativeAppendRootsBySession.get(session)?.get(id)||id:undefined;},
         alertRoot: async(session,id)=>(await this.normalSupervisor?.lookupNativeReceipt(session,id))?.rootId,
@@ -6837,6 +6845,9 @@ export class OpenCodeClient {
 
     private async resyncForChatResolve(sessionId: string, reason = 'resolve'): Promise<void> {
         if (!sessionId) return;
+        // V2 recovery needs execution outcomes and synthetic ancestry, not the
+        // V1 per-message finish scan (which can omit a notification continuation).
+        if (this.nativeBackend) { await this.reconcileNativeExecution(sessionId); return; }
 
         const rootSessionId = this.subagentToParentSessionMap.get(sessionId) || sessionId;
         const targetSessionIds = this.groupedResyncActivityEnabled

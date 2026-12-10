@@ -1,5 +1,12 @@
 # OpenCode GUI modularization architecture
 
+Native foreground recovery uses execution reconciliation rather than the V1 finish
+scan. `V2InputOwnership` proves subagent notification ancestry from confirmed native
+dispatches; history and live notification routing share that proof. Unknown and
+cross-prompt reused children retain an unowned notification boundary. Recent history
+reads past notification boundaries until dispatch ancestry is available. Only the
+native execution outcome establishes a final; step completion never does.
+
 Native file-list publication precedes Git settlement. While workspace writers are
 active or Git settlement fails, persisted read-only previews remain attached to the
 original prompt and survive reload. Reused child sessions supply explicitly labelled

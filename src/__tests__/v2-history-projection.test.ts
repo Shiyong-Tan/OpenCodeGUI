@@ -5,6 +5,28 @@ const user = native('msg_user', 'user', { text: 'Fixture' });
 const assistant = native('msg_answer', 'assistant', { agent: 'reviewer', model: { providerID: 'provider', id: 'child-model', variant: 'high' },
     finish: 'stop', time: { created: 2, completed: 3 }, content: [{ type: 'text', text: 'Answer' }, { type: 'tool', id: 'call_A', name: 'read', state: { status: 'completed', content: [{ type: 'text', text: 'Read result' }] } }] });
 
+const dispatch = (child = 'ses_child') => native('msg_dispatch', 'assistant', { content: [{ type: 'tool', id: 'call_dispatch', name: 'supervisor_dispatch',
+    state: { status: 'completed', content: [{ type: 'text', text: JSON.stringify({ childSessionId: child }) }] } }] });
+const report = native('msg_report', 'synthetic', { metadata: { source: 'subagent', childID: 'ses_child', state: 'completed' } });
+
+test('a waited subagent report keeps its proven user root through final and idle', () => {
+    const idle = native('msg_idle', 'idle', { outcome: 'succeeded' });
+    const result = projectHistory('ses_A', [user, dispatch(), report, assistant, idle], false);
+    expect(result.messages.at(-1)!.info).toMatchObject({ id: 'msg_answer', parentID: 'msg_user', finish: 'stop' });
+});
+
+test('a background result after a new prompt stays on its dispatch root', () => {
+    const other = native('msg_other', 'user', { text: 'Other task' });
+    const result = projectHistory('ses_A', [user, dispatch(), other, report, assistant], false);
+    expect(result.messages.at(-1)!.info.parentID).toBe('msg_user');
+});
+
+test('unknown and cross-prompt reused child reports cannot borrow the latest user root', () => {
+    expect(projectHistory('ses_A', [user, report, assistant], false).messages.at(-1)!.info.parentID).toBe('msg_report');
+    const other = native('msg_other', 'user', { text: 'Other task' });
+    expect(projectHistory('ses_A', [user, dispatch(), other, dispatch(), report, assistant], false).messages.at(-1)!.info.parentID).toBe('msg_report');
+});
+
 test('history preserves live per-kind text ordinals across reasoning and parallel tools', () => {
     const answer = native('msg_answer', 'assistant', { content: [
         { type: 'reasoning', text: '' }, { type: 'text', text: 'Same' },

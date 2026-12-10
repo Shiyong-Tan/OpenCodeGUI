@@ -48,6 +48,15 @@ function harness() {
     return { client, native };
 }
 
+test('native resolve recovery uses execution reconciliation instead of the V1 finish scan', async () => {
+    const { client } = harness();
+    client.reconcileNativeExecution = jest.fn(async () => undefined);
+    client.resyncLimited = jest.fn();
+    await client.resyncForChatResolve('ses_A');
+    expect(client.reconcileNativeExecution).toHaveBeenCalledWith('ses_A');
+    expect(client.resyncLimited).not.toHaveBeenCalled();
+});
+
 test('native recovery rejects explicit foreign ancestry even within the old two-second fallback window',async()=>{
     const {client,native}=harness(),started=10000;
     client.setCurrentTurnUserMsgId('ses_A','msg_current');client.currentTurnStartedAtBySession.set('ses_A',started);

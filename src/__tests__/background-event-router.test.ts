@@ -7,6 +7,17 @@ function fixture(){
     const router=new BackgroundEventRouter({message,reportRoot:()=> 'msg_A',messageRoot:()=>undefined,foregroundRoot:()=> 'msg_B'});
     return {router,message};
 }
+
+test('fresh transcript proof admits a waited child result, but a later prompt stays isolated', async () => {
+    const { message } = fixture();
+    let foreground = 'msg_A';
+    const router = new BackgroundEventRouter({message,reportRoot:()=>undefined,messageRoot:()=>undefined,
+        inputRoot:async()=> 'msg_A',foregroundRoot:()=>foreground});
+    expect(await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_reportA'}}))).toBe(true);
+    expect(await router.accepts(event('session.execution.succeeded','execution'))).toBe(true);
+    foreground = 'msg_B';
+    expect(await router.accepts(event('session.execution.succeeded','execution'))).toBe(false);
+});
 test('background notification text, tools and completion cannot enter the new foreground turn; new prompt delivery resets the lane',async()=>{
     const f=fixture();expect(await f.router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_reportA'}}))).toBe(false);
     expect(await f.router.accepts(event('session.step.started','step',{assistantMessageId:'msg_replyA'}))).toBe(false);

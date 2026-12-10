@@ -39,9 +39,12 @@ export class V2Backend {
             if (!result.next) return ordered;
             if (recentLimit !== undefined) {
                 const visible = projectHistory(sessionId, ordered, false).messages.slice(-recentLimit);
+                const reports = new Set(ordered.filter(item => item.kind === 'synthetic' &&
+                    (item.native.metadata as Record<string, unknown> | undefined)?.source === 'subagent').map(item => item.id));
                 // A suffix must retain the real user/synthetic anchor for each
                 // selected assistant. Native provider completion is not finality.
-                if (visible.length >= recentLimit && visible.every(item => item.info.role !== 'assistant' || item.info.parentID)) return ordered;
+                if (visible.length >= recentLimit && visible.every(item => item.info.role !== 'assistant' ||
+                    typeof item.info.parentID === 'string' && !reports.has(item.info.parentID))) return ordered;
             }
             if (cursors.has(result.next)) break;
             cursors.add(result.next); cursor = result.next;
