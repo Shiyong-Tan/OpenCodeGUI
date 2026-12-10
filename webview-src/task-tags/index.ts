@@ -1,7 +1,7 @@
 import {TaskTags} from './model';
 declare const vscode:{getState():Record<string,unknown>|undefined;setState(v:unknown):void;postMessage(v:unknown):void};
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,unknown>}
-interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;thinkingId?:string;lastTurnUserId?:string;clientKeyToServerId?:Map<string,string>;backgroundRounds?:Array<{rootId:string;anchorId:string;phase:string}>}
+interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;thinkingId?:string;lastTurnUserId?:string;clientKeyToServerId?:Map<string,string>;backgroundRounds?:Array<{rootId:string;anchorId:string;phase:string;childIds?:string[]}>}
 interface Host {read(sessionId?:string):{id:string;session?:Session};reveal(session:string,anchor:string):void}
 const target=window as unknown as {__ocTaskTagsHost?:Host;__ocTaskTags?:{refresh():void}};
 function mount(){
@@ -11,11 +11,10 @@ function mount(){
     const resolve=(session:Session,root:string)=>root.startsWith('msg_')?root:session.clientKeyToServerId?.get(root)||[...session.messagesById.values()].find(m=>m.role==='user'&&m.meta?.clientId===root)?.id||root;
     function observe(id:string,session:Session){
         for(const t of [...model.entries.values()])if(t.sessionId===id)model.migrate(id,t.rootId,resolve(session,t.rootId));
-        const user=session.lastTurnUserId&&resolve(session,session.lastTurnUserId),anchor=session.thinkingId;
-        if(user&&anchor)model.start(id,user,anchor,session.messagesById.get(user)?.text||'Task');
         for(const r of session.backgroundRounds||[]){
             if(!session.timeline.includes(r.rootId)||session.hiddenSet?.has(r.rootId))continue;
             if(!['complete','failed'].includes(r.phase))model.start(id,r.rootId,r.anchorId,session.messagesById.get(r.rootId)?.text||'Task');
+            else if(r.childIds?.length){const existing=model.entries.get(model.key(id,r.rootId));if(existing)existing.background=true;}
             model.status(id,r.rootId,r.anchorId,r.phase==='complete'?'complete':r.phase==='failed'?'attention':'running',['complete','failed'].includes(r.phase));
         }
     }

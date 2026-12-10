@@ -48,3 +48,11 @@ test('restored labels use the improved keyword extraction without changing task 
  const m=new TaskTags({entries:[{sessionId:'A',rootId:'msg_A',anchorId:'reply',label:'RV current',title:'Please review RV current segmentation results',phase:'running',terminal:false,acknowledged:true}]});
  expect(m.entries.get(m.key('A','msg_A'))).toMatchObject({label:'RV segmentation',acknowledged:true,phase:'running'});
 });
+
+test('legacy foreground tags stay hidden until a verified pending background round qualifies them',()=>{
+ const m=new TaskTags({entries:[{sessionId:'A',rootId:'msg_A',anchorId:'reply',label:'Ordinary reply',phase:'complete',terminal:true,acknowledged:false}]});
+ expect(m.visible('A')).toEqual([]);m.status('A','msg_A','reply','complete',true);expect(m.visible('A')).toEqual([]);
+ m.start('A','msg_A','reply','HPC metadata');m.status('A','msg_A','reply','running',false);
+ expect(m.visible('A')).toEqual([expect.objectContaining({background:true,terminal:false,phase:'running'})]);
+ m.status('A','msg_A','final','complete',true);expect(new TaskTags(m.save()).visible('A')[0].phase).toBe('complete');
+});

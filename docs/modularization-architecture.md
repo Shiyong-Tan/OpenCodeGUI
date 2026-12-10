@@ -13,7 +13,7 @@ Accepted background append receipts persist atomically on that root. Queued but 
 yet delivered receipts remain completion dependencies. Persistence failure after
 admission is uncertain, never a failed submission that encourages duplicate sends.
 
-Prompt task tags are a Webview-only projection keyed by session and original user
+Prompt task tags start only from verified pending background rounds after an early parent final; ordinary foreground turns never create tags. A persisted qualification flag filters old foreground tags while preserving unread completion and dismissal for qualifying tasks. Tags are a Webview-only projection keyed by session and original user
 message. They retain unread completion acknowledgements in merged Webview state,
 not canonical history, and reveal through the existing virtual-message navigator.
 Native foreground finalization and bounded background discovery supply verified

@@ -1,5 +1,5 @@
 export type TaskPhase='running'|'complete'|'attention';
-export interface TaskTag {sessionId:string;rootId:string;anchorId:string;label:string;title?:string;phase:TaskPhase;terminal:boolean;acknowledged:boolean}
+export interface TaskTag {sessionId:string;rootId:string;anchorId:string;label:string;title?:string;phase:TaskPhase;terminal:boolean;acknowledged:boolean;background?:boolean}
 export function taskLabel(text:string){
     const line=text.split('\n').filter(s=>!s.trim().startsWith('>')).join(' ').replace(/[*_`#\[\]]/g,'').trim();
     if(/[\u3400-\u9fff]/.test(line.slice(0,16)))return line.replace(/^(请你|请|帮我|麻烦)/,'').slice(0,8)||'任务';
@@ -29,9 +29,9 @@ export class TaskTags {
     start(sessionId:string,rootId:string,anchorId:string,text:string){
         if(!sessionId||!rootId||!anchorId)return;
         const key=this.key(sessionId,rootId),old=this.entries.get(key);
-        if(old){old.anchorId=anchorId;if(text!=='Task'){old.label=taskLabel(text);}return;}
+        if(old){if(!old.background){old.background=true;old.terminal=false;old.phase='running';}old.anchorId=anchorId;if(text!=='Task'){old.label=taskLabel(text);}return;}
         const title=text.split('\n').find(s=>s.trim()&&!s.trim().startsWith('>'))?.replace(/[*_`#]/g,'').trim().slice(0,256)||taskLabel(text);
-        this.entries.set(key,{sessionId,rootId,anchorId,label:taskLabel(text),title,phase:'running',terminal:false,acknowledged:false});
+        this.entries.set(key,{sessionId,rootId,anchorId,label:taskLabel(text),title,phase:'running',terminal:false,acknowledged:false,background:true});
         while(this.entries.size>256)this.entries.delete(this.entries.keys().next().value!);
     }
     migrate(session:string,from:string,to:string){
@@ -45,6 +45,6 @@ export class TaskTags {
     }
     click(tag:TaskTag){if(tag.terminal)tag.acknowledged=true;}
     dismiss(tag:TaskTag){tag.acknowledged=true;}
-    visible(session:string){return [...this.entries.values()].filter(t=>t.sessionId===session&&!t.acknowledged);}
+    visible(session:string){return [...this.entries.values()].filter(t=>t.sessionId===session&&t.background===true&&!t.acknowledged);}
     save(){return {entries:[...this.entries.values()],expanded:this.expanded};}
 }
