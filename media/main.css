@@ -1564,29 +1564,36 @@ body {
     margin-right: 0;
 }
 
-.change-list-overflow > summary {
+.change-list-overflow > summary,
+.change-list-overflow > .change-list-show-less {
     cursor: pointer;
     color: var(--vscode-textLink-foreground);
     font-size: 0.85em;
     padding: 4px 0;
 }
 
-.change-list-overflow > summary:hover {
+.change-list-overflow > .change-list-show-less {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    margin: 6px 0 0;
+    font-family: inherit;
+    text-align: left;
+}
+
+.change-list-overflow > summary:hover,
+.change-list-overflow > .change-list-show-less:hover {
     color: var(--vscode-textLink-activeForeground);
 }
 
-.change-list-overflow > summary:focus-visible {
+.change-list-overflow > summary:focus-visible,
+.change-list-overflow > .change-list-show-less:focus-visible {
     outline: 1px solid var(--vscode-focusBorder);
     outline-offset: 2px;
 }
 
-.change-list-overflow .change-list-show-less,
-.change-list-overflow[open] .change-list-show-more {
+.change-list-overflow[open] > summary {
     display: none;
-}
-
-.change-list-overflow[open] .change-list-show-less {
-    display: inline;
 }
 
 /* Plan file card */

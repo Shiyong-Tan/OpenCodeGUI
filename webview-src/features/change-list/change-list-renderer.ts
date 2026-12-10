@@ -98,11 +98,6 @@ export function createChangeListRenderer(options: {
       notice.textContent=presentation.unverified?'Some files come from a reused subagent session. Their ownership for this prompt is unverified; they are excluded from automatic Undo.':'File list is available; Undo is pending workspace settlement.';
       container.appendChild(notice);
     }
-    if(presentation.shared&&!presentation.unverified&&!presentation.settlementPending){
-      const notice=options.document.createElement('div');notice.className='change-list-reverted';
-      notice.textContent='Some files were changed by multiple prompts. Independent Undo is unavailable; shared files open without a prompt-specific diff.';
-      container.appendChild(notice);
-    }
     if (presentation.reverted) {
       const revertedNotice = options.document.createElement('div');
       revertedNotice.className = 'change-list-reverted';
@@ -119,14 +114,20 @@ export function createChangeListRenderer(options: {
     const more = options.document.createElement('span');
     more.className = 'change-list-show-more';
     more.textContent = `Show ${presentation.rows.length - 3} more files`;
-    const less = options.document.createElement('span');
+    const less = options.document.createElement('button');
+    less.type = 'button';
     less.className = 'change-list-show-less';
     less.textContent = 'Show less';
-    toggle.append(more, less);
+    less.addEventListener('click', () => {
+      overflow.open = false;
+      toggle.focus();
+    });
+    toggle.appendChild(more);
     overflow.appendChild(toggle);
     const extraFiles = options.document.createElement('div');
     extraFiles.className = 'conflict-card-list';
     overflow.appendChild(extraFiles);
+    overflow.appendChild(less);
     let rowIndex = 0;
     for (const row of presentation.rows) {
       const details = options.document.createElement('details');

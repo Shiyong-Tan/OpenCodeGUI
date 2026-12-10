@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 - Show the first three changed files by default, with an expandable list for the remaining files.
+- Place Show less after the expanded files and remove the shared-file banner while retaining shared-file Undo protection.
 
 - Persist background file-list previews before Git settlement; display reused-subagent files as ownership-unverified related files with Undo protection, including after reload.
 
