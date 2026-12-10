@@ -79,3 +79,11 @@ test('Supervisor metadata without a signed receipt never borrows the foreground 
     expect(await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_fake'}}))).toBe(false);
     expect(await router.accepts(event('session.execution.succeeded','execution'))).toBe(false);
 });
+
+test('a delivered background append uses its explicit original root without stealing another foreground prompt',async()=>{
+ const router=new BackgroundEventRouter({message:async()=>({id:'msg_append',sessionId:'ses_parent',kind:'user',native:{},tools:[],createdAt:100}) as BackendMessage,
+ reportRoot:()=>undefined,messageRoot:(_s,id)=>id==='msg_append'?'msg_A':undefined,foregroundRoot:()=> 'msg_B'});
+ expect(await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_append'}}))).toBe(false);
+ expect(await router.accepts(event('session.step.started','step',{assistantMessageId:'msg_appendedAnswer'}))).toBe(false);
+ expect(await router.accepts(event('session.execution.succeeded','execution'))).toBe(false);
+});

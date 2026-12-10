@@ -385,3 +385,23 @@ describe('TurnCommandController runtime protocol', () => {
         }
     });
 });
+
+test('background append uses the exact original root after early final without reopening or changing the foreground turn',async()=>{
+ const h=createHarness();h.host.isTurnCommandInFlight.mockReturnValue(false);h.host.client.canAppendToCurrentTurn.mockReturnValue(false);
+ h.host.client.canAppendToBackground=jest.fn(()=>true);h.host.client.appendBackgroundPrompt=jest.fn(async()=>({inboxId:'msg_admitted',generation:9}));
+ await h.handler({type:'appendMessage',sessionId:'ses_A',rootUserKey:'msg_A',clientMessageId:'client_append',value:'Include mask visualization'},h.activeWebview,h.activeWebview);
+ expect(h.host.client.appendBackgroundPrompt).toHaveBeenCalledWith('ses_A','msg_A','Include mask visualization');
+ expect(h.host.client.beginAppendPrompt).not.toHaveBeenCalled();expect(h.host.client.appendPrompt).not.toHaveBeenCalled();
+ expect(h.posts).toContainEqual(expect.objectContaining({type:'appendStatus',sessionId:'ses_A',rootUserMsgId:'msg_A',appendUserMsgId:'msg_admitted',status:'queued',canSteer:true}));
+ expect(h.host.markAppendSubmissionFinished).toHaveBeenCalledWith('ses_A');
+});
+
+test('failure to save an already admitted background append remains queued and uncertain, never retryable failure',async()=>{
+ const h=createHarness();h.host.isTurnCommandInFlight.mockReturnValue(false);h.host.client.canAppendToCurrentTurn.mockReturnValue(false);
+ h.host.client.canAppendToBackground=()=>true;h.host.client.appendBackgroundPrompt=jest.fn(async()=>({inboxId:'msg_admitted',anchorId:'msg_anchorA',generation:9}));
+ h.host.persistBackgroundAppend=jest.fn(async()=>{throw Error('disk busy');});
+ await h.handler({type:'appendMessage',sessionId:'ses_A',rootUserKey:'msg_A',clientMessageId:'client_A',value:'More details'},h.activeWebview,h.activeWebview);
+ expect(h.posts).toContainEqual(expect.objectContaining({type:'appendStatus',status:'queued',canSteer:false,appendUserMsgId:'msg_admitted'}));
+ expect(h.posts.some(m=>m.type==='appendStatus'&&m.status==='failed')).toBe(false);
+ expect(h.host.client.appendBackgroundPrompt).toHaveBeenCalledTimes(1);
+});

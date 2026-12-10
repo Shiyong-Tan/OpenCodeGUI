@@ -10,6 +10,33 @@ export function visibleBackgroundAnchor(snapshot:unknown,scope:BackgroundScope):
             (!Array.isArray(data?.meta?.timelineMessageIds)||data.meta.timelineMessageIds.includes(id))&&
             !(Array.isArray(data?.meta?.segmentBackingMessageIds)&&data.meta.segmentBackingMessageIds.includes(id)));
 }
+export interface BackgroundAppendReceipt extends BackgroundScope {clientMessageId:string;appendUserMsgId:string;text:string;generation:number}
+/** Persist only the admitted follow-up on its still-visible original root. */
+export function recordBackgroundAppend(snapshot:unknown,receipt:BackgroundAppendReceipt):unknown{
+    if(!visibleBackgroundAnchor(snapshot,receipt))throw Error('Background append root is no longer visible');
+    const doc=snapshot as Snapshot,data=doc.sessionData!,messages=data.messages!;
+    const root=messages.find(m=>m.id===receipt.rootId)!,items=Array.isArray(root.meta?.appendedPrompts)?root.meta.appendedPrompts:[];
+    const old=items.find(item=>item.clientMessageId===receipt.clientMessageId||item.appendUserMsgId===receipt.appendUserMsgId);
+    const item={...old,clientMessageId:receipt.clientMessageId,appendUserMsgId:receipt.appendUserMsgId,rootUserMsgId:receipt.rootId,
+        text:receipt.text,inboxId:receipt.appendUserMsgId,generation:receipt.generation,status:['seen','applied'].includes(old?.status)?old.status:'queued'};
+    return {...doc,sessionData:{...data,messages:messages.map(m=>m===root?{...m,meta:{...m.meta,appendedPrompts:[...items.filter(i=>i!==old),item]}}:m)}};
+}
+/** Only explicit persisted append receipts may join distinct native user inputs. */
+export function backgroundAppendRoots(snapshot:unknown):ReadonlyMap<string,string>{
+    const data=(snapshot as Snapshot|null)?.sessionData,messages=data?.messages||[];
+    const roots=new Map<string,string>(),conflicts=new Set<string>();
+    for(const root of messages){
+        if(root.role!=='user'||!/^msg_[\w-]+$/.test(root.id||'')||JSON.stringify(data?.segments||[]).includes(JSON.stringify(root.id)))continue;
+        const items=root.meta?.appendedPrompts;if(!Array.isArray(items))continue;
+        for(const item of items){
+            const id=item?.appendUserMsgId||item?.inboxId;
+            if(typeof id!=='string'||!/^msg_[\w-]+$/.test(id)||id===root.id||['failed','rejected'].includes(item.status))continue;
+            if(roots.has(id)&&roots.get(id)!==root.id)conflicts.add(id);else roots.set(id,root.id!);
+        }
+    }
+    for(const id of conflicts)roots.delete(id);
+    return roots;
+}
 export function canonicalBackgroundAnchor(snapshot:unknown,scope:BackgroundScope):boolean{
     const anchor=(snapshot as Snapshot|null)?.sessionData?.messages?.find(m=>m.id===scope.anchorId);
     return visibleBackgroundAnchor(snapshot,scope)&&(anchor?.meta?.parentID||anchor?.meta?.parentId||anchor?.meta?.parentClientMessageId)===scope.rootId;

@@ -1,12 +1,13 @@
 import { parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
-import { applyBackgroundRound } from '../../src/background/BackgroundSnapshot';
+import { applyBackgroundRound, backgroundAppendRoots } from '../../src/background/BackgroundSnapshot';
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,any>;[key:string]:unknown}
 interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;segmentsByNoticeKey?:Map<string,unknown>;backgroundRounds?:BackgroundRound[]}
 /** Discover only explicit visible user-parent bindings; native reads still prove every association. */
 export function discoverBackgroundScopes(sessionId:string,session:Session){
     const scopes=new Map<string,{sessionId:string;rootId:string;anchorId:string}>();
+    const appendRoots=backgroundAppendRoots({sessionData:{messages:[...session.messagesById.values()]}});
     for(const id of session.timeline){
-        const m=session.messagesById.get(id),root=m?.meta?.parentID||m?.meta?.parentId||m?.meta?.parentClientMessageId;
+        const m=session.messagesById.get(id),parent=m?.meta?.parentID||m?.meta?.parentId||m?.meta?.parentClientMessageId,root=appendRoots.get(parent)||parent;
         if(m?.role!=='assistant'||m.meta?.isThinking||m.meta?.backgroundReply||!/^msg_[\w-]+$/.test(m.id)||typeof root!=='string'||!/^msg_[\w-]+$/.test(root)||
             session.messagesById.get(root)?.role!=='user'||!session.timeline.includes(root)||session.hiddenSet?.has(id)||session.hiddenSet?.has(root))continue;
         scopes.set(root,{sessionId,rootId:root,anchorId:m.id});

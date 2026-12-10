@@ -55,3 +55,10 @@ test('a follow-up bubble shares completion time without duplicating the original
     hydrateBackgroundRounds('ses_A',restored.s,JSON.parse(JSON.stringify(f.s.backgroundRounds)));
     expect(projectBackgroundMessage(restored.s,restored.s.messagesById.get('msg_replyB')!)).toMatchObject({meta:{isThinking:false,timeCompleted:450}});
 });
+
+test('reload discovers a folded steer reply through the explicit original append root',()=>{
+ const f=fixture();f.s.messagesById.get('msg_A')!.meta={appendedPrompts:[{appendUserMsgId:'msg_append',status:'applied'}]} as any;
+ f.s.messagesById.get('msg_anchorA')!.meta={parentID:'msg_append'} as any;
+ expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([{sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA'}]);
+ f.s.hiddenSet.add('msg_A');expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([]);
+});

@@ -2,6 +2,7 @@ import { backgroundKey, parseBackgroundScope, type BackgroundScope, type Backgro
 interface Checkpoint { scope:BackgroundScope; version?:string; pending:boolean; notified?:string; observed?:boolean; anchorVerified?:boolean }
 export interface BackgroundMonitorHost {
     read(scopes:BackgroundScope[],canonicalAnchors?:ReadonlyMap<string,string>):Promise<BackgroundRound[]>;
+    isFinal?(scope:BackgroundScope):Promise<boolean>;
     publish(round:BackgroundRound):Promise<boolean|'unread'|'retry'>;
     load():unknown; save(value:Checkpoint[]):Promise<void>;
     notify(round:BackgroundRound):void;
@@ -47,7 +48,7 @@ export class BackgroundRoundMonitor {
                         const key=backgroundKey(entry.scope),round=rounds.find(r=>backgroundKey(r)===key);
                         try{
                         if(!round){
-                            if(entry.observed){this.defer(key,sessionId,'previously-observed-round-missing');continue;}
+                            if(entry.observed||entry.pending&&!await this.host.isFinal?.(entry.scope)){this.defer(key,sessionId,entry.observed?'previously-observed-round-missing':'pending-round-not-yet-proven');continue;}
                             settlements.push({entry});continue;
                         }
                         const complete=round.phase==='complete'||round.phase==='failed';

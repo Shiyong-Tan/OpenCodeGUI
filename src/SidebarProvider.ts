@@ -1,5 +1,5 @@
 import { BackgroundRoundMonitor } from './background/BackgroundRoundMonitor';
-import { applyBackgroundRound, retryBackgroundPublication, canonicalBackgroundAnchor, visibleBackgroundAnchor } from './background/BackgroundSnapshot';
+import { applyBackgroundRound, retryBackgroundPublication, canonicalBackgroundAnchor, visibleBackgroundAnchor, backgroundAppendRoots, recordBackgroundAppend } from './background/BackgroundSnapshot';
 import type { BackgroundRound, BackgroundScope } from './background/BackgroundProtocol';
 import { supervisorRecoveryCandidate } from './supervisor/SupervisorHistoryRecovery';
 import { appendGoalReply, preserveGoalReplySuffix } from './goal/GoalReplySnapshot';
@@ -680,20 +680,21 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const scope={sessionId:identity.sessionId,rootId:identity.rootUserMessageId||identity.userMessageId,anchorId:identity.assistantMessageId};
         if(!this.client.supportsIndependentBackgroundTasks){this.postPromptTaskStatus(scope,'complete',true);return;}
         try {
-            let background:BackgroundRound[]|undefined;
-            try { background=await this.readBackgroundScopes([scope],new Map([[scope.anchorId,scope.rootId]])); }
-            finally { if(!background||background.some(r=>r.phase==='working'||r.phase==='summarizing'||r.replyId!==scope.anchorId)||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope); }
-            const round=background?.find(r=>r.anchorId===scope.anchorId);
-            this.postPromptTaskStatus(scope,round?round.phase==='complete'?'complete':round.phase==='failed'?'attention':'running':'complete',!round||round.phase==='complete'||round.phase==='failed');
+            const background=await this.readBackgroundScopes([scope],new Map([[scope.anchorId,scope.rootId]]));
+            const round=background.find(r=>r.anchorId===scope.anchorId);
+            const complete=round?round.phase==='complete'||round.phase==='failed':await this.client.isNativePromptFinal(scope);
+            if(!complete||round?.replyId!==undefined&&round.replyId!==scope.anchorId||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope,!complete);
+            this.postPromptTaskStatus(scope,round?.phase==='failed'?'attention':complete?'complete':round?'running':'attention',complete);
         }
-        catch(error) {this.postPromptTaskStatus(scope,'attention');this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`);}
+        catch(error) {await this.backgroundRounds.track(scope);this.postPromptTaskStatus(scope,'attention');this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`);}
     }
     private async readBackgroundScopes(scopes:BackgroundScope[],foregroundAnchors:ReadonlyMap<string,string>=new Map()){
         const snapshots=new Map<string,unknown>();
         for(const session of new Set(scopes.map(s=>s.sessionId)))snapshots.set(session,(await this.readSnapshot(session))?.obj);
         const anchors=new Map(scopes.filter(s=>canonicalBackgroundAnchor(snapshots.get(s.sessionId),s)||
             foregroundAnchors.get(s.anchorId)===s.rootId&&visibleBackgroundAnchor(snapshots.get(s.sessionId),s)).map(s=>[s.anchorId,s.rootId]));
-        return this.client.readBackgroundRounds(scopes,anchors);
+        const appendRoots=new Map([...snapshots.values()].flatMap(snapshot=>[...backgroundAppendRoots(snapshot)]));
+        return this.client.readBackgroundRounds(scopes,anchors,appendRoots);
     }
     private async settleBackgroundPromptChanges(scope:BackgroundScope&{replyId?:string}):Promise<boolean>{
         const visible=async()=>{
@@ -3847,13 +3848,19 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 // are not separate visible messages once the successor is final.
                 if (stagedMessage?.role === 'user') addPendingMessage(stagedMessage);
             }
+            const appendRoot=identity.latestAppendUserMessageId&&identity.rootUserMessageId;
+            if(appendRoot&&appendRoot!==userMessageId&&this.isResolvableMessageId(appendRoot)){
+                const rootText=this.normalizeUserTextForSnapshot(this.rawUserTextByMsgId.get(appendRoot)??this.pendingSnapshotUserTextBySession.get(sessionId)??'');
+                if(rootText&&!this.isHiddenControlUserText(rootText))addPendingMessage({role:'user',id:appendRoot,text:rootText,
+                    messageIndex:this.client.getMessageIndex(appendRoot,sessionId),...(userAttachmentMeta?{meta:userAttachmentMeta}:{})});
+            }
             if (userMessageId && userText && !this.isHiddenControlUserText(userText)) {
                 addPendingMessage({
                     role: 'user',
                     id: userMessageId,
                     text: userText,
                     messageIndex: this.client.getMessageIndex(userMessageId, sessionId),
-                    ...(userAttachmentMeta ? { meta: userAttachmentMeta } : {})
+                    ...(userAttachmentMeta&&!appendRoot ? { meta: userAttachmentMeta } : {})
                 });
             }
             if (assistantMessageId && assistantText && !this.isHiddenControlAssistantText(assistantText)) {
@@ -4804,7 +4811,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=prompt-task-tags-v6`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=append-background-v7`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -4860,6 +4867,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         }
         this.backgroundRounds = new BackgroundRoundMonitor({
             read: (scopes,anchors) => this.readBackgroundScopes(scopes,anchors),
+            isFinal:async scope=>{const complete=await this.client.isNativePromptFinal(scope);if(complete)this.postPromptTaskStatus(scope,'complete',true);return complete;},
             load: () => this._context.workspaceState?.get('nativeBackgroundScopes.v1'),
             save: value => Promise.resolve(this._context.workspaceState?.update('nativeBackgroundScopes.v1', value)),
             log: message => this.uiDebugChannel.appendLine(message),
@@ -4945,7 +4953,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                         const round=rounds.find(r=>r.anchorId===scope.anchorId);
                         const complete=round?round.phase==='complete'||round.phase==='failed':this.client.supportsIndependentBackgroundTasks?await this.client.isNativePromptFinal(scope):true;
                         this.postPromptTaskStatus(scope,round?round.phase==='failed'?'attention':complete?'complete':'running':complete?'complete':'attention',complete);
-                        if(this.client.supportsIndependentBackgroundTasks)await this.backgroundRounds.track(scope,false);
+                        if(this.client.supportsIndependentBackgroundTasks)await this.backgroundRounds.track(scope,!complete);
                     }catch{this.postPromptTaskStatus(scope,'attention');}
                 }
             },
@@ -5082,6 +5090,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             client: {
                 abortSession: (sessionId) => this.client.abortSession(sessionId),
                 steerQueuedPrompt: input => this.client.steerQueuedPrompt(input),
+                canAppendToBackground:(sessionId,root)=>this.client.canAppendToBackground?.(sessionId,root)===true,
+                appendBackgroundPrompt:(sessionId,root,text)=>this.client.appendBackgroundPrompt(sessionId,root,text),
                 appendPrompt: (sessionId, text, options) =>
                     this.client.appendPrompt(sessionId, text, options),
                 beginAppendPrompt: (sessionId, clientMessageId, text, rootUserMsgId) =>
@@ -5223,6 +5233,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 this.markAppendSubmissionStarted(sessionId),
             markAppendSubmissionFinished: (sessionId) =>
                 this.markAppendSubmissionFinished(sessionId),
+            persistBackgroundAppend:async receipt=>{await this.getSnapshotStore().updateAtomic(receipt.sessionId,snapshot=>recordBackgroundAppend(snapshot,receipt));},
             cacheAppendSnapshotMeta: (data) => this.cacheAppendSnapshotMeta(data),
             registerTurnTemporaryKey: (sessionId, temporaryAssistantKey) =>
                 this.registerTurnTemporaryKey(sessionId, temporaryAssistantKey),

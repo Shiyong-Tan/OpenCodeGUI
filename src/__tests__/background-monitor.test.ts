@@ -108,7 +108,14 @@ test('completed text publishes immediately while file settlement waits and survi
 
 test('a foreground-only prompt deferred by another task retains its file checkpoint without becoming a background bubble',async()=>{
     const f=fixture();const settleScope=jest.fn(async()=>false);Object.assign(f.host,{settleScope});
-    await f.monitor.track(scope);f.host.read.mockResolvedValue([]);await f.monitor.tick();
+    await f.monitor.track(scope,false);f.host.read.mockResolvedValue([]);await f.monitor.tick();
     expect(f.host.publish).not.toHaveBeenCalled();expect(f.monitor.hasSession(scope.sessionId)).toBe(true);
     settleScope.mockResolvedValue(true);await f.monitor.tick();expect(f.monitor.hasSession(scope.sessionId)).toBe(false);f.monitor.dispose();
+});
+
+test('an unproven pending round is retained across empty observations instead of being settled as complete',async()=>{
+ const f=fixture(),settleScope=jest.fn(async()=>true);Object.assign(f.host,{settleScope});
+ await f.monitor.track(scope);f.host.read.mockResolvedValue([]);await f.monitor.tick();
+ expect(settleScope).not.toHaveBeenCalled();expect(f.host.save.mock.calls.at(-1)![0]).toMatchObject([{scope,pending:true}]);
+ f.host.read.mockResolvedValue([round()]);await f.monitor.tick();expect(f.host.publish).toHaveBeenCalled();f.monitor.dispose();
 });

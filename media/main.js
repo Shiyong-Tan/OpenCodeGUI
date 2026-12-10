@@ -6481,11 +6481,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!appendInputMode || appendInputMode.sessionId !== sessionId || sessionId !== activeSessionId) return;
         const session = getSessionState(sessionId);
         if (!session) return;
-        const turnEnded =
-            session.backendTurnInFlight !== true ||
-            session.turnFullyFinalized === true ||
-            session.canceledActiveTurn === true ||
-            Boolean(session.finalAssistantLock?.assistantMsgId);
+        const turnEnded = !canAppendToMessage(session,session.messagesById.get(appendInputMode.rootUserKey));
         if (!turnEnded) return;
         const rootUserKey = appendInputMode.rootUserKey;
         exitAppendInputMode({ restoreDraft: false, discardAppendDraft: false, keepCurrentInput: true });
@@ -15964,8 +15960,8 @@ function appendMessageImages(parentEl, message) {
                         upsertMessage(session, item);
                         if (afterId) placeMessageBeforeAnchor(session, item.id, afterId);
                     });
-                    if(accepted){const round=message.round,key='background:'+round.anchorId;if(round.phase==='complete'||round.phase==='failed')window.__ocUiPreferences?.history.finish(sessionId,key);else window.__ocUiPreferences?.history.record(sessionId,key,round.replyId,round.text);}
-                    if (accepted && sessionId === activeSessionId) scheduleRenderFromState('background-round');
+                    if(accepted){if(markAppendItemSeenByAssistantParent(session,message.round.parentId))syncAppendSnapshotMetadata(sessionId,'background-append-seen');const round=message.round,key='background:'+round.anchorId;if(round.phase==='complete'||round.phase==='failed')window.__ocUiPreferences?.history.finish(sessionId,key);else window.__ocUiPreferences?.history.record(sessionId,key,round.replyId,round.text);}
+                    if (accepted && sessionId === activeSessionId) {maybeExitAppendInputModeAfterTurnEnd(sessionId,'background-round');scheduleRenderFromState('background-round');}
                 } catch (error) { console.warn('[Background] Invalid round', String(error)); }
                 break;
             }
@@ -16370,6 +16366,7 @@ function appendMessageImages(parentEl, message) {
                     status: message.status || 'queued',
                     reason: message.reason || '',
                     ...(typeof message.inboxId === 'string' ? { inboxId: message.inboxId } : {}),
+                    ...(typeof message.appendUserMsgId === 'string' ? { appendUserMsgId: message.appendUserMsgId } : {}),
                     ...(Number.isSafeInteger(message.generation) ? { generation: message.generation } : {}),
                     ...(typeof message.delivery === 'string' ? { delivery: message.delivery } : {}),
                     ...(typeof message.canSteer === 'boolean' ? { canSteer: message.canSteer } : {}),

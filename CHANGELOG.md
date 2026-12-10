@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Preserve native background task ownership across appended and steered user inputs; missing observations no longer imply completion. Keep Append available until the owning background round completes, with fresh native validation and independent foreground routing.
+
 - Add equal-width vertical prompt task tags on the right below the header: translucent running tags, continuous completion pulses until clicked, result navigation, persistent acknowledgements, three-tag collapse/expand and long-name hover scrolling. Replace background result toasts with tags.
 - Keep restored subagent cards on their original prompt and display current invocation titles consistently with Supervisor tasks. Reject unproven late tool updates instead of assigning them to the current Thinking bubble.
 

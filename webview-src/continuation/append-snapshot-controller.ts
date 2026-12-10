@@ -153,10 +153,10 @@ export function createAppendSnapshotController(options: AppendSnapshotController
   }
 
   function canAppend(session: any, message: any, activeSessionId: string | null | undefined): boolean {
-    if (!session || !message || message.role !== 'user' || !activeSessionId) return false;
-    if (session.backendTurnInFlight !== true || session.turnFullyFinalized === true || session.canceledActiveTurn === true) return false;
-    if (session.finalAssistantLock?.assistantMsgId) return false;
-    return Boolean(session.appendRootUserKey && message.id === session.appendRootUserKey);
+    if (!session || !message || message.role !== 'user' || !activeSessionId || session.canceledActiveTurn === true) return false;
+    if(session.backgroundRounds?.some((r:any)=>r.sessionId===activeSessionId&&r.rootId===message.id&&['working','summarizing'].includes(r.phase)&&session.timeline?.includes(r.anchorId)&&!session.hiddenSet?.has(r.anchorId)))return true;
+    return session.backendTurnInFlight === true && session.turnFullyFinalized !== true && !session.finalAssistantLock?.assistantMsgId
+      && Boolean(session.appendRootUserKey && message.id === session.appendRootUserKey);
   }
 
   function hasBlockingSubmission(message: any): boolean {

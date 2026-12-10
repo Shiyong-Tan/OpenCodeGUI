@@ -266,3 +266,30 @@ test('a reused child card shows its current invocation title rather than the ori
     });
     expect((await new BackgroundRoundReader().read(f.backend,[scope]))[0].children[0].title).toBe('Enable fresh Linux verification');
 });
+
+test('explicit append receipts keep steered user inputs, shared child and final reply in the original round',async()=>{
+ const f=fixture(),reader=new BackgroundRoundReader();
+ const follow=f.record('msg_append','user');
+ f.push(follow,f.record('msg_follow','assistant',{content:[{type:'tool',id:'follow',name:'subagent',state:{status:'completed',input:{sessionID:'ses_childA',description:'Visualize cached masks'},metadata:{sessionID:'ses_childA',status:'running'}}}]}),f.assistant('msg_steerFinal','All-frame analysis and visualization'),f.record('msg_idleAppend','idle',{outcome:'succeeded'}));
+ const appended={...scope,anchorId:'msg_steerFinal'},proof=new Map([['msg_append','msg_A']]);
+ expect(await reader.read(f.backend,[appended],new Map(),proof)).toEqual([expect.objectContaining({rootId:'msg_A',phase:'working',replyId:'msg_steerFinal',children:[expect.objectContaining({sessionId:'ses_childA'})]})]);
+ expect(await new BackgroundRoundReader().read(f.backend,[appended])).toEqual([]);
+ f.push(f.report('msg_reportA','ses_childA'),f.assistant('msg_finalResult','Notebook ready'),f.record('msg_finalIdle','idle',{outcome:'succeeded'}));f.active({});
+ expect((await reader.read(f.backend,[appended],new Map(),proof))[0]).toMatchObject({phase:'complete',replyId:'msg_finalResult',rootId:'msg_A'});
+});
+
+test('missing background projection is not sufficient proof of foreground completion',async()=>{
+ const f=fixture(),reader=new BackgroundRoundReader();await reader.read(f.backend,[scope]);expect(reader.foregroundComplete(scope)).toBe(false);
+ const plain={...scope,rootId:'msg_plain',anchorId:'msg_plainFinal'};
+ f.push(f.record('msg_plain','user'),f.record('msg_plainFinal','assistant',{finish:'stop',content:[{type:'text',text:'Plain answer'}]}));
+ await reader.read(f.backend,[plain]);expect(reader.foregroundComplete(plain)).toBe(true);expect(reader.foregroundComplete({...plain,rootId:'msg_unrelated'})).toBe(false);
+ reader.clearRouting();expect(reader.foregroundComplete(plain)).toBe(false);
+});
+
+test('an admitted append waiting for delivery prevents completion even if the original child finishes first',async()=>{
+ const f=fixture(),reader=new BackgroundRoundReader(),proof=new Map([['msg_queued','msg_A']]);
+ f.push(f.report('msg_reportA','ses_childA'),f.assistant('msg_resultA','Original work ready'),f.record('msg_doneA','idle',{outcome:'succeeded'}));f.active({});
+ expect((await reader.read(f.backend,[scope],new Map(),proof))[0].phase).toBe('working');
+ f.push(f.record('msg_queued','user'),f.assistant('msg_followResult','Follow-up done'),f.record('msg_followIdle','idle',{outcome:'succeeded'}));
+ expect((await reader.read(f.backend,[scope],new Map(),proof))[0]).toMatchObject({phase:'complete',replyId:'msg_followResult'});
+});

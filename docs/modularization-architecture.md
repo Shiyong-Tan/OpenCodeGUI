@@ -1,5 +1,18 @@
 # OpenCode GUI modularization architecture
 
+Native background append ownership joins user inputs only through explicit persisted
+append receipts or the exact native admission identity. The reader verifies both
+native user records and their order before collapsing them to the original prompt.
+Finalization persists the current original prompt as well as its appended native user inputs, retaining explicit receipts for reload. A missing observation is unknown; foreground completion requires a proven stopped
+reply with no child dependency. Pending observations retain their monitor checkpoint.
+Append remains available on a visible pending background root even after the main
+agent returns. Its admission rechecks native task state and queues a root-bound user
+input without opening, replacing, or clearing any foreground turn. Terminal rounds
+remove that append affordance; cancellation and hidden-root fences still apply.
+Accepted background append receipts persist atomically on that root. Queued but not
+yet delivered receipts remain completion dependencies. Persistence failure after
+admission is uncertain, never a failed submission that encourages duplicate sends.
+
 Prompt task tags are a Webview-only projection keyed by session and original user
 message. They retain unread completion acknowledgements in merged Webview state,
 not canonical history, and reveal through the existing virtual-message navigator.
@@ -1065,6 +1078,6 @@ fingerprinting and normal Markdown/card rendering. It preserves canonical text,
 message IDs, busy flags, active prompt, undo/changelist topology and unrelated
 bubbles. Background finals have distinct native backing IDs and are filtered from
 duplicate top-level display. Hydration restores only verified, visible scopes.
-The continuation bundle budget is 68 KiB raw / 20 KiB gzip (measured around 67 / 19
+The continuation bundle budget is 69 KiB raw / 20 KiB gzip (measured around 67 / 19
 KiB), including bounded receipt validation and persistence/display adapters. Other
 bundle budgets are unchanged.

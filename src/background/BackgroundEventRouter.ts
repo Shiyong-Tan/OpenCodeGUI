@@ -22,10 +22,10 @@ export class BackgroundEventRouter {
             const meta=record.native.metadata as Record<string,unknown>|undefined;
             const alert=record.kind==='synthetic'&&meta?.source==='supervisor';
             const report=record.kind==='synthetic'&&meta?.source==='subagent';
-            const root=record.kind==='user'?record.id:alert?await this.host.alertRoot?.(session,id):report&&typeof meta?.childID==='string'?(this.host.messageRoot(session,id)||this.host.reportRoot(session,meta.childID)):undefined;
+            const root=record.kind==='user'?(this.host.messageRoot(session,id)||record.id):alert?await this.host.alertRoot?.(session,id):report&&typeof meta?.childID==='string'?(this.host.messageRoot(session,id)||this.host.reportRoot(session,meta.childID)):undefined;
             if(epoch!==this.epoch)return false;
             const owner={rootId:root,background:(alert||report)&&!root,inputId:id};
-            this.inputs.set(session,owner);this.bound(this.inputs,128);return record.kind==='user'||!this.background(session,owner);
+            this.inputs.set(session,owner);this.bound(this.inputs,128);return record.kind==='user'&&root===record.id||!this.background(session,owner);
         }
         if(event.assistantMessageId){
             const key=session+':'+event.assistantMessageId;

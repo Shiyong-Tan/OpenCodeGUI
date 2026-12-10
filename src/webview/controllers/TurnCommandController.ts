@@ -1,3 +1,4 @@
+import type { BackgroundAppendReceipt } from '../../background/BackgroundSnapshot';
 import * as vscode from 'vscode';
 import * as pathModule from 'path';
 import { BackendOperationError } from '../../transport/protocol/BackendContract';
@@ -20,6 +21,8 @@ type TurnCommandClient = Pick<
     OpenCodeClient,
     | 'abortSession'
     | 'appendPrompt'
+    | 'canAppendToBackground'
+    | 'appendBackgroundPrompt'
     | 'steerQueuedPrompt'
     | 'beginAppendPrompt'
     | 'canAppendToCurrentTurn'
@@ -67,6 +70,7 @@ type TurnContextItem = {
 };
 
 export interface TurnCommandHost {
+    persistBackgroundAppend?(receipt:BackgroundAppendReceipt):Promise<void>;
     supportsIndependentBackgroundTasks?(): boolean;
     trackBackgroundRound?(identity: FinalizeTurnIdentity): Promise<void>;
     readonly client: TurnCommandClient;
@@ -583,6 +587,24 @@ ${attachmentLines.join('\n')}`
                 }
                 const hasTurnInFlight = host.isTurnCommandInFlight(sessionId);
                 const canAppend = host.client.canAppendToCurrentTurn(sessionId, requestedRootUserMsgId);
+                if((!hasTurnInFlight||!canAppend)&&host.client.canAppendToBackground?.(sessionId,requestedRootUserMsgId)){
+                    if(host.isAppendSubmissionInFlight(sessionId)){
+                        liveWebview.postMessage({type:'appendStatus',sessionId,clientMessageId,rootUserMsgId:requestedRootUserMsgId,status:'rejected',reason:'append-in-flight'});break;
+                    }
+                    host.markAppendSubmissionStarted(sessionId);
+                    try{
+                        const admitted=await host.client.appendBackgroundPrompt(sessionId,requestedRootUserMsgId,value);
+                        let uncertain=admitted.uncertain;
+                        try{await host.persistBackgroundAppend?.({sessionId,rootId:requestedRootUserMsgId,anchorId:admitted.anchorId,clientMessageId,appendUserMsgId:admitted.inboxId,text:value,generation:admitted.generation});}
+                        catch(error){uncertain=true;host.log(`EXT: background.append.receipt.failed | sessionId=${sessionId} | rootId=${requestedRootUserMsgId} | error=${String(error)}`);}
+
+                        liveWebview.postMessage({type:'appendStatus',sessionId,clientMessageId,rootUserMsgId:requestedRootUserMsgId,status:'queued',
+                            inboxId:admitted.inboxId,appendUserMsgId:admitted.inboxId,generation:admitted.generation,delivery:'queue',canSteer:!uncertain,
+                            ...(uncertain?{reason:'Admission outcome is unknown. Verify before resending.'}:{})});
+                    }catch(error){liveWebview.postMessage({type:'appendStatus',sessionId,clientMessageId,rootUserMsgId:requestedRootUserMsgId,status:'failed',reason:String(error)});}
+                    finally{host.markAppendSubmissionFinished(sessionId);}
+                    break;
+                }
                 if (!hasTurnInFlight || !canAppend) {
                     const reason = !hasTurnInFlight ? 'turn-not-in-flight' : 'finalized';
                     host.log(`[EXT][APPEND_ROUTE] rejected sessionId=${sessionId} rootUserMsgId=${requestedRootUserMsgId} clientMessageId=${clientMessageId} reason=${reason}`);

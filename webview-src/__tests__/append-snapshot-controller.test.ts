@@ -110,3 +110,14 @@ describe('append snapshot controller', () => {
     expect(controller.resolveAppendItem(session, 'msg_missing')).toBeNull();
   });
 });
+
+test('append stays available on the exact pending background root after foreground final and closes on true task completion',()=>{
+ const {controller}=createHarness(),root={id:'msg_A',role:'user'},other={id:'msg_B',role:'user'};
+ const round={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_answerA',phase:'working'};
+ const session:any={backendTurnInFlight:false,turnFullyFinalized:true,finalAssistantLock:{assistantMsgId:'msg_answerB'},appendRootUserKey:'msg_B',timeline:['msg_A','msg_answerA','msg_B'],backgroundRounds:[round]};
+ expect(controller.canAppend(session,root,'ses_A')).toBe(true);expect(controller.canAppend(session,other,'ses_A')).toBe(false);
+ expect(controller.canAppend(session,root,'ses_other')).toBe(false);
+ round.phase='summarizing';expect(controller.canAppend(session,root,'ses_A')).toBe(true);
+ round.phase='complete';expect(controller.canAppend(session,root,'ses_A')).toBe(false);
+ round.phase='working';session.hiddenSet=new Set(['msg_answerA']);expect(controller.canAppend(session,root,'ses_A')).toBe(false);
+});

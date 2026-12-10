@@ -1,3 +1,4 @@
+import { BackendOperationError } from './transport/protocol/BackendContract';
 import { BackgroundEventRouter } from './background/BackgroundEventRouter';
 import { BackgroundRoundReader } from './background/BackgroundRoundReader';
 import { readPromptFileClaims } from './background/NativePromptChanges';
@@ -5422,13 +5423,14 @@ export class OpenCodeClient {
         this.nativeTextDeltaLengthsByPart?.clear();
         this.goalReplies?.clear();
         this.goalHistory?.clear();
-        this.backgroundRouter?.clear();this.backgroundReader?.clearRouting();
+        this.backgroundRouter?.clear();this.backgroundReader?.clearRouting();this.nativeAppendRootsBySession?.clear();
     }
+    private readonly nativeAppendRootsBySession=new Map<string,Map<string,string>>();
     private readonly backgroundRouter = new BackgroundEventRouter({
         message: async (session,id) => { const backend=this.protocolBinding?.native; if(!backend)throw Error('Native service unavailable'); return backend.sessions.message(session,id); },
         reportRoot: (session,child) => this.backgroundReader.reportRoot(session,child),
-        messageRoot: (session,id) => this.backgroundReader.messageRoot(session,id),
-        foregroundRoot: session => this.currentTurnUserMsgIdBySession.get(session),
+        messageRoot: (session,id) => this.nativeAppendRootsBySession.get(session)?.get(id)||this.backgroundReader.messageRoot(session,id),
+        foregroundRoot: session => {const id=this.currentTurnUserMsgIdBySession.get(session);return id?this.nativeAppendRootsBySession.get(session)?.get(id)||id:undefined;},
         alertRoot: async(session,id)=>(await this.normalSupervisor?.lookupNativeReceipt(session,id))?.rootId,
     });
     private readonly backgroundReader = new BackgroundRoundReader((session,id)=>this.normalSupervisor?.lookupNativeReceipt(session,id)??Promise.resolve(undefined));
@@ -5474,17 +5476,38 @@ export class OpenCodeClient {
     }
     public get supportsIndependentBackgroundTasks(): boolean { return !!this.nativeBackend; }
     public async isNativePromptFinal(scope:BackgroundScope):Promise<boolean>{
-        const binding=this.protocolBinding,backend=binding?.native;if(!backend)return false;
-        const result=await backend.projection(scope.sessionId);
-        if(binding!==this.protocolBinding||!binding.isCurrent())return false;
-        const anchor=result.messages.find(m=>m.info.id===scope.anchorId);
-        return anchor?.info.parentID===scope.rootId&&anchor.info.finish==='stop';
+        return this.supportsIndependentBackgroundTasks&&this.backgroundReader.foregroundComplete(scope);
     }
-    public async readBackgroundRounds(scopes: BackgroundScope[], canonicalAnchors:ReadonlyMap<string,string>=new Map()) {
+    public canAppendToBackground(session:string,root:string):boolean{
+        return this.supportsIndependentBackgroundTasks&&!!this.backgroundReader.pendingScope(session,root);
+    }
+    /** Admit a follow-up to a verified pending root without opening or mutating a foreground turn. */
+    public async appendBackgroundPrompt(session:string,root:string,text:string):Promise<{inboxId:string;anchorId:string;generation:number;uncertain?:boolean}>{
+        const scope=this.backgroundReader.pendingScope(session,root),binding=this.protocolBinding;
+        if(!scope||!binding?.native)throw Error('This background task is no longer appendable.');
+        const rounds=await this.readBackgroundRounds([scope],new Map([[scope.anchorId,root]]));
+        const round=rounds.find(r=>r.rootId===root);
+        if(!round||['complete','failed'].includes(round.phase)||binding!==this.protocolBinding||!binding.isCurrent())throw Error('This background task is no longer appendable.');
+        const inboxId=`msg_${Date.now().toString(36)}_${crypto.randomBytes(10).toString('hex')}`;
+        const roots=this.nativeAppendRootsBySession.get(session)||new Map<string,string>();roots.set(inboxId,root);this.nativeAppendRootsBySession.set(session,roots);
+        try{await binding.native.sessions.admit(session,{id:inboxId,text,delivery:'queue'});}
+        catch(error){
+            if(error instanceof BackendOperationError&&error.reason==='ambiguous')return {inboxId,anchorId:scope.anchorId,generation:binding.generation,uncertain:true};
+            roots.delete(inboxId);throw error;
+        }
+        return {inboxId,anchorId:scope.anchorId,generation:binding.generation,...(binding!==this.protocolBinding||!binding.isCurrent()?{uncertain:true}:{})};
+    }
+    public async readBackgroundRounds(scopes: BackgroundScope[], canonicalAnchors:ReadonlyMap<string,string>=new Map(),appendRoots:ReadonlyMap<string,string>=new Map()) {
         const binding = this.protocolBinding;
         if (!binding) throw new Error('OpenCode service is not connected.');
         if (!binding.native) return [];
-        const result = await this.backgroundReader.read(binding.native, scopes,canonicalAnchors);
+        const session=scopes[0]?.sessionId;
+        const known=this.nativeAppendRootsBySession.get(session)||new Map<string,string>();
+        for(const [id,root] of appendRoots)known.set(id,root);
+        while(known.size>256)known.delete(known.keys().next().value!);
+        if(session)this.nativeAppendRootsBySession.set(session,known);
+        while(this.nativeAppendRootsBySession.size>32)this.nativeAppendRootsBySession.delete(this.nativeAppendRootsBySession.keys().next().value!);
+        const result = await this.backgroundReader.read(binding.native, scopes,canonicalAnchors,known);
         if (binding !== this.protocolBinding || !binding.isCurrent()) throw new Error('Background service changed.');
         return result;
     }

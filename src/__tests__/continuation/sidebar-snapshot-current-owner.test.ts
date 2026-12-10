@@ -639,3 +639,15 @@ describe('supervisor selection recovery after a new GUI process', () => {
         expect(webview.postMessage).not.toHaveBeenCalled();
     });
 });
+
+test('native steer finalization preserves the original prompt and its append receipts instead of saving only the final append',async()=>{
+ const provider=createProvider();provider.readPersistedSessionMap=jest.fn().mockResolvedValue(null);provider.readSnapshot=jest.fn().mockResolvedValue(null);provider.writeSnapshotAtomic=jest.fn().mockResolvedValue(100);
+ provider.client.getAssistantText=jest.fn(()=> 'Notebook work continues');provider.client.getMessageIndex=jest.fn();
+ provider.rawUserTextByMsgId.set('msg_root','Analyze all frames with MONAI');provider.rawUserTextByMsgId.set('msg_append','Also visualize the masks');
+ provider.cacheAppendSnapshotMeta({sessionId:'ses_task8',roots:[{rootMessageId:'msg_root',meta:{appendedPrompts:[{appendUserMsgId:'msg_append',clientMessageId:'append-client',text:'Also visualize the masks',status:'seen'}]}}]});
+ await provider.writeFinalizeSnapshotFromCurrentTurn({sessionId:'ses_task8',rootUserMessageId:'msg_root',latestAppendUserMessageId:'msg_append',userMessageId:'msg_append',assistantMessageId:'msg_final'});
+ const doc=provider.writeSnapshotAtomic.mock.calls[0][1],messages=JSON.parse(JSON.stringify(doc)).sessionData.messages;
+ expect(messages.map((m:any)=>m.id)).toEqual(['msg_root','msg_append','msg_final']);
+ expect(messages[0]).toMatchObject({text:'Analyze all frames with MONAI',meta:{appendedPrompts:[{appendUserMsgId:'msg_append'}]}});
+ expect(messages[1].text).toBe('Also visualize the masks');expect(messages[2].meta.parentID).toBe('msg_append');
+});

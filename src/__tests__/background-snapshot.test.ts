@@ -1,4 +1,4 @@
-import { applyBackgroundRound, preserveBackgroundRounds, retryBackgroundPublication, canonicalBackgroundAnchor } from '../background/BackgroundSnapshot';
+import { applyBackgroundRound, preserveBackgroundRounds, retryBackgroundPublication, canonicalBackgroundAnchor, backgroundAppendRoots, recordBackgroundAppend } from '../background/BackgroundSnapshot';
 import { preserveGoalReplySuffix } from '../goal/GoalReplySnapshot';
 import { SnapshotStore } from '../history/SnapshotStore';
 import type { BackgroundRound } from '../background/BackgroundProtocol';
@@ -63,4 +63,21 @@ test('completion of a follow-up-only bubble preserves its sealed text and surviv
     expect(complete.sessionData.meta.timelineMessageIds).toEqual(old.sessionData.meta.timelineMessageIds);
     const restored=preserveBackgroundRounds(complete,old) as {sessionData:{meta:{backgroundRounds:BackgroundRound[]}}};
     expect(restored.sessionData.meta.backgroundRounds).toMatchObject([{anchorId:'msg_resultB',phase:'complete',completedAt:400}]);
+});
+
+test('append ownership is explicit, bounded to a visible root, and conflicting receipts cannot join unrelated prompts',()=>{
+ const doc={sessionData:{messages:[{id:'msg_A',role:'user',meta:{appendedPrompts:[{appendUserMsgId:'msg_append'},{inboxId:'msg_queued'},{appendUserMsgId:'msg_failed',status:'failed'}]}},{id:'msg_B',role:'user',meta:{appendedPrompts:[{appendUserMsgId:'msg_append'}]}}]}};
+ expect([...backgroundAppendRoots(doc)]).toEqual([['msg_queued','msg_A']]);
+ expect([...backgroundAppendRoots({...doc,sessionData:{...doc.sessionData,segments:[{ids:['msg_A']}]}})]).toEqual([['msg_append','msg_B']]);
+});
+
+test('background append receipt survives reload without replacing original messages, changelists or undo segments',()=>{
+ const base=snapshot(),receipt={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA',clientMessageId:'append-client',appendUserMsgId:'msg_queued',text:'Visualize masks',generation:3};
+ const after=recordBackgroundAppend(base,receipt) as any;
+ expect(after.sessionData.messages.find((m:any)=>m.id==='msg_A').meta.appendedPrompts).toEqual([expect.objectContaining({appendUserMsgId:'msg_queued',status:'queued',text:'Visualize masks'})]);
+ expect(after.sessionData.messages.filter((m:any)=>m.id!=='msg_A')).toEqual(base.sessionData.messages.filter(m=>m.id!=='msg_A'));
+ expect(after.sessionData.segments).toBe(base.sessionData.segments);expect(after.sessionData.meta).toBe(base.sessionData.meta);
+ expect([...backgroundAppendRoots(JSON.parse(JSON.stringify(after)))]).toEqual([['msg_queued','msg_A']]);
+ expect((recordBackgroundAppend(after,receipt) as any).sessionData.messages[0].meta.appendedPrompts).toHaveLength(1);
+ expect(()=>recordBackgroundAppend(base,{...receipt,rootId:'msg_foreign'})).toThrow('no longer visible');
 });

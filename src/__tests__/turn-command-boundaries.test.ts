@@ -209,7 +209,10 @@ describe('turn command family characterization', () => {
     });
 
     test('routes append by payload owner and serializes append submission', () => {
-        const block = extractRange('case "appendMessage"', 'case "appendSnapshotMeta"');
+        const all = extractRange('case "appendMessage"', 'case "appendSnapshotMeta"');
+        const branch=all.indexOf('                if((!hasTurnInFlight||!canAppend)');
+        const foreground=all.indexOf('                if (!hasTurnInFlight || !canAppend)');
+        const block=all.slice(0,branch)+all.slice(foreground);
         expectOrder(block, [
             "const sessionId = typeof data.sessionId === 'string'",
             'const requestedRootUserMsgId =',
