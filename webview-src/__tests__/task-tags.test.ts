@@ -2,7 +2,7 @@ import {TaskTags,taskLabel} from '../task-tags/model';
 test('one prompt has one persistent tag despite multiple children and canonical rekey',()=>{
     const m=new TaskTags(undefined);m.start('ses_A','local-A','tmp:A','Please prepare HPC code');m.migrate('ses_A','local-A','msg_A');
     m.start('ses_A','msg_A','msg_replyA','Please prepare HPC code');expect(m.visible('ses_A')).toHaveLength(1);
-    expect(m.visible('ses_A')[0]).toMatchObject({rootId:'msg_A',anchorId:'msg_replyA',label:'prepare HPC'});
+    expect(m.visible('ses_A')[0]).toMatchObject({rootId:'msg_A',anchorId:'msg_replyA',label:'HPC'});
 });
 test('running clicks retain the tag, completion remains unread until clicked, and reload preserves acknowledgement',()=>{
     let m=new TaskTags(undefined);m.start('ses_A','msg_A','msg_replyA','HPC metadata');
@@ -19,6 +19,11 @@ test('historical completions do not create tags and later stale running observat
     expect(m.visible('ses_B')).toEqual([]);
 });
 test('keywords exclude quoted excerpts and do not require a model',()=>{
-    expect(taskLabel('> old quoted task\nPlease inspect encoding evidence')).toBe('inspect encoding');
+    expect(taskLabel('> old quoted task\nPlease inspect encoding evidence')).toBe('encoding evidence');
     expect(taskLabel('请检查分割结果')).toBe('检查分割结果');
+});
+
+test('distinctive keywords outrank generic instructions',()=>{
+ expect(taskLabel('Given the following, please prepare segmentation results')).toBe('segmentation results');
+ expect(taskLabel('Please prepare code for HPC metadata collection')).toBe('HPC metadata');
 });

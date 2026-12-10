@@ -10,7 +10,7 @@ new unread tags. Clicking an active tag only navigates; clicking a terminal tag
 also acknowledges it. Three equal-width bookmark tags form a right-hand vertical
 dock directly below the session header, independent of the composer and Supervisor
 button position. Tags are 80px wide (bounded to 22.5vw), with a pointed left edge and square right corners; hover/focus
-uses opaque blue with white text. Long titles scroll inside their bounds. No model calls or scheduler
+uses opaque blue with white text and expands left to twice the resting width. The resting fill is 25% opaque with a bright blue outline; long titles start scrolling immediately on hover/focus. Labels filter generic instructions and prioritize distinctive acronyms without model calls. No model calls or scheduler
 are introduced, and background result notifications no longer open VS Code toasts.
 
 Native legacy-style subagent status cards require an explicitly observed native

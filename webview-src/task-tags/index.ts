@@ -32,7 +32,7 @@ function mount(){
             const button=document.createElement('button');button.type='button';button.className='prompt-task-tag '+tag.phase;
             const label=document.createElement('span');label.className='task-tag-label';label.textContent=tag.label;button.append(label);
             const fullName=tag.title||tag.label;button.title=fullName+'\n'+(tag.terminal?'Result ready — click to view':tag.phase==='attention'?'Observation unavailable':'Task active');
-            const enter=()=>{label.textContent=fullName;const distance=Math.max(0,label.scrollWidth-button.clientWidth+32);if(distance){label.style.setProperty('--task-tag-distance',-distance+'px');label.style.animationDuration=Math.max(4,distance/24)+'s';label.classList.add('task-tag-marquee');}};
+            const enter=()=>{label.textContent=fullName;const distance=Math.max(0,label.scrollWidth-container!.clientWidth*2+32);if(distance){label.style.setProperty('--task-tag-distance',-distance+'px');label.style.animationDuration=Math.max(1,distance/36)+'s';label.classList.add('task-tag-marquee');}};
             const leave=()=>{label.classList.remove('task-tag-marquee');label.textContent=tag.label;};
             button.onpointerenter=enter;button.onpointerleave=leave;button.onfocus=enter;button.onblur=leave;
             button.dataset.terminal=String(tag.terminal);button.setAttribute('aria-label',button.title);button.onclick=()=>{host!.reveal(tag.sessionId,tag.anchorId);model.click(tag);persist();last='';draw();};container!.append(button);
