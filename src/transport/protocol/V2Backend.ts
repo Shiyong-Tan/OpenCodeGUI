@@ -5,18 +5,24 @@ import { V2SessionAdapter } from './V2SessionAdapter';
 import { V2Transport } from './V2Transport';
 import { projectHistory, projectSession } from './V2HistoryProjection';
 import { backgroundPrefixProven } from '../../background/BackgroundInvocation';
+import { V2TranscriptCache } from './V2TranscriptCache';
 
-/** Native transport composition. This class contains no session/turn state or UI writer. */
+/** Native transport composition with a connection-local read cache, never a UI writer. */
 export class V2Backend {
     readonly sessions: V2SessionAdapter;
     readonly controls: V2ControlAdapter;
     readonly interactions: V2InteractionAdapter;
+    private readonly transcripts = new V2TranscriptCache(session => this.fetchTranscript(session), (session, input) => this.sessions.messages(session, input));
     constructor(readonly transport: V2Transport) {
         this.sessions = new V2SessionAdapter(transport);
         this.controls = new V2ControlAdapter(transport);
         this.interactions = new V2InteractionAdapter(transport);
     }
     async transcript(sessionId: string, recentLimit?: number): Promise<BackendMessage[]> {
+        return recentLimit === undefined ? this.transcripts.read(sessionId) : this.fetchTranscript(sessionId, recentLimit);
+    }
+    invalidateTranscript(sessionId: string): void { this.transcripts.invalidate(sessionId); }
+    private async fetchTranscript(sessionId: string, recentLimit?: number): Promise<BackendMessage[]> {
         const messages: BackendMessage[] = [], cursors = new Set<string>(), ids = new Set<string>(); let cursor: string | undefined;
         let limit = Math.min(200, recentLimit ?? 200);
         let smallPages = 0;

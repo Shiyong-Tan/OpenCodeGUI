@@ -4820,7 +4820,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=completed-child-reuse-v11`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=incremental-native-history-v12`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );

@@ -28,6 +28,13 @@ test('execution completion reconciles while provider streamed/step ended never f
     f.bridge.receive(event('three', 'session.execution.succeeded')); await flush();
     expect(f.owner.reconcile).toHaveBeenCalledWith('ses_A', expect.objectContaining({ type: 'session.execution.succeeded' }));
 });
+
+test('native revert and compaction invalidate read proofs even without an admitted foreground turn', async () => {
+    const f=harness(),invalidate=jest.fn();
+    const bridge=new V2EventIntegration({invalidateTranscript:invalidate} as unknown as V2Backend,{...f.owner,accepts:()=>false});
+    bridge.receive(event('compact','session.compaction.started'));bridge.receive(event('revert','session.revert.committed'));
+    await flush();expect(invalidate.mock.calls).toEqual([['ses_A'],['ses_A']]);
+});
 test('duplicate live text IDs cannot append the same delta twice', async () => {
     const f = harness(), value = event('one', 'session.text.delta', { assistantMessageID: 'msg_A', ordinal: 0, delta: 'Hello' });
     f.bridge.receive(value); f.bridge.receive(value); await flush();

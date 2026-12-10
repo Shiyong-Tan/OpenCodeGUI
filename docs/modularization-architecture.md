@@ -1,5 +1,15 @@
 # OpenCode GUI modularization architecture
 
+`V2TranscriptCache` owns only a connection-local read optimization. Full native reads
+retain a prefix through a validated idle boundary, stopping before any unfinished
+assistant/tool record. Each refresh reads newest-first back to that boundary and
+replaces the entire mutable tail. Changed or missing boundaries discard the old
+prefix; revert, compaction and deletion events invalidate it, including in-flight
+reads. Same-session refreshes serialize while sessions remain independent. The cache
+holds at most four sessions / 32 MiB of native JSON and never writes snapshots,
+message ownership, Undo or lifecycle state. Fresh active status still governs finality;
+new service bindings start cold. Recent ancestry reads retain their existing proof gates.
+
 Background final insertion verifies native order only from its original visible user
 root onward. Earlier snapshot display order is an immutable prefix, not a reason to
 reject a later task's proven reply. The current-task suffix, unknown native records,

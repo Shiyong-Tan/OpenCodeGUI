@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Reuse verified completed native transcript prefixes and fetch only fresh suffixes during V2 recovery; invalidate on revert/compaction, recheck live status and bound caches to the current connection.
+
 - Recognize explicit child-session reuse after the previous task's terminal notification; keep unresolved overlapping reuse isolated and avoid reporting an unproven final as an empty answer.
 
 - Publish proven background finals even when an unrelated earlier snapshot prefix uses a different display order; retain current-task ordering, hidden-message and Undo fences.

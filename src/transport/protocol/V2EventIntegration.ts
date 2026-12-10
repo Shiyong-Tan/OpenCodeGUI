@@ -29,6 +29,7 @@ export class V2EventIntegration {
         if (!sessionId || !this.owner.isCurrent()) return;
         if (this.received.has(event.id)) return;
         this.received.add(event.id);
+        if (event.category === 'compaction' || event.category === 'revert' || event.type === 'session.deleted') this.backend.invalidateTranscript?.(sessionId);
         if (this.received.size > 20000) this.received.delete(this.received.values().next().value!);
         const previous = this.jobs.get(sessionId) ?? Promise.resolve();
         const work = previous.catch(() => undefined).then(async () => {
