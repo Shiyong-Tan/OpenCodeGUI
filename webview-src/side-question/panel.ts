@@ -13,19 +13,20 @@ const chevron='<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-
 export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknown)=>void,storage:{read():SavedView|undefined;write(value:SavedView):void}){
     const win=doc.defaultView!,toggle=doc.getElementById('side-question-toggle');if(!toggle)return;
     const state=new SideQuestionState(),saved=storage.read()||{};state.activeId=saved.activeId||'';
-    let opened=saved.open===true,wide=win.innerWidth>=1000,activeRendered='',tabsSignature='',armedDelete='',errorText='';
+    let opened=saved.open===true,wide=win.innerWidth>=1000,activeRendered='',tabsSignature='',errorText='';
     const drafts:Record<string,string>={...saved.drafts},pending=new Map<string,{id:string;text:string}>(),unread=new Set<string>(),errors=new Map<string,string>();
     let requestedCreate='';
     let savedSignature='';
     const selections:Record<string,SideSelection>={...saved.selections};
     const panel=doc.createElement('aside');panel.className='side-question-panel';panel.id='side-question-panel';panel.setAttribute('aria-label','Side questions');
-    panel.innerHTML=`<header class="sq-header"><span class="sq-heading">Side questions</span><button type="button" class="icon-btn sq-new" title="New side question" aria-label="New side question">+</button><button type="button" class="icon-btn sq-collapse" title="Collapse side questions" aria-label="Collapse side questions">×</button></header><nav class="sq-tab-strip" aria-label="Side discussion navigation"><button type="button" class="icon-btn sq-tabs-prev" aria-label="Scroll tabs left" title="Scroll tabs left">${chevron}</button><div class="sq-tabs" role="tablist" aria-label="Side discussions"></div><button type="button" class="icon-btn sq-tabs-next" aria-label="Scroll tabs right" title="Scroll tabs right">${chevron}</button></nav><div class="sq-source-bar"><details><summary>Selected excerpt</summary><blockquote class="sq-quote"></blockquote></details><button type="button" class="icon-btn sq-source" title="Show original message" aria-label="Show original message">${sourceIcon}</button><button type="button" class="icon-btn sq-delete" title="Delete discussion" aria-label="Delete discussion">⌫</button></div><div class="sq-messages" role="log" aria-label="Side question conversation" tabindex="0"></div><div class="sq-error" role="status"></div><form class="sq-composer"><textarea aria-label="Side question" placeholder="Ask about the selected text…" rows="2"></textarea><div class="sq-composer-footer"><div class="left-tools"><div class="select-wrapper model-wrapper"><select class="sq-model-select" aria-label="Side question model"></select></div><div class="select-wrapper variant-wrapper"><select class="sq-variant-select" aria-label="Side question variant"></select></div></div><button type="submit" class="sq-send send-btn" aria-label="Send">Send</button></div></form>`;
+    panel.innerHTML=`<header class="sq-header"><span class="sq-heading">Side questions</span><button type="button" class="icon-btn sq-new" title="New side question" aria-label="New side question">+</button><button type="button" class="icon-btn sq-collapse" title="Collapse side questions" aria-label="Collapse side questions">×</button></header><nav class="sq-tab-strip" aria-label="Side discussion navigation"><button type="button" class="icon-btn sq-tabs-prev" aria-label="Scroll tabs left" title="Scroll tabs left">${chevron}</button><div class="sq-tabs" role="tablist" aria-label="Side discussions"></div><button type="button" class="icon-btn sq-tabs-next" aria-label="Scroll tabs right" title="Scroll tabs right">${chevron}</button></nav><div class="sq-source-bar"><details open><summary>Selected excerpt</summary><blockquote class="sq-quote"></blockquote></details><button type="button" class="icon-btn sq-source" title="Show original message" aria-label="Show original message">${sourceIcon}</button><button type="button" class="icon-btn sq-delete" title="Delete discussion" aria-label="Delete discussion">⌫</button></div><div class="sq-messages" role="log" aria-label="Side question conversation" tabindex="0"></div><div class="sq-error" role="status"></div><form class="sq-composer"><textarea aria-label="Side question" placeholder="Ask about the selected text…" rows="2"></textarea><div class="sq-composer-footer"><div class="left-tools"><div class="select-wrapper model-wrapper"><select class="sq-model-select" aria-label="Side question model"></select></div><div class="select-wrapper variant-wrapper"><select class="sq-variant-select" aria-label="Side question variant"></select></div></div><button type="submit" class="sq-send send-btn" aria-label="Send">Send</button></div></form>`;
     doc.body.appendChild(panel);
     const panelVisibility=new SidePanelVisibility(panel,win);
     let toggleIntent:boolean|undefined;
     let internalPointer=false;
     panel.addEventListener('pointerdown',()=>{internalPointer=true;});
     const get=<T extends HTMLElement>(selector:string)=>panel.querySelector<T>(selector)!;
+    get<HTMLButtonElement>('.sq-delete').innerHTML=trash;
     const tabs=get('.sq-tabs'),messages=get('.sq-messages'),quote=get('.sq-quote'),composer=get<HTMLTextAreaElement>('textarea'),send=get<HTMLButtonElement>('.sq-send'),error=get('.sq-error');
     const tabNavigation=mountSideTabs(win,tabs,get<HTMLButtonElement>('.sq-tabs-prev'),get<HTMLButtonElement>('.sq-tabs-next'));
     const modelSelect=get<HTMLSelectElement>('.sq-model-select'),variantSelect=get<HTMLSelectElement>('.sq-variant-select');
@@ -39,11 +40,11 @@ export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknow
         if(opened)win.requestAnimationFrame(()=>tabNavigation.refresh());
         persist();
     }
-    function setOpen(value:boolean,focus=false){opened=value;visibility();if(value){render();win.requestAnimationFrame(()=>tabNavigation.refresh(true));if(focus)composer.focus();}}
+    function setOpen(value:boolean,focus=false){if(value&&!opened)get<HTMLDetailsElement>('.sq-source-bar details').open=true;opened=value;visibility();if(value){render();win.requestAnimationFrame(()=>tabNavigation.refresh(true));if(focus)composer.focus();}}
     function render(){
         if(!state.active&&state.threads.size)state.activeId=state.newestFirst[0].id;
         const t=state.active,changed=activeRendered!==state.activeId;
-        if(changed){activeRendered=state.activeId;messages.replaceChildren();composer.value=drafts[state.activeId]||'';armedDelete='';errorText='';}
+        if(changed){activeRendered=state.activeId;messages.replaceChildren();composer.value=drafts[state.activeId]||'';get<HTMLDetailsElement>('.sq-source-bar details').open=true;errorText='';}
         const signature=JSON.stringify(state.newestFirst.map(t=>[t.id,t.title,t.running,unread.has(t.id),t.id===state.activeId]));
         if(signature!==tabsSignature){const left=tabs.scrollLeft;tabsSignature=signature;tabs.replaceChildren();for(const thread of state.newestFirst){
             const item=doc.createElement('div');item.className='sq-tab-item';item.dataset.active=String(thread.id===state.activeId);
@@ -59,8 +60,6 @@ export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknow
         tabNavigation.refresh(changed);
         const excerpt=t?.source.quote||'';if(quote.dataset.text!==excerpt){quote.dataset.text=excerpt;host.renderMarkdown(quote,excerpt);}get('.sq-source-bar').hidden=!t;
         get<HTMLButtonElement>('.sq-new').disabled=!t;
-        const deletion=get<HTMLButtonElement>('.sq-delete'),armed=armedDelete===t?.id;
-        if(deletion.dataset.armed!==String(armed)){deletion.dataset.armed=String(armed);deletion.innerHTML=armed?'Delete?':trash;}
         if(!t){messages.textContent='Select part of an answer, then choose Side question to discuss it here.';composer.disabled=true;send.disabled=true;error.textContent=errorText;return;}
         const follow=changed||messages.scrollHeight-messages.scrollTop-messages.clientHeight<48;
         const byId=new Map(Array.from(messages.querySelectorAll<HTMLElement>('[data-side-message]')).map(el=>[el.dataset.sideMessage,el]));
@@ -85,7 +84,7 @@ export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknow
     toggle.addEventListener('click',()=>{const next=toggleIntent??!opened;toggleIntent=undefined;setOpen(next,true);});get('.sq-collapse').onclick=()=>setOpen(false);
     get('.sq-new').onclick=()=>{if(state.active)create({fromId:state.active.id});};
     get('.sq-source').onclick=()=>{const s=state.active?.source;if(s)host.reveal(s.sessionId,s.messageId);};
-    get('.sq-delete').onclick=()=>{if(!state.active)return;if(armedDelete!==state.activeId){armedDelete=state.activeId;render();return;}post({type:'sideQuestionDelete',id:state.activeId});};
+    get('.sq-delete').onclick=()=>{if(state.active)post({type:'sideQuestionDelete',id:state.activeId});};
     composer.addEventListener('input',()=>{drafts[state.activeId]=composer.value;persist();});
     get('form').addEventListener('submit',e=>{e.preventDefault();submit();});
     composer.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setOpen(false);toggle.focus();}else if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();e.stopPropagation();submit();}});

@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Expand the selected excerpt when opening Side questions or switching discussions, and delete discussions with a single trash-button click.
+
 - Keep task bookmarks visible at the main chat edge when Side questions opens in split view; restore their window-edge position when it closes.
 
 - Preserve the reading position after an upward scroll during a reply; tool status updates no longer force bottom navigation. Sending a new prompt resumes following.

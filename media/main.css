@@ -2081,7 +2081,6 @@ body.side-question-split > .session-header { margin-right:calc(-1 * var(--sq-wid
 .side-question-panel :is(.sq-tabs-prev,.sq-tabs-next,.sq-source,.sq-delete):hover:not(:disabled) { background:var(--vscode-toolbar-hoverBackground); border-color:var(--oc-panel-border); }
 .side-question-panel :is(.sq-tabs-prev,.sq-tabs-next):disabled { opacity:.3; cursor:default; }
 .sq-tabs-next svg { transform:rotate(180deg); }
-.side-question-panel .sq-delete[data-armed="true"] { width:auto; min-width:30px; color:var(--vscode-errorForeground); }
 .sq-tab.is-running::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--vscode-progressBar-background, #3794ff); }
 .sq-tab.has-unread { border-color: var(--vscode-focusBorder, #3794ff); }
 #side-question-toggle { position: relative; }
