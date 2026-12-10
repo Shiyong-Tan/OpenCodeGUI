@@ -1,3 +1,4 @@
+import type { ForegroundHandoff } from '../../background/ForegroundHandoff';
 import type { BackgroundAppendReceipt } from '../../background/BackgroundSnapshot';
 import * as vscode from 'vscode';
 import * as pathModule from 'path';
@@ -73,6 +74,7 @@ export interface TurnCommandHost {
     persistBackgroundAppend?(receipt:BackgroundAppendReceipt):Promise<void>;
     supportsIndependentBackgroundTasks?(): boolean;
     trackBackgroundRound?(identity: FinalizeTurnIdentity): Promise<void>;
+    readForegroundHandoff?(identity: FinalizeTurnIdentity): Promise<ForegroundHandoff | undefined>;
     readonly client: TurnCommandClient;
     readonly attachments: TurnAttachmentStorage;
     getLiveWebview(fallback: vscode.Webview): vscode.Webview;
@@ -429,8 +431,14 @@ ${attachmentLines.join('\n')}`
                         throw new Error(`Turn resolved without an assistant message (${targetSessionId}).`);
                     }
                     host.log(`[EXT][TURN_BIND] phase=stream_done reqId=${reqId} payloadSessionId=${payloadSessionId || 'none'} currentSessionId=${currentSessionIdAtSend || 'none'} targetSessionId=${targetSessionId} routeSource=${routeSource} clientMessageId=${clientMessageId} assistantMsgId=${doneAssistantMsgId || 'none'} tmpAssistantKey=${tmpAssistantKey || 'none'}`);
+                    const handoffIdentity = host.buildFinalizeTurnIdentity(targetSessionId, {
+                        reqId, clientMessageId, assistantMessageId: doneAssistantMsgId
+                    });
+                    const backgroundHandoff = await host.readForegroundHandoff?.(handoffIdentity);
+                    if (!host.isTurnCommandOwner(targetSessionId, clientMessageId)) return true;
                     liveWebview.postMessage({
                         type: 'chatDone',
+                        ...(backgroundHandoff ? { backgroundHandoff } : {}),
                         sessionId: targetSessionId,
                         assistantMsgId: doneAssistantMsgId,
                         lastAssistantMsgId: doneAssistantMsgId,

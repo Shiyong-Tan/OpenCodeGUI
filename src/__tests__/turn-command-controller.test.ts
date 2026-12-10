@@ -144,6 +144,18 @@ describe('TurnCommandController runtime protocol', () => {
         expect(h.posts).toContainEqual({type:'turnInFlight',sessionId:'session-A',inFlight:false});
     });
 
+    test('background handoff is checked before chatDone, without waiting for background completion', async () => {
+        const h=sendHarness(),handoff={sessionId:'session-A',rootId:'msg_root',anchorId:'msg_assistant_A'};
+        let resolve!:(value:unknown)=>void;
+        h.host.readForegroundHandoff=jest.fn(()=>new Promise(r=>{resolve=r;}));
+        const sending=h.handler(send,h.activeWebview,h.activeWebview);
+        for(let i=0;i<30&&!resolve;i++)await Promise.resolve();
+        expect(resolve).toBeDefined();expect(h.posts.some(p=>p.type==='chatDone')).toBe(false);
+        resolve(handoff);await sending;
+        expect(h.posts).toContainEqual(expect.objectContaining({type:'chatDone',backgroundHandoff:handoff}));
+        expect(h.posts).toContainEqual({type:'turnInFlight',sessionId:'session-A',inFlight:false});
+    });
+
     test('late backend final after a stall notice still emits chatDone and writes the owning snapshot', async () => {
         const h = sendHarness();
         const prototype = SidebarProvider.prototype as any;

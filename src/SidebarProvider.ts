@@ -1,3 +1,4 @@
+import { readForegroundHandoff } from './background/ForegroundHandoff';
 import type { NativePromptFileList } from './background/NativePromptChanges';
 import { BackgroundRoundMonitor } from './background/BackgroundRoundMonitor';
 import { applyBackgroundRound, retryBackgroundPublication, canonicalBackgroundAnchor, visibleBackgroundAnchor, backgroundAppendRoots, recordBackgroundAppend } from './background/BackgroundSnapshot';
@@ -685,7 +686,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             const round=background.find(r=>r.anchorId===scope.anchorId);
             const complete=round?round.phase==='complete'||round.phase==='failed':await this.client.isNativePromptFinal(scope);
             if(!complete||round?.replyId!==undefined&&round.replyId!==scope.anchorId||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope,!complete);
-            this.postPromptTaskStatus(scope,round?.phase==='failed'?'attention':complete?'complete':round?'running':'attention',complete);
+            const awaitingDelivery=!!round&&round.replyId!==scope.anchorId;
+            this.postPromptTaskStatus(scope,round?.phase==='failed'?'attention':complete&&!awaitingDelivery?'complete':round?'running':'attention',complete&&!awaitingDelivery);
         }
         catch(error) {await this.backgroundRounds.track(scope);this.postPromptTaskStatus(scope,'attention');this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`);}
     }
@@ -4820,7 +4822,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=scoped-native-finalize-v13`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=atomic-background-handoff-v14`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -4918,6 +4920,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             writeSnapshot: (identity) => this.writeFinalizeSnapshotFromCurrentTurn(identity),
             clearSendInFlight: (sessionId) => { this.sendInFlightBySession.delete(sessionId); },
             trackBackgroundRound: identity => this.trackBackgroundRound(identity),
+            readForegroundHandoff: identity => readForegroundHandoff(this.client, identity, message => this.uiDebugChannel.appendLine(message)),
             finishTurn: (sessionId) => this.client.finishTurn(sessionId),
             syncTurnInFlight: (sessionId, target, reason) => this.syncTurnInFlightAfterFinalize(sessionId, target as vscode.Webview, reason),
             runSendInitCompensation: (sessionId, target, reason) => this.runPendingSendInitGuardCompensation(sessionId, target as vscode.Webview, reason),
@@ -5214,6 +5217,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             emitSubagentStatus: () => this.emitSubagentStatus(),
             supportsIndependentBackgroundTasks: () => this.client.supportsIndependentBackgroundTasks,
             trackBackgroundRound: identity => this.trackBackgroundRound(identity),
+            readForegroundHandoff: identity => readForegroundHandoff(this.client, identity, message => this.uiDebugChannel.appendLine(message)),
             clearSubagentSessionsForParent: (sessionId, reason) =>
                 this.clearSubagentSessionsForParent(sessionId, reason),
             postModelQuota: (webview, reason) => this.postModelQuota(webview, reason),

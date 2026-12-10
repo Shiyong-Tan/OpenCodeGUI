@@ -1,3 +1,4 @@
+const { acceptForegroundHandoff, projectBackgroundMessage } = require('../../../webview-src/continuation/background-presentation');
 jest.mock('vscode', () => ({
     workspace: {
         workspaceFolders: [{ uri: { fsPath: 'D:\\0.Code\\OpenCodeGUI' } }],
@@ -2379,6 +2380,19 @@ describe('append runtime isolation', () => {
             expect(sessions.get('ses_A').messagesById.get('msg_final').meta.currentSegment).toBe('');
             expect(sessions.get('ses_B').timeline).toEqual([]);
         }
+    });
+
+    it('chatDone seals the main generation but its very first projection remains checking for background delivery', () => {
+        const {context,sessions}=loadAppendChatDoneHarness();
+        context.window={__ocContinuation:{acceptForegroundHandoff}};
+        const assistant:any={id:'msg_final',role:'assistant',text:'Initial reply',meta:{isThinking:true}};
+        const session:any={messagesById:new Map([['msg_root',{id:'msg_root',role:'user',text:'Task'}],['msg_final',assistant]]),timeline:['msg_root','msg_final'],thinkingId:'msg_final',currentTurnAssistantKey:'msg_final',currentTurnAssistantMsgId:'msg_final',backendTurnInFlight:true,turnFullyFinalized:false};
+        sessions.set('ses_A',session);
+        context.handleChatDone('ses_A',{lastAssistantMsgId:'msg_final',backgroundHandoff:{sessionId:'ses_A',rootId:'msg_root',anchorId:'msg_final'}});
+        expect(assistant.meta.isThinking).toBe(false);
+        expect(context.turnLifecycleController.acceptMainFinal).toHaveBeenCalledWith(session,'msg_final');
+        expect(projectBackgroundMessage(session,assistant)).toMatchObject({text:'Initial reply',meta:{isThinking:true,statusText:'Confirming background task status'}});
+        expect(session.thinkingId).toBeNull();
     });
 
     it('uses the extension-owned turn timestamps when finalizing the live assistant presentation', () => {

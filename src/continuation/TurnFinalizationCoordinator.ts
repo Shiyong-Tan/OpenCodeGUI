@@ -1,3 +1,4 @@
+import type { ForegroundHandoff } from '../background/ForegroundHandoff';
 import type { FinalizeTurnIdentity } from './TurnIdentityResolver';
 
 export type TurnFinalizationTarget = {
@@ -24,6 +25,7 @@ export class TurnFinalizationCoordinator {
         writeSnapshot(identity: FinalizeTurnIdentity): Promise<void>;
         clearSendInFlight(sessionId: string): void;
         trackBackgroundRound?(identity: FinalizeTurnIdentity): Promise<void>;
+        readForegroundHandoff?(identity: FinalizeTurnIdentity): Promise<ForegroundHandoff | undefined>;
         finishTurn(sessionId: string): void;
         syncTurnInFlight(sessionId: string, target: TurnFinalizationTarget, reason: string): void;
         runSendInitCompensation(sessionId: string, target: TurnFinalizationTarget, reason: string): Promise<void>;
@@ -32,10 +34,16 @@ export class TurnFinalizationCoordinator {
     async finalize(sessionId: string | undefined, target: TurnFinalizationTarget, assistantMessageId?: string): Promise<void> {
         if (!sessionId) return;
         const resolvedAssistantMessageId = assistantMessageId || this.options.getAssistantMessageId(sessionId) || undefined;
+        const handoffIdentity = this.options.buildIdentity(sessionId, { assistantMessageId: resolvedAssistantMessageId });
         const assistantText = resolvedAssistantMessageId
             ? await this.options.readFinalAssistantText?.(sessionId, resolvedAssistantMessageId)
             : undefined;
+        const backgroundHandoff = await this.options.readForegroundHandoff?.(handoffIdentity);
+        const root = handoffIdentity.rootUserMessageId || handoffIdentity.userMessageId;
+        const currentIdentity = this.options.buildIdentity(sessionId, {});
+        if (root && root !== (currentIdentity.rootUserMessageId || currentIdentity.userMessageId)) return;
         target.postMessage({
+            ...(backgroundHandoff ? { backgroundHandoff } : {}),
             type: 'chatDone',
             ...(assistantText === undefined ? {} : { assistantText }),
             sessionId,

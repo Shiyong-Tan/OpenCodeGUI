@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Check native background dependencies before sealing the visible reply, keeping pending or unconfirmed work visibly temporary while the composer remains available. Deliver the later final only after its original prompt snapshot accepts it.
+
 - Read only the current native execution window for final confirmation and message-ID upgrades; avoid unrelated recent-history ancestry scans and log finalization stage durations.
 
 - Reuse verified completed native transcript prefixes and fetch only fresh suffixes during V2 recovery; invalidate on revert/compaction, recheck live status and bound caches to the current connection.

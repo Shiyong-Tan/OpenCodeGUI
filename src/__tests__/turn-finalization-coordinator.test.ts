@@ -4,8 +4,10 @@ describe('TurnFinalizationCoordinator', () => {
     test('preserves canonical finalization ordering and identity binding', async () => {
         const calls: string[] = [];
         const posted: any[] = [];
+        const handoff = {sessionId:'session-a',rootId:'msg_root',anchorId:'msg_assistant'};
         const coordinator = new TurnFinalizationCoordinator({
             getAssistantMessageId: () => 'msg_assistant',
+            readForegroundHandoff: async identity => {expect(posted).toEqual([]);expect(identity.assistantMessageId).toBe('msg_assistant');return handoff;},
             readFinalAssistantText: async (sessionId, id) => { calls.push(`read:${sessionId}:${id}`); return 'Canonical final'; },
             getProcessingStartedAt: () => 1_000,
             getProcessingCompletedAt: () => 76_000,
@@ -34,6 +36,7 @@ describe('TurnFinalizationCoordinator', () => {
         expect(posted).toEqual([
             {
                 type: 'chatDone',
+                backgroundHandoff: handoff,
                 assistantText: 'Canonical final',
                 sessionId: 'session-a',
                 assistantMsgId: 'msg_assistant',
@@ -51,6 +54,19 @@ describe('TurnFinalizationCoordinator', () => {
             'index:session-a', 'changes:committed', 'snapshot', 'background', 'clear-in-flight', 'finish',
             'sync-in-flight', 'phase:finalize_done', 'compensation',
         ]);
+    });
+
+    test('a new prompt during background observation cannot be finalized by the old recovery', async () => {
+        let root='msg_A';
+        const posted=jest.fn(),commitChanges=jest.fn();
+        const coordinator=new TurnFinalizationCoordinator({
+            getAssistantMessageId:()=> 'msg_answerA',
+            buildIdentity:(sessionId:string,partial:object)=>({sessionId,userMessageId:root,...partial}),
+            readForegroundHandoff:async()=>{root='msg_B';return undefined;},
+            commitChanges,
+        } as any);
+        await coordinator.finalize('ses_A',{postMessage:posted});
+        expect(posted).not.toHaveBeenCalled();expect(commitChanges).not.toHaveBeenCalled();
     });
 
     test('does nothing without a session id', async () => {

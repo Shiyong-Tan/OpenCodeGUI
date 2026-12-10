@@ -1,4 +1,4 @@
-import { parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
+import { parseBackgroundScope, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
 import { applyBackgroundRound, backgroundAppendRoots } from '../../src/background/BackgroundSnapshot';
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,any>;[key:string]:unknown}
 interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;segmentsByNoticeKey?:Map<string,unknown>;backgroundRounds?:BackgroundRound[]}
@@ -15,6 +15,29 @@ export function discoverBackgroundScopes(sessionId:string,session:Session){
     return [...scopes.values()].slice(-32);
 }
 const visible=(s:Session,r:BackgroundRound)=>[r.rootId,r.anchorId].every(id=>s.timeline.includes(id)&&!s.hiddenSet?.has(id))&&s.messagesById.get(r.rootId)?.role==='user'&&s.messagesById.get(r.anchorId)?.role==='assistant';
+/** Applied within chatDone, before its first render. This does not reopen the turn. */
+export function acceptForegroundHandoff(sessionId:string,session:Session,anchorId:string,value:unknown):boolean{
+    try {
+        const scope=parseBackgroundScope(value);
+        const valueRound=(value as {round?:unknown}).round,round=valueRound?parseBackgroundRound(valueRound):undefined;
+        if(round&&(round.sessionId!==sessionId||round.rootId!==scope.rootId||round.anchorId!==anchorId||['complete','failed'].includes(round.phase)))return false;
+        if(scope.sessionId!==sessionId||scope.anchorId!==anchorId||!session.timeline.includes(anchorId)||session.hiddenSet?.has(anchorId)||session.hiddenSet?.has(scope.rootId))return false;
+        const anchor=session.messagesById.get(anchorId);
+        if(anchor?.role!=='assistant'||session.backgroundRounds?.some(r=>r.anchorId===anchorId&&['complete','failed'].includes(r.phase)))return false;
+        // The extension supplies the captured canonical root, which may still be
+        // awaiting its local-to-native ID upgrade in this same finalization.
+        anchor.meta={...anchor.meta,backgroundHandoff:scope};
+        if(round)hydrateBackgroundRounds(sessionId,session,[round]);
+        return true;
+    }catch{return false;}
+}
+export function settleForegroundHandoff(sessionId:string,session:Session,value:unknown):boolean{
+    const status=value as {sessionId?:string;rootId?:string;anchorId?:string;terminal?:boolean};
+    if(status?.sessionId!==sessionId||status.terminal!==true||typeof status.anchorId!=='string')return false;
+    const anchor=session.messagesById.get(status.anchorId),scope=anchor?.meta?.backgroundHandoff;
+    if(!scope||scope.sessionId!==sessionId||scope.rootId!==status.rootId)return false;
+    delete anchor!.meta!.backgroundHandoff;return true;
+}
 /** The session store owns receipts; this adapter never changes original final bodies or busy flags. */
 export function acceptBackgroundRound(sessionId:string,session:Session,value:unknown,write:(message:Message,afterId?:string)=>void):boolean{
     const round=parseBackgroundRound(value);if(round.sessionId!==sessionId||!visible(session,round))return false;
@@ -27,6 +50,7 @@ export function acceptBackgroundRound(sessionId:string,session:Session,value:unk
         const position=after.sessionData.meta.timelineMessageIds.indexOf(m.id);write(m,after.sessionData.meta.timelineMessageIds[position+1]);
     }
     session.backgroundRounds=after.sessionData.meta.backgroundRounds;
+    const anchor=session.messagesById.get(round.anchorId);if(anchor?.meta)delete anchor.meta.backgroundHandoff;
     return true;
 }
 export function hydrateBackgroundRounds(sessionId:string,session:Session,values:unknown):void{
@@ -42,6 +66,8 @@ export function projectBackgroundMessage(session:Session,message:Message):Messag
     const rounds=(session.backgroundRounds||[]).filter(r=>visible(session,r));
     const round=rounds.find(r=>r.anchorId===message.id);
     if(!round){
+        const handoff=message.meta?.backgroundHandoff;
+        if(handoff&&handoff.anchorId===message.id&&session.timeline.includes(message.id)&&!session.hiddenSet?.has(message.id))return {...message,meta:{...message.meta,isThinking:true,statusText:'Confirming background task status',processingCompletedAt:undefined,timeCompleted:undefined}};
         const subagents=message.meta?.subagents;
         const background=new Set(rounds.flatMap(r=>r.childIds));
         return Array.isArray(subagents)&&subagents.some(a=>background.has(a.agentSessionId||a.sessionId))?{...message,meta:{...message.meta,subagents:subagents.filter(a=>!background.has(a.agentSessionId||a.sessionId))}}:message;

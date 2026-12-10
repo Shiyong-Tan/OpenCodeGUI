@@ -1,5 +1,17 @@
 # OpenCode GUI modularization architecture
 
+Before `chatDone`, both normal and recovered finalization obtain a bounded native
+background handoff receipt for the captured user/assistant identity. The main turn
+still seals, but its first Webview render already projects pending child work.
+Unknown observation projects checking rather than a visually completed reply; the
+one-second read budget never waits for child completion or invokes a model. The
+existing monitor remains the sole persisted follow-up publisher: a terminal reply
+awaiting snapshot publication cannot clear the pending presentation via an early
+status message. Only the owning published round or a proven foreground-only final
+clears the handoff. This does not reopen the sealed main generation or alter
+composer, Undo/Restore, changelist ownership or canonical message bodies.
+
+
 Native execution confirmation and ID upgrade use `V2ExecutionWindow`: read newest-first
 until the explicit current user/assistant IDs and their input ancestry are proved.
 Only follow-ups within that task require older dispatch evidence; unrelated earlier

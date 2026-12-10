@@ -6688,7 +6688,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const endMessage = endEl?.closest?.('.message[data-message-id]');
         const sourceSession = getSessionState(activeSessionId, false);
         const sourceMessage = startMessage === endMessage && sourceSession?.messagesById.get(startMessage?.dataset.messageId);
-        const displayedSource = sourceMessage && sourceSession?.backgroundRounds?.length ? window.__ocContinuation.projectBackgroundMessage(sourceSession, sourceMessage) : sourceMessage;
+        const displayedSource = sourceMessage && (sourceSession?.backgroundRounds?.length || sourceMessage?.meta?.backgroundHandoff) ? window.__ocContinuation.projectBackgroundMessage(sourceSession, sourceMessage) : sourceMessage;
         quoteSelectionSource = displayedSource?.role === 'assistant' && activeSessionId && displayedSource.text ? {
             sessionId:activeSessionId, messageId:sourceMessage.id, quote:getSelectionMarkdownText(selection), context:displayedSource.text
         } : null;
@@ -7077,7 +7077,7 @@ const renderMessageElementHost = Object.freeze({
 function renderMessageElement(message, renderedSet) {
     const session = getSessionState(activeSessionId, false);
     if (session && (session.backgroundRounds?.length || message.meta?.backgroundReply) && window.__ocContinuation.isBackgroundBacking(session, message)) { renderedSet.add(message.id); return; }
-    let projected = session?.backgroundRounds?.length ? window.__ocContinuation.projectBackgroundMessage(session, message) : message;
+    let projected = (session?.backgroundRounds?.length || message?.meta?.backgroundHandoff) ? window.__ocContinuation.projectBackgroundMessage(session, message) : message;
     projected=window.__ocUiPreferences?.project(activeSessionId,projected)||projected;
     return window.__ocRendering.renderMessageElement(renderMessageElementHost, projected, renderedSet);
 }
@@ -8778,7 +8778,7 @@ function shouldHideDcpUiMessage(message) {
             };
         }
         const sourceMessage = unit.value?.message;
-        let message = sourceMessage && session?.backgroundRounds?.length ? window.__ocContinuation.projectBackgroundMessage(session, sourceMessage) : sourceMessage;
+        let message = sourceMessage && (session?.backgroundRounds?.length || sourceMessage?.meta?.backgroundHandoff) ? window.__ocContinuation.projectBackgroundMessage(session, sourceMessage) : sourceMessage;
         if(message&&typeof window!=='undefined')message=window.__ocUiPreferences?.project(activeSessionId,message)||message;
         return {
             sessionId: activeSessionId || '', key: unit.key, role: message?.role, text: message?.text,
@@ -14328,6 +14328,7 @@ function handleChatDone(sessionId, message) {
             finalizedAssistant.meta = { ...(finalizedAssistant.meta || {}),
                 currentSegment: '', textSegments: [] };
         }
+        if (message.backgroundHandoff) window.__ocContinuation.acceptForegroundHandoff(sessionId, session, resolvedFinal, message.backgroundHandoff);
         if (finalizedAssistant?.meta) {
             finalizedAssistant.meta.acceptedFinalMessageId = resolvedFinal;
             delete finalizedAssistant.meta.volatilePresentationRevision;
@@ -15949,6 +15950,12 @@ function appendMessageImages(parentEl, message) {
                 pendingBackgroundReveal = {sessionId:message.sessionId,anchorId:message.anchorId};
                 if (activeSessionId !== message.sessionId) requestSessionSelection(message.sessionId);
                 revealBackgroundAnchor(message.sessionId);
+                break;
+            }
+            case 'promptTaskStatus': {
+                const sessionId = message.sessionId;
+                const session = sessionId && getSessionState(sessionId, false);
+                if (session && window.__ocContinuation.settleForegroundHandoff(sessionId, session, message) && sessionId === activeSessionId) scheduleRenderFromState('background-handoff-settled');
                 break;
             }
             case 'backgroundRound': {

@@ -1,4 +1,4 @@
-import { acceptBackgroundRound, hydrateBackgroundRounds, projectBackgroundMessage, isBackgroundBacking, discoverBackgroundScopes } from '../continuation/background-presentation';
+import { acceptForegroundHandoff, settleForegroundHandoff, acceptBackgroundRound, hydrateBackgroundRounds, projectBackgroundMessage, isBackgroundBacking, discoverBackgroundScopes } from '../continuation/background-presentation';
 import type { BackgroundRound } from '../../src/background/BackgroundProtocol';
 const working:BackgroundRound={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA',replyId:'msg_anchorA',parentId:'msg_A',phase:'working',text:'Working in background',createdAt:100,observedAt:200,
     version:'a'.repeat(64),orderedIds:['msg_A','msg_anchorA','msg_B','msg_replyB'],childIds:['ses_childA'],children:[{sessionId:'ses_childA',title:'Make PPT',text:'Writing slides',tools:[]}]};
@@ -61,4 +61,36 @@ test('reload discovers a folded steer reply through the explicit original append
  f.s.messagesById.get('msg_anchorA')!.meta={parentID:'msg_append'} as any;
  expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([{sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA'}]);
  f.s.hiddenSet.add('msg_A');expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([]);
+});
+
+
+test('chatDone handoff renders pending on the first frame, then replaces text only with persisted result',()=>{
+    const f=fixture(),anchor=f.s.messagesById.get('msg_anchorA')!,other=f.s.messagesById.get('msg_replyB')!;
+    expect(acceptForegroundHandoff('ses_A',f.s,anchor.id,{...working,round:working})).toBe(true);
+    expect(projectBackgroundMessage(f.s,anchor)).toMatchObject({meta:{isThinking:true,subagents:[{agentSessionId:'ses_childA'}]}});
+    expect(anchor.meta!.isThinking).toBe(false);expect(projectBackgroundMessage(f.s,other)).toBe(other);
+    const final:BackgroundRound={...working,phase:'complete',replyId:'msg_resultA',parentId:'msg_reportA',text:'Final answer',completedAt:350,observedAt:400,version:'b'.repeat(64),orderedIds:[...working.orderedIds,'msg_reportA','msg_resultA'],children:[]};
+    expect(acceptBackgroundRound('ses_A',f.s,final,f.write)).toBe(true);
+    expect(projectBackgroundMessage(f.s,anchor)).toMatchObject({text:'Final answer',meta:{isThinking:false}});
+    expect(acceptForegroundHandoff('ses_A',f.s,anchor.id,working)).toBe(false);
+    expect(f.s.thinkingId).toBe('msg_replyB');expect(f.s.inFlight).toBe(true);
+    const restored=fixture();hydrateBackgroundRounds('ses_A',restored.s,JSON.parse(JSON.stringify(f.s.backgroundRounds)));
+    expect(projectBackgroundMessage(restored.s,restored.s.messagesById.get(anchor.id)!)).toMatchObject({text:'Final answer',meta:{isThinking:false}});
+});
+test('unknown background status keeps the bubble checking without mutating its sealed main turn',()=>{
+    const f=fixture(),anchor=f.s.messagesById.get('msg_anchorA')!;
+    expect(acceptForegroundHandoff('ses_A',f.s,anchor.id,working)).toBe(true);
+    expect(projectBackgroundMessage(f.s,anchor)).toMatchObject({meta:{isThinking:true,statusText:'Confirming background task status'}});
+    expect(settleForegroundHandoff('ses_A',f.s,{...working,rootId:'msg_B',terminal:true})).toBe(false);
+    expect(settleForegroundHandoff('ses_A',f.s,{...working,sessionId:'ses_B',terminal:true})).toBe(false);
+    expect(settleForegroundHandoff('ses_A',f.s,{...working,terminal:true})).toBe(true);
+    expect(projectBackgroundMessage(f.s,anchor)).toBe(anchor);
+    f.s.hiddenSet.add(anchor.id);expect(acceptForegroundHandoff('ses_A',f.s,anchor.id,working)).toBe(false);
+});
+
+test('an invalid or foreign handoff round cannot partially mutate a sealed bubble',()=>{
+ const f=fixture(),anchor=f.s.messagesById.get('msg_anchorA')!,before=JSON.stringify(anchor);
+ expect(acceptForegroundHandoff('ses_A',f.s,anchor.id,{...working,round:{...working,rootId:'msg_foreign'}})).toBe(false);
+ expect(acceptForegroundHandoff('ses_A',f.s,anchor.id,{...working,round:{invalid:true}})).toBe(false);
+ expect(JSON.stringify(anchor)).toBe(before);
 });
