@@ -7,8 +7,10 @@ Native foreground finalization and bounded background discovery supply verified
 pending/final observations; a main-agent early final does not finish a tag while
 its background round remains pending. Historical completed rounds do not create
 new unread tags. Clicking an active tag only navigates; clicking a terminal tag
-also acknowledges it. Three equal-width tags form a right-hand vertical dock;
-long titles scroll inside their bounds on hover/focus. No model calls or scheduler
+also acknowledges it. Three equal-width bookmark tags form a right-hand vertical
+dock directly below the session header, independent of the composer and Supervisor
+button position. Tags have square left corners and a pointed right edge; hover/focus
+uses opaque blue with white text. Long titles scroll inside their bounds. No model calls or scheduler
 are introduced, and background result notifications no longer open VS Code toasts.
 
 Native legacy-style subagent status cards require an explicitly observed native
