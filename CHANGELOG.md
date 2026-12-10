@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Rank task-tag labels as nearby topic phrases instead of the first unfiltered words; handle contractions, quoted excerpts, Markdown links and multiline reloads without model calls.
+
 - Recover final replies after waited subagent notifications using confirmed dispatch ancestry and native execution outcomes; keep foreign prompt results isolated and preserve final ownership in recent history.
 
 - Show the first three changed files by default, with an expandable list for the remaining files.

@@ -1,4 +1,27 @@
 import {TaskTags,taskLabel} from '../task-tags/model';
+
+test.each([
+ ["Let's focus on coalescence case. First, please read the derivation of the drainage model proposed by Chester.", 'coalescence'],
+ ["Let’s focus on the bubble coalescence model.", 'bubble coalescence'],
+ ["It's about the current results. Please fix ACDC cache persistence.", 'ACDC cache'],
+ ['Could you explain why this happens? Please investigate the notebook import error.', 'notebook import'],
+ ['I think the figures look good. Could you add velocity vectors to the notebook?', 'velocity vectors'],
+ ['Please fix [ACDC cache](https://example.com/unrelated-keyword) in the notebook.', 'ACDC cache'],
+ ['> old quoted segmentation\nPlease prepare HPC metadata', 'HPC metadata'],
+ ["Let's do it. It's done. We'll check this.", 'Task'],
+ ['Please fix this:\n> ACDC cache persistence', 'ACDC cache'],
+ ['Please make a comparison of bubble coalescence.', 'bubble coalescence'],
+ ['Please compare segmentation masks.', 'segmentation masks'],
+])('task labels retain distinctive request phrases: %s', (prompt, expected) => {
+ expect(taskLabel(prompt)).toBe(expected);
+});
+
+test('multiline task labels survive reload without losing their source or changing task identity',()=>{
+ const m=new TaskTags(undefined),prompt='Please help me with this.\n\nFix ACDC cache persistence.';
+ m.start('A','msg_A','reply_A',prompt);m.status('A','msg_A','reply_A','complete',true);
+ const restored=new TaskTags(m.save()).visible('A')[0];
+ expect(restored).toMatchObject({label:'ACDC cache',rootId:'msg_A',anchorId:'reply_A',terminal:true,phase:'complete',acknowledged:false});
+});
 test('one prompt has one persistent tag despite multiple children and canonical rekey',()=>{
     const m=new TaskTags(undefined);m.start('ses_A','local-A','tmp:A','Please prepare HPC code');m.migrate('ses_A','local-A','msg_A');
     m.start('ses_A','msg_A','msg_replyA','Please prepare HPC code');expect(m.visible('ses_A')).toHaveLength(1);
