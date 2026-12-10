@@ -23,6 +23,27 @@ test('recent history starts newest-first and stops without scanning older pages 
     expect(result[1].info.parentID).toBe('msg_user'); expect(result[1].info.finish).toBeUndefined();
 });
 
+test('execution confirmation reads the current root and final without requesting 120 unrelated replies',async()=>{
+    const {backend,pages}=fixture();
+    pages.mockResolvedValueOnce({items:[record('msg_idle','idle',{outcome:'succeeded'}),record('msg_final','assistant'),record('msg_user','user'),
+        record('msg_old_reuse','assistant',{content:[{type:'tool',id:'call_old',name:'subagent',state:{status:'completed',input:{sessionID:'ses_old'},metadata:{sessionID:'ses_old'}}}]}),
+        record('msg_old_user','user')],next:'ancient-history'});
+    const result=await backend.executionProjection('ses_A','msg_user','msg_final');
+    expect(pages).toHaveBeenCalledTimes(1);expect(pages.mock.calls[0][1]).toEqual({limit:8,order:'desc',cursor:undefined});
+    expect(result.messages.at(-1)!.info).toMatchObject({id:'msg_final',parentID:'msg_user',finish:'stop'});
+});
+
+test('a scoped reused-child execution still reads older completion evidence before accepting its notification',async()=>{
+    const {backend,pages}=fixture();
+    pages.mockResolvedValueOnce({items:[record('msg_idle','idle',{outcome:'succeeded'}),record('msg_final','assistant'),
+        record('msg_report','synthetic',{metadata:{source:'subagent',childID:'ses_child',state:'completed'}}),
+        record('msg_call','assistant',{content:[{type:'tool',id:'call_A',name:'subagent',state:{status:'completed',input:{sessionID:'ses_child'},metadata:{sessionID:'ses_child'}}}]}),
+        record('msg_user','user')],next:'needed-proof'});
+    pages.mockResolvedValueOnce({items:[record('msg_prior_done','synthetic',{metadata:{source:'subagent',childID:'ses_child',state:'completed'}})],next:'unneeded-ancient-history'});
+    const result=await backend.executionProjection('ses_A','msg_user','msg_call');
+    expect(pages).toHaveBeenCalledTimes(2);expect(result.messages.at(-1)!.info.parentID).toBe('msg_user');
+});
+
 test('recent history reads past a child report to prove its dispatch root before returning the final', async () => {
     const { backend, pages } = fixture();
     pages.mockResolvedValueOnce({ items: [record('msg_idle', 'idle', { outcome: 'succeeded' }), record('msg_final', 'assistant'),

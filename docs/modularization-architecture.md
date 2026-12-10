@@ -1,5 +1,14 @@
 # OpenCode GUI modularization architecture
 
+Native execution confirmation and ID upgrade use `V2ExecutionWindow`: read newest-first
+until the explicit current user/assistant IDs and their input ancestry are proved.
+Only follow-ups within that task require older dispatch evidence; unrelated earlier
+follow-ups cannot force a whole-session scan. This path stays bounded even when the
+full transcript exceeds the read-cache budget. Native ID upgrades never export a
+fixed count of unrelated visible replies. V1 keeps its accepted export path. Binding
+and turn guards reject superseded upgrades, and final selection uses info timestamps.
+Finalization logs separate commit, ID upgrade, snapshot and background-check durations.
+
 `V2TranscriptCache` owns only a connection-local read optimization. Full native reads
 retain a prefix through a validated idle boundary, stopping before any unfinished
 assistant/tool record. Each refresh reads newest-first back to that boundary and

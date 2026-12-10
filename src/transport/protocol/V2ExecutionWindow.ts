@@ -1,0 +1,17 @@
+import type { BackendMessage } from './BackendContract';
+import { projectHistory } from './V2HistoryProjection';
+import { backgroundPrefixProven } from '../../background/BackgroundInvocation';
+
+export interface ExecutionWindow { rootId: string; assistantId?: string }
+/** A task-local suffix still needs real input ancestry, including reused-child evidence. */
+export function executionWindowProven(session: string, records: readonly BackendMessage[], scope: ExecutionWindow): boolean {
+    const start = records.findIndex(record => record.id === scope.rootId && (record.kind === 'user' ||
+        record.kind === 'synthetic' && (record.native.metadata as Record<string, unknown> | undefined)?.source === 'goal'));
+    if (start < 0 || scope.assistantId && !records.some(record => record.id === scope.assistantId && record.kind === 'assistant')) return false;
+    if (!backgroundPrefixProven(records, start)) return false;
+    const projected = projectHistory(session, records, false).messages;
+    const inputs = new Set(projected.filter(item => item.info.role === 'user').map(item => item.info.id));
+    const suffix = new Set(records.slice(start).map(record => record.id));
+    return projected.filter(item => item.info.role === 'assistant' && suffix.has(String(item.info.id)))
+        .every(item => inputs.has(item.info.parentID));
+}

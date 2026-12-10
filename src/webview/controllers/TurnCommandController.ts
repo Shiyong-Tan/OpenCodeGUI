@@ -448,14 +448,16 @@ ${attachmentLines.join('\n')}`
                         clientMessageId,
                         assistantMessageId: doneAssistantMsgId
                     });
+                    const commitStartedAt = Date.now();
                     const commitResult = await host.commitPendingTurnChangesFromAuthoritativeFiles(preCommitIdentity);
-                    host.log(`EXT: finalize.order | sessionId=${targetSessionId} | phase=commit-done`);
+                    host.log(`EXT: finalize.order | sessionId=${targetSessionId} | phase=commit-done | elapsedMs=${Date.now()-commitStartedAt}`);
                     host.log(`[EXT][SESSION_ROUTE] event=sendMessage phase=commit_done reqId=${reqId} payloadSessionId=${payloadSessionId || 'none'} currentSessionId=${currentSessionIdAtSend || 'none'} targetSessionId=${targetSessionId} routeSource=${routeSource}`);
                     host.emitTurnFinalizePhase(liveWebview, targetSessionId, 'commit_done');
                     host.log(`EXT: finalize.order | sessionId=${targetSessionId} | phase=upgrade-start`);
                     host.log(`[EXT][SESSION_ROUTE] event=sendMessage phase=upgrade_start reqId=${reqId} payloadSessionId=${payloadSessionId || 'none'} currentSessionId=${currentSessionIdAtSend || 'none'} targetSessionId=${targetSessionId} routeSource=${routeSource}`);
+                    const upgradeStartedAt = Date.now();
                     await host.resolvePendingUserUpgrade(targetSessionId, liveWebview);
-                    host.log(`EXT: finalize.order | sessionId=${targetSessionId} | phase=upgrade-done`);
+                    host.log(`EXT: finalize.order | sessionId=${targetSessionId} | phase=upgrade-done | elapsedMs=${Date.now()-upgradeStartedAt}`);
                     host.log(`[EXT][SESSION_ROUTE] event=sendMessage phase=upgrade_done reqId=${reqId} payloadSessionId=${payloadSessionId || 'none'} currentSessionId=${currentSessionIdAtSend || 'none'} targetSessionId=${targetSessionId} routeSource=${routeSource}`);
                     host.emitTurnFinalizePhase(liveWebview, targetSessionId, 'upgrade_done');
                     host.postMessageIndexMap(liveWebview, targetSessionId);
@@ -468,9 +470,13 @@ ${attachmentLines.join('\n')}`
                     });
                     await host.emitDiffFileListWithRetry(finalizeIdentity, liveWebview);
                     host.log(`[EXT][SESSION_ROUTE] event=sendMessage phase=diff_list_done reqId=${reqId} payloadSessionId=${payloadSessionId || 'none'} currentSessionId=${currentSessionIdAtSend || 'none'} targetSessionId=${targetSessionId} routeSource=${routeSource}`);
+                    const snapshotStartedAt = Date.now();
                     await host.writeFinalizeSnapshotFromCurrentTurn(finalizeIdentity);
+                    host.log(`EXT: finalize.order | sessionId=${targetSessionId} | phase=snapshot-done | elapsedMs=${Date.now()-snapshotStartedAt}`);
                     const independentBackground = host.supportsIndependentBackgroundTasks?.() === true;
+                    const backgroundStartedAt = Date.now();
                     await host.trackBackgroundRound?.(finalizeIdentity);
+                    host.log(`EXT: finalize.order | sessionId=${targetSessionId} | phase=background-done | elapsedMs=${Date.now()-backgroundStartedAt}`);
                     host.client.finishTurn(targetSessionId);
                     host.clearPostFinalWatchDiffFocus(targetSessionId);
                     // Native children may outlive this reply; main final is not a child cancellation.

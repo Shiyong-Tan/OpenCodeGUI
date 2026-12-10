@@ -3821,12 +3821,12 @@ export class OpenCodeClient {
         );
 
         const getTimeCreated = (message: any): number => {
-            const v = message?.time?.created;
+            const v = message?.info?.time?.created ?? message?.time?.created;
             return typeof v === 'number' ? v : -Infinity;
         };
 
         const getTimeCompleted = (message: any): number => {
-            const v = message?.time?.completed;
+            const v = message?.info?.time?.completed ?? message?.time?.completed;
             return typeof v === 'number' ? v : -Infinity;
         };
 
@@ -3896,6 +3896,10 @@ export class OpenCodeClient {
 
         const assistantMsgId = state.assistantMsgId;
         const localKey = state.pendingUserLocalKey || null;
+        const binding = this.protocolBinding;
+        const native = binding?.native;
+        const nativeRoot = native ? this.getAppendRootUserMsgId(sessionId) || this.currentTurnUserMsgIdBySession.get(sessionId) : undefined;
+        const nativeUsers = native ? new Set(this.getCurrentTurnMessageIds(sessionId).userMessageIds) : undefined;
 
         if (!assistantMsgId || !assistantMsgId.startsWith('msg_')) {
             // this.logUiDebug(`[DBG_EXPORT_PENDING] session=${sessionId} reason=missing-assistantMsgId`);
@@ -3930,11 +3934,11 @@ export class OpenCodeClient {
                     return { ok: false, reason: 'invalid-user-parent', userMsgId: null, rawMessages };
                 }
 
-                if (state.resolvedUserMsgId && state.resolvedUserMsgId !== userMsgId) {
+                if (nativeUsers?.size && !nativeUsers.has(userMsgId) || state.resolvedUserMsgId && state.resolvedUserMsgId !== userMsgId) {
                     return {
                         ok: false,
                         reason: 'stale-parent-mismatch',
-                        userMsgId: state.resolvedUserMsgId,
+                        userMsgId: state.resolvedUserMsgId || null,
                         rawMessages
                     };
                 }
@@ -3944,17 +3948,23 @@ export class OpenCodeClient {
             };
 
             const fallbackReasons = new Set(['assistant-match-count', 'invalid-user-parent', 'stale-parent-mismatch']);
-            let exportSource: 'recent' | 'full' = 'recent';
-            let exportData = await this.exportSessionRecent(sessionId, 120);
+            const upgradeStartedAt = Date.now();
+            let exportSource: 'recent' | 'full' | 'native-window' = native ? 'native-window' : 'recent';
+            let exportData = native ? { messages: (nativeRoot && typeof native.executionProjection === 'function'
+                ? await native.executionProjection(sessionId, nativeRoot, assistantMsgId) : await native.projection(sessionId)).messages }
+                : await this.exportSessionRecent(sessionId, 120);
+            if (state !== this.turnStateBySession.get(sessionId) || binding !== this.protocolBinding || binding && !binding.isCurrent()) {
+                return { status: 'pending', localKey, userMsgId: null, awaitingAssistantIdFromExport: true, reason: 'stale-upgrade-binding' };
+            }
             let parsed = parseExportForUpgrade(exportData);
 
-            if (!parsed.ok && fallbackReasons.has(parsed.reason)) {
+            if (!native && !parsed.ok && fallbackReasons.has(parsed.reason)) {
                 exportSource = 'full';
                 exportData = await this.exportSession(sessionId);
                 parsed = parseExportForUpgrade(exportData);
             }
 
-            this.logUiDebug(`EXT: export.resolve.path | sessionId=${sessionId} | source=${exportSource} | ok=${String(parsed.ok)}${parsed.ok ? '' : ` | reason=${parsed.reason}`}`);
+            this.logUiDebug(`EXT: export.resolve.path | sessionId=${sessionId} | source=${exportSource} | ok=${String(parsed.ok)} | elapsedMs=${Date.now()-upgradeStartedAt}${parsed.ok ? '' : ` | reason=${parsed.reason}`}`);
 
             if (!parsed.ok) {
                 return {
@@ -5720,7 +5730,10 @@ export class OpenCodeClient {
         const binding = this.protocolBinding, turn = this.turnStateBySession.get(sessionId), backend = binding?.native;
         const childParent = this.subagentToParentSessionMap.get(sessionId);
         if (!backend) return;
-        const projection = await backend.projection(sessionId), messages = projection.messages;
+        const root = this.currentTurnUserMsgIdBySession.get(sessionId);
+        const projection = root && typeof backend.executionProjection === 'function'
+            ? await backend.executionProjection(sessionId, root) : await backend.projection(sessionId);
+        const messages = projection.messages;
         if (!binding.isCurrent() || binding !== this.protocolBinding || turn !== this.turnStateBySession.get(sessionId)) return;
         if (childParent !== this.subagentToParentSessionMap.get(sessionId)) return;
         // Supervisor-created children have no GUI-admitted turn. Recover their native

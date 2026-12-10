@@ -28,16 +28,16 @@ export function explicitBackgroundFollowup(tool:BackendTool,child:string):boolea
         (state?.metadata as Record<string,unknown>|undefined)?.sessionID===child;
 }
 /** A native continuation's source may precede the earliest requested user turn. */
-export function backgroundPrefixProven(records:readonly BackendMessage[]):boolean {
+export function backgroundPrefixProven(records:readonly BackendMessage[], fromIndex=0):boolean {
     const known=new Set<string>();
-    for(const record of records){
+    for(const [index,record] of records.entries()){
         const meta=record.native.metadata as Record<string,unknown>|undefined;
         if(record.kind==='synthetic'&&meta?.source==='subagent'&&typeof meta.childID==='string'&&
             ['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta.state)))known.add(meta.childID);
         for(const tool of record.tools){
             const completed=completedLegacyChild(tool);if(completed)known.add(completed);
             const child=backgroundChild(tool);if(!child)continue;
-            if(explicitBackgroundFollowup(tool,child)&&!known.has(child))return false;
+            if(index>=fromIndex&&explicitBackgroundFollowup(tool,child)&&!known.has(child))return false;
             known.add(child);
         }
     }

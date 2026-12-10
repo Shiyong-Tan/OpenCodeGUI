@@ -48,6 +48,63 @@ function harness() {
     return { client, native };
 }
 
+function upgradeFixture(){
+    const f=harness(),state={assistantMsgId:'msg_stage',pendingUserLocalKey:'local_A',assistantMessageIds:new Set(['msg_stage','msg_final'])};
+    f.client.turnStateBySession.set('ses_A',state);f.client.currentTurnUserMsgIdBySession.set('ses_A','msg_user');f.client.gitUndoAvailable=false;
+    const frame={messages:[{info:{id:'msg_stage',role:'assistant',parentID:'msg_user'},parts:[]},
+        {info:{id:'msg_final',role:'assistant',parentID:'msg_user',finish:'stop'},parts:[]}]};
+    const window=jest.fn(async()=>frame);(f.native as any).executionProjection=window;
+    f.client.exportSessionRecent=jest.fn(async()=>frame);f.client.exportSession=jest.fn(async()=>frame);
+    return {...f,state,frame,window};
+}
+
+test('native final ID upgrades use the exact current execution window, never a recent/full export',async()=>{
+    const f=upgradeFixture();const result=await f.client.resolveUserMessageUpgrade('ses_A');
+    expect(result).toMatchObject({status:'ok',localKey:'local_A',userMsgId:'msg_user',assistantMsgId:'msg_final'});
+    expect(f.window).toHaveBeenCalledWith('ses_A','msg_user','msg_stage');
+    expect(f.client.exportSessionRecent).not.toHaveBeenCalled();expect(f.client.exportSession).not.toHaveBeenCalled();
+});
+
+test('native completion recovery also uses the current execution window instead of a full projection',async()=>{
+    const f=upgradeFixture();(f.native as any).projection=jest.fn();
+    f.client.handleClassifiedServerEvent=jest.fn();f.client.markTurnFinal=jest.fn();f.client.resolveTurnFinal=jest.fn();
+    await f.client.reconcileNativeExecution('ses_A');
+    expect(f.window).toHaveBeenCalledWith('ses_A','msg_user');expect((f.native as any).projection).not.toHaveBeenCalled();
+    expect(f.client.resolveTurnFinal).toHaveBeenCalledWith('ses_A','native-execution-ended');
+});
+
+test('native ID upgrade cannot adopt a foreign prompt or retry an unrelated export',async()=>{
+    const f=upgradeFixture();f.frame.messages[0].info.parentID='msg_other';
+    expect(await f.client.resolveUserMessageUpgrade('ses_A')).toMatchObject({status:'pending',reason:'stale-parent-mismatch'});
+    expect(f.client.exportSession).not.toHaveBeenCalled();
+});
+
+test('superseded ID upgrade leaves the next turn intact',async()=>{
+    const f=upgradeFixture(),next={assistantMsgId:'msg_next'};
+    f.window.mockImplementationOnce(async()=>{f.client.turnStateBySession.set('ses_A',next);return f.frame;});
+    expect(await f.client.resolveUserMessageUpgrade('ses_A')).toMatchObject({status:'pending',reason:'stale-upgrade-binding'});
+    expect(next).toEqual({assistantMsgId:'msg_next'});
+});
+
+test('native ID upgrades choose the latest completed answer using projected info timestamps',async()=>{
+    const f=upgradeFixture();f.frame.messages.unshift({info:{id:'msg_earlier',role:'assistant',parentID:'msg_user',finish:'stop'},parts:[]});
+    Object.assign(f.frame.messages[0].info,{time:{created:1,completed:2}});
+    Object.assign(f.frame.messages.at(-1)!.info,{time:{created:3,completed:4}});
+    expect(await f.client.resolveUserMessageUpgrade('ses_A')).toMatchObject({status:'ok',assistantMsgId:'msg_final',chosenTimeCompleted:4});
+});
+
+test('a connection replacement invalidates a pending ID upgrade',async()=>{
+    const f=upgradeFixture();
+    f.window.mockImplementationOnce(async()=>{f.client.protocolBinding={...f.client.protocolBinding,generation:8};return f.frame;});
+    expect(await f.client.resolveUserMessageUpgrade('ses_A')).toMatchObject({status:'pending',reason:'stale-upgrade-binding'});
+});
+
+test('V1 ID upgrade retains its existing recent-export path',async()=>{
+    const f=upgradeFixture();f.client.protocolBinding=undefined;
+    expect(await f.client.resolveUserMessageUpgrade('ses_A')).toMatchObject({status:'ok',assistantMsgId:'msg_final'});
+    expect(f.client.exportSessionRecent).toHaveBeenCalledWith('ses_A',120);expect(f.window).not.toHaveBeenCalled();
+});
+
 test('native resolve recovery uses execution reconciliation instead of the V1 finish scan', async () => {
     const { client } = harness();
     client.reconcileNativeExecution = jest.fn(async () => undefined);

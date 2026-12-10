@@ -6,6 +6,7 @@ import { V2Transport } from './V2Transport';
 import { projectHistory, projectSession } from './V2HistoryProjection';
 import { backgroundPrefixProven } from '../../background/BackgroundInvocation';
 import { V2TranscriptCache } from './V2TranscriptCache';
+import { executionWindowProven, type ExecutionWindow } from './V2ExecutionWindow';
 
 /** Native transport composition with a connection-local read cache, never a UI writer. */
 export class V2Backend {
@@ -22,9 +23,9 @@ export class V2Backend {
         return recentLimit === undefined ? this.transcripts.read(sessionId) : this.fetchTranscript(sessionId, recentLimit);
     }
     invalidateTranscript(sessionId: string): void { this.transcripts.invalidate(sessionId); }
-    private async fetchTranscript(sessionId: string, recentLimit?: number): Promise<BackendMessage[]> {
+    private async fetchTranscript(sessionId: string, recentLimit?: number, scope?: ExecutionWindow): Promise<BackendMessage[]> {
         const messages: BackendMessage[] = [], cursors = new Set<string>(), ids = new Set<string>(); let cursor: string | undefined;
-        let limit = Math.min(200, recentLimit ?? 200);
+        let limit = scope ? 8 : Math.min(200, recentLimit ?? 200);
         let smallPages = 0;
         for (let page = 0; page < 25600; page++) {
             let result;
@@ -44,7 +45,8 @@ export class V2Backend {
             }
             const ordered = recentLimit === undefined ? messages : [...messages].reverse();
             if (!result.next) return ordered;
-            if (recentLimit !== undefined) {
+            if (scope && executionWindowProven(sessionId, ordered, scope)) return ordered;
+            if (recentLimit !== undefined && !scope) {
                 const visible = projectHistory(sessionId, ordered, false).messages.slice(-recentLimit);
                 const reports = new Set(ordered.filter(item => item.kind === 'synthetic' &&
                     (item.native.metadata as Record<string, unknown> | undefined)?.source === 'subagent').map(item => item.id));
@@ -70,7 +72,13 @@ export class V2Backend {
         throw new BackendOperationError('invalid_response', 'V2 transcript pagination bound');
     }
     async projection(sessionId: string) {
-        const transcript = await this.transcript(sessionId), active = await this.controls.active();
+        return this.project(sessionId, await this.transcript(sessionId));
+    }
+    async executionProjection(sessionId: string, rootId: string, assistantId?: string) {
+        return this.project(sessionId, await this.fetchTranscript(sessionId, 1, { rootId, assistantId }));
+    }
+    private async project(sessionId: string, transcript: BackendMessage[]) {
+        const active = await this.controls.active();
         const projected = projectHistory(sessionId, transcript, active[sessionId] === 'running');
         let outcome: BackendMessage['outcome'];
         for (const message of transcript) {
