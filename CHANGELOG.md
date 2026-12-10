@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Keep task bookmarks visible at the main chat edge when Side questions opens in split view; restore their window-edge position when it closes.
+
 - Preserve the reading position after an upward scroll during a reply; tool status updates no longer force bottom navigation. Sending a new prompt resumes following.
 
 - Mark files excluded from automatic Undo in red, show ownership explanations on hover, and ask for English Continue/Cancel confirmation before Undo without overriding safety checks.

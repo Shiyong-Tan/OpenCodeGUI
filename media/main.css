@@ -2059,6 +2059,7 @@ body {
 /* Independent side discussion: only the wide layout reserves main-view space. */
 body { --sq-width: clamp(360px, 42vw, 620px); }
 body.side-question-split { box-sizing: border-box; padding-right: var(--sq-width); }
+body.side-question-split #prompt-task-tags { right: var(--sq-width); }
 body.side-question-split > .session-header { margin-right:calc(-1 * var(--sq-width)); }
 .side-question-panel { --sq-panel-width:min(480px,calc(100vw - 12px)); position: fixed; z-index: 9500; inset: 46px 0 10px auto; width:var(--sq-panel-width); display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--vscode-widget-border, #454545); border-radius: 12px 0 0 12px; box-shadow: 0 10px 36px #0006; background: var(--vscode-editor-background, #202020); color: var(--vscode-foreground, #ccc); font-size: var(--vscode-font-size, 13px); }
 .side-question-panel[hidden], .side-question-panel [hidden] { display: none !important; }
