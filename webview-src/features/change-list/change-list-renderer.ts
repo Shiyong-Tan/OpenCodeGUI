@@ -8,6 +8,7 @@ type ChangeListRow = Readonly<{
   deletions?: number;
   showStats: boolean;
   shared: boolean;
+  unverified?: boolean;
 }>;
 
 export type ChangeListPresentation = Readonly<{
@@ -18,6 +19,8 @@ export type ChangeListPresentation = Readonly<{
   commitBase?: string;
   deltaColumnWidth: string;
   shared: boolean;
+  unverified?:boolean;
+  settlementPending?:boolean;
   rows: ReadonlyArray<ChangeListRow>;
 }>;
 
@@ -44,7 +47,8 @@ export function deriveChangeListPresentation(message: any): ChangeListPresentati
     const parts = normalizedPath.split('/');
     const base = parts.pop() || normalizedPath;
     const directory = parts.length ? `${parts.join('/')}/` : '';
-    const stats = statsByPath[normalizedPath];
+    const uncertain=Array.isArray(message.meta.unverifiedFiles)&&message.meta.unverifiedFiles.includes(rawPath);
+    const stats = uncertain?undefined:statsByPath[normalizedPath];
     return [{
       normalizedPath,
       base,
@@ -53,7 +57,8 @@ export function deriveChangeListPresentation(message: any): ChangeListPresentati
       additions: stats?.additions,
       deletions: stats?.deletions,
       showStats: Boolean(stats && (Number.isFinite(stats.additions) || Number.isFinite(stats.deletions))),
-      shared: Array.isArray(message.meta.sharedFiles)&&message.meta.sharedFiles.includes(rawPath),
+      shared: uncertain||Array.isArray(message.meta.sharedFiles)&&message.meta.sharedFiles.includes(rawPath),
+      unverified:uncertain,
     }];
   });
   return Object.freeze({
@@ -64,6 +69,8 @@ export function deriveChangeListPresentation(message: any): ChangeListPresentati
     commitBase: typeof message.meta.commitBase === 'string' ? message.meta.commitBase : undefined,
     deltaColumnWidth: `${maxStatDigits + 1}ch`,
     shared: Array.isArray(message.meta.sharedFiles)&&message.meta.sharedFiles.length>0,
+    unverified:Array.isArray(message.meta.unverifiedFiles)&&message.meta.unverifiedFiles.length>0,
+    settlementPending:message.meta.settlementPending===true,
     rows: Object.freeze(rows.map((row) => Object.freeze(row))),
   });
 }
@@ -84,9 +91,14 @@ export function createChangeListRenderer(options: {
 
     const header = options.document.createElement('div');
     header.className = 'conflict-card-header';
-    header.textContent = `Changed files (${presentation.fileCount})`;
+    header.textContent = `${presentation.unverified?'Changed / related files':'Changed files'} (${presentation.fileCount})`;
     container.appendChild(header);
-    if(presentation.shared){
+    if(presentation.unverified||presentation.settlementPending){
+      const notice=options.document.createElement('div');notice.className='change-list-reverted';
+      notice.textContent=presentation.unverified?'Some files come from a reused subagent session. Their ownership for this prompt is unverified; they are excluded from automatic Undo.':'File list is available; Undo is pending workspace settlement.';
+      container.appendChild(notice);
+    }
+    if(presentation.shared&&!presentation.unverified&&!presentation.settlementPending){
       const notice=options.document.createElement('div');notice.className='change-list-reverted';
       notice.textContent='Some files were changed by multiple prompts. Independent Undo is unavailable; shared files open without a prompt-specific diff.';
       container.appendChild(notice);
@@ -116,6 +128,7 @@ export function createChangeListRenderer(options: {
       const baseSpan = options.document.createElement('span');
       baseSpan.className = 'conflict-card-file';
       baseSpan.textContent = row.base;
+      if(row.unverified)baseSpan.title='Related file: prompt ownership is unverified; opens without a prompt-specific diff.';
       nameWrap.appendChild(baseSpan);
       if (row.directory) {
         const separator = options.document.createElement('span');

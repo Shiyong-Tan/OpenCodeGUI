@@ -6,7 +6,8 @@ export interface PromptChangeProof {
     owners: ReadonlyMap<string,string>;
     children: readonly {childId:string;rootId:string;ambiguous:boolean}[];
 }
-export interface PromptFileClaim { rootId:string; files:string[]; shared:string[] }
+export interface NativePromptFileList { files:string[];shared:string[];unverified?:string[];settlementPending?:boolean;commitHead?:string;commitBase?:string }
+export interface PromptFileClaim extends NativePromptFileList { rootId:string }
 const directoryKey=(value:unknown)=>{if(typeof value!=='string')return '';const key=value.replace(/\\/g,'/').replace(/\/+$/,'');return /^[a-z]:/i.test(key)?key.toLowerCase():key;};
 /** File provenance uses native ranges and original invocation ownership, never the visible turn. */
 export async function readPromptFileClaims(backend:V2Backend,sessionId:string,proof:PromptChangeProof,
@@ -25,15 +26,15 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
     }
     if(ranges.length>256)throw Error('Prompt change range bound exceeded');
     for(const range of ranges)add(range.root,await backend.controls.changedFiles(sessionId,range.from));
-    const children=new Map<string,Set<string>>();
+    const children=new Map<string,{roots:Set<string>;uncertain:boolean}>();
+    const unverified=new Map<string,Set<string>>();
     for(const call of proof.children){
-        if(call.ambiguous)throw Error('Ambiguous child change ownership');
-        const roots=children.get(call.childId)||new Set<string>();roots.add(call.rootId);children.set(call.childId,roots);
+        const entry=children.get(call.childId)||{roots:new Set<string>(),uncertain:false};entry.roots.add(call.rootId);entry.uncertain ||= call.ambiguous;children.set(call.childId,entry);
     }
     if(children.size>128)throw Error('Prompt child change bound exceeded');
-    for(const [id,roots] of children){
-        // Native reports lack per-attempt boundaries for reused child sessions.
-        if(roots.size!==1)throw Error('Reused child change ownership unavailable');
+    for(const [id,{roots,uncertain}] of children){
+        // Full-session files from a reused child are related evidence, never an
+        // exclusive per-prompt change range. Keep them visible behind Undo fences.
         const child=await backend.sessions.getSession(id);
         if(child.parentId!==sessionId||!directoryKey(child.location.directory)||directoryKey(child.location.directory)!==directoryKey(backend.transport.connection.directory))throw Error('Child change ancestry mismatch');
         const boundary=async(order:'asc'|'desc')=>{
@@ -47,9 +48,16 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
                 if(!page.next)throw Error('Child user boundary unavailable');cursor=page.next;
             }
         };
-        add([...roots][0],await backend.controls.changedFiles(id,await boundary('asc'),await boundary('desc')));
+        const files=normalize(await backend.controls.changedFiles(id,await boundary('asc'),await boundary('desc')));
+        for(const root of roots){
+            add(root,files);
+            if(uncertain||roots.size!==1){const paths=unverified.get(root)||new Set<string>();for(const file of files)paths.add(file);unverified.set(root,paths);}
+        }
     }
-    return partitionPromptFileClaims(claims);
+    return partitionPromptFileClaims(claims).map(claim=>{
+        const paths=[...(unverified.get(claim.rootId)||[])].sort();
+        return paths.length?{...claim,unverified:paths,shared:[...new Set([...claim.shared,...paths])].sort()}:claim;
+    });
 }
 
 export function partitionPromptFileClaims(claims:ReadonlyMap<string,ReadonlySet<string>>):PromptFileClaim[]{

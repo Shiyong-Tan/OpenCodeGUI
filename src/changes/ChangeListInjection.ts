@@ -20,6 +20,8 @@ export type ChangeListRecord = {
     latestAppendUserMessageId?: string;
     assistantMessageId?: string;
     sharedFiles?: string[];
+    unverifiedFiles?: string[];
+    settlementPending?: boolean;
     promptOwned?: boolean;
 };
 
@@ -58,6 +60,10 @@ function toChangeListMessage(record: ChangeListRecord, base?: SessionMessage): S
             reverted: record.reverted === true,
             statsByPath: record.statsByPath || {},
             sharedFiles: record.sharedFiles || [],
+            unverifiedFiles: record.unverifiedFiles || [],
+            settlementPending: record.settlementPending===true,
+            promptOwned: record.promptOwned===true,
+            anchorMessageId: record.anchorMessageId,
         },
     };
 }

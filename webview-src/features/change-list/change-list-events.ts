@@ -55,6 +55,8 @@ export function createChangeListEventController(options: {
         reverted: message.reverted === true,
         statsByPath: filteredStats,
         sharedFiles: Array.isArray(message.sharedFiles)?message.sharedFiles.filter((path:unknown)=>typeof path==='string'&&fileSet.has(path)):[],
+        unverifiedFiles:Array.isArray(message.unverifiedFiles)?message.unverifiedFiles.filter((path:unknown)=>typeof path==='string'&&fileSet.has(path)):[],
+        settlementPending:message.settlementPending===true,
         promptOwned: message.promptOwned===true,
         anchorMessageId: anchorMessageId || existing?.meta?.anchorMessageId,
         stableAnchorMessageId: stableAnchorMessageId || existing?.meta?.stableAnchorMessageId,
@@ -71,7 +73,7 @@ export function createChangeListEventController(options: {
     if (stableAnchorMessageId) {
       options.placeMessageAfterAnchor(session, changeListId, stableAnchorMessageId, 'diffFileList');
     }
-    options.renderIfActive(sessionId, 'diffFileList', { scroll: true });
+    options.renderIfActive(sessionId, 'diffFileList', { scroll: message.promptOwned!==true });
     return true;
   };
 

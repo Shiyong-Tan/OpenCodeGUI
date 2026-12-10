@@ -26,9 +26,17 @@ test('shared files have no exclusive owner, and Windows casing cannot bypass the
         .toEqual([{rootId:'msg_A',files:[p,'a.py'].sort(),shared:[p]},{rootId:'msg_B',files:['b.py','shared.py'],shared:['shared.py']}]);
 });
 
-test('child reuse without native attempt ranges fails closed before reading its full-session diff',async()=>{
-    const changedFiles=jest.fn();const backend={controls:{changedFiles}} as unknown as V2Backend;
-    await expect(readPromptFileClaims(backend,'ses_parent',{records:[],owners:new Map(),children:[
-        {rootId:'msg_A',childId:'ses_child',ambiguous:false},{rootId:'msg_B',childId:'ses_child',ambiguous:false}]},p=>p)).rejects.toThrow('Reused child');
-    expect(changedFiles).not.toHaveBeenCalled();
+test('child reuse keeps related files visible but excludes them from exclusive ownership',async()=>{
+ const changedFiles=jest.fn(async()=>['related.py']);
+ const backend={transport:{connection:{directory:'D:/workspace'}},controls:{changedFiles},sessions:{getSession:async()=>({parentId:'ses_parent',location:{directory:'D:/workspace'}}),messages:async(id:string)=>({items:[message({id:'msg_child',type:'user',time:{created:100}},id)]})}} as unknown as V2Backend;
+ expect(await readPromptFileClaims(backend,'ses_parent',{records:[],owners:new Map(),children:[{rootId:'msg_A',childId:'ses_child',ambiguous:false},{rootId:'msg_B',childId:'ses_child',ambiguous:true}]},p=>p)).toEqual([
+ {rootId:'msg_A',files:['related.py'],shared:['related.py'],unverified:['related.py']},
+ {rootId:'msg_B',files:['related.py'],shared:['related.py'],unverified:['related.py']}]);
+ expect(changedFiles).toHaveBeenCalledTimes(1);
+});
+test('an uncertain historical child does not suppress an independent proven prompt or acquire its exclusive files',async()=>{
+ const row=message({id:'msg_current',type:'user',time:{created:100}},'ses_parent');
+ const backend={transport:{connection:{directory:'D:/workspace'}},controls:{changedFiles:async(id:string)=>id==='ses_old'?['old.py','overlap.py']:['current.py','overlap.py']},sessions:{getSession:async()=>({parentId:'ses_parent',location:{directory:'D:/workspace'}}),messages:async(id:string)=>({items:[message({id:'msg_child',type:'user',time:{created:100}},id)]})}} as unknown as V2Backend;
+ const result=await readPromptFileClaims(backend,'ses_parent',{records:[row],owners:new Map([['msg_current','msg_current']]),children:[{rootId:'msg_old',childId:'ses_old',ambiguous:true}]},p=>p);
+ expect(result.find(r=>r.rootId==='msg_current')).toEqual({rootId:'msg_current',files:['current.py','overlap.py'],shared:['overlap.py']});
 });

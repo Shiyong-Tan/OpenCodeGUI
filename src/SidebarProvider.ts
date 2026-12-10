@@ -1,3 +1,4 @@
+import type { NativePromptFileList } from './background/NativePromptChanges';
 import { BackgroundRoundMonitor } from './background/BackgroundRoundMonitor';
 import { applyBackgroundRound, retryBackgroundPublication, canonicalBackgroundAnchor, visibleBackgroundAnchor, backgroundAppendRoots, recordBackgroundAppend } from './background/BackgroundSnapshot';
 import type { BackgroundRound, BackgroundScope } from './background/BackgroundProtocol';
@@ -704,17 +705,25 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 ![scope.rootId,scope.anchorId].some(id=>JSON.stringify(data?.segments||[]).includes(JSON.stringify(id)));
         };
         if(!await visible())return true;
-        const result=await this.client.settleNativePromptChanges(scope,scope.replyId);if(!result)return false;
+        const publish=async(result:NativePromptFileList):Promise<boolean>=>{
+            if(!await visible())return false;
+            if(!result.files.length)return true;
+            const repo=result.commitHead?await this.resolveInternalRepo(scope.sessionId):null;
+            const statsByPath=repo&&result.commitBase&&result.commitHead?await this.getInternalDiffStats(repo,result.commitBase,result.commitHead):{};
+            const record:ChangeListRecord={id:`system:changeList:prompt:${scope.rootId}`,files:result.files,sharedFiles:result.shared,unverifiedFiles:result.unverified||[],settlementPending:result.settlementPending===true,promptOwned:true,
+                commitHead:result.commitHead||'',commitBase:result.commitBase||'',statsByPath,anchorMessageId:scope.anchorId,
+                rootUserMessageId:scope.rootId,userMessageId:scope.rootId,assistantMessageId:scope.anchorId,createdAt:Date.now()};
+            const previous=(await this.readChangeLists(scope.sessionId)).find(r=>r.id===record.id);
+            if(previous&&JSON.stringify({...previous,createdAt:0})===JSON.stringify({...record,createdAt:0}))return true;
+            await this.upsertChangeList(scope.sessionId,record,{preserveAuthoritativeFiles:true});
+            this._view?.webview.postMessage({type:'diffFileList',sessionId:scope.sessionId,...record,changeListId:record.id,source:'native-turn-diff',scope:'turn'});
+            return true;
+        };
+        const result=await this.client.settleNativePromptChanges(scope,scope.replyId,publish);
+        if(!result)return false;
         if(!await visible())return true;
-        if(!result.files.length)return true;
-        const repo=result.commitHead?await this.resolveInternalRepo(scope.sessionId):null;
-        const statsByPath=repo&&result.commitBase&&result.commitHead?await this.getInternalDiffStats(repo,result.commitBase,result.commitHead):{};
-        const record:ChangeListRecord={id:`system:changeList:prompt:${scope.rootId}`,files:result.files,sharedFiles:result.shared,promptOwned:true,
-            commitHead:result.commitHead||'',commitBase:result.commitBase||'',statsByPath,anchorMessageId:scope.anchorId,
-            rootUserMessageId:scope.rootId,userMessageId:scope.rootId,assistantMessageId:scope.anchorId,createdAt:Date.now()};
-        await this.upsertChangeList(scope.sessionId,record,{preserveAuthoritativeFiles:true});
-        this._view?.webview.postMessage({type:'diffFileList',sessionId:scope.sessionId,...record,changeListId:record.id,source:'native-turn-diff',scope:'turn'});
-        return true;
+        await publish(result);
+        return !result.settlementPending;
     }
     private async finalizeResolvedTurn(sessionId: string | undefined, webview: vscode.Webview, assistantMsgId?: string): Promise<void> {
         await this.turnFinalizationCoordinator.finalize(sessionId, webview, assistantMsgId);
@@ -4811,7 +4820,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=append-background-v7`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=change-list-preview-v8`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );

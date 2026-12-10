@@ -1,7 +1,7 @@
 import { BackendOperationError } from './transport/protocol/BackendContract';
 import { BackgroundEventRouter } from './background/BackgroundEventRouter';
 import { BackgroundRoundReader } from './background/BackgroundRoundReader';
-import { readPromptFileClaims } from './background/NativePromptChanges';
+import { readPromptFileClaims, type NativePromptFileList } from './background/NativePromptChanges';
 import type { BackgroundScope } from './background/BackgroundProtocol';
 import { readGoalRuntime, readSessionRuntime } from './goal/GoalRuntime';
 import { GoalReplyReader, type GoalReplyScope } from './goal/GoalReply';
@@ -5443,7 +5443,7 @@ export class OpenCodeClient {
     public async deferNativePromptChanges(sessionId:string,rootId:string,anchorId:string):Promise<void>{
         if(this.gitUndoAvailable&&this.gitUndo&&this.isSessionUndoEnabled(sessionId))await this.gitUndo.markPromptChangesPending(sessionId,rootId,anchorId);
     }
-    public settleNativePromptChanges(scope:BackgroundScope,replyId?:string):Promise<{files:string[];shared:string[];commitHead?:string;commitBase?:string}|undefined>{
+    public settleNativePromptChanges(scope:BackgroundScope,replyId?:string,publishFiles?:(files:NativePromptFileList)=>Promise<boolean>):Promise<NativePromptFileList|undefined>{
         const binding=this.protocolBinding;
         const work=this.nativeChangeSettlement.catch(()=>undefined).then(async()=>{
             if(!binding?.native||binding!==this.protocolBinding||!binding.isCurrent())return;
@@ -5456,12 +5456,16 @@ export class OpenCodeClient {
                 for(const id of active){const row=await backend.sessions.getSession(id);if(typeof row.location.directory!=='string')throw Error('Workspace writer directory unavailable');if(directoryKey(row.location.directory)===directoryKey(backend.transport.connection.directory))return false;}
                 return binding===this.protocolBinding&&binding.isCurrent();
             };
-            if(!await quiet())return;
             const proof=this.backgroundReader.changeProof(scope.sessionId);
             if(!proof||!proof.owners.has(scope.rootId))throw Error('Prompt change ownership proof unavailable');
             const claims=await readPromptFileClaims(backend,scope.sessionId,proof,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
             const claim=claims.find(c=>c.rootId===scope.rootId);
-            if(!claim||!await quiet())return;
+            if(!claim||binding!==this.protocolBinding||!binding.isCurrent())return;
+            if(publishFiles){await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);if(!await publishFiles({...claim,shared:claim.files,settlementPending:true}))return;}
+            if(!await quiet()){
+                if(!publishFiles)await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
+                return {...claim,shared:claim.files,settlementPending:true};
+            }
             if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return {...claim,shared:claim.files};
             const shared=await this.gitUndo.mergePromptFileConflicts(scope.sessionId,scope.rootId,claims);
             claim.shared=[...new Set([...claim.shared,...shared])].filter(f=>claim.files.includes(f));
@@ -5470,7 +5474,7 @@ export class OpenCodeClient {
             if(!await quiet())return;
             const committed=await this.gitUndo.commitPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,claim.shared,replyId?[replyId]:[]);
             this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | commit=${committed.commitHash||'none'}`);
-            return {files:claim.files,shared:claim.shared,commitHead:committed.commitHash,commitBase:committed.baseCommit};
+            return {files:claim.files,shared:claim.shared,...(claim.unverified?{unverified:claim.unverified}:{}),commitHead:committed.commitHash,commitBase:committed.baseCommit};
         });
         this.nativeChangeSettlement=work;return work;
     }

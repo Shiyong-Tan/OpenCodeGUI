@@ -1,5 +1,14 @@
 # OpenCode GUI modularization architecture
 
+Native file-list publication precedes Git settlement. While workspace writers are
+active or Git settlement fails, persisted read-only previews remain attached to the
+original prompt and survive reload. Reused child sessions supply explicitly labelled
+related files, not exclusive per-attempt ownership: unverified paths join the shared
+Undo fence, open as files without prompt-specific diffs, and hide per-prompt statistics.
+A historical ambiguous child cannot suppress another task's proven list. Session,
+workspace ancestry, user-only diff boundaries and independent Undo/Restore fences
+remain mandatory. Identical pending previews do not rewrite or rerender repeatedly.
+
 Native background append ownership joins user inputs only through explicit persisted
 append receipts or the exact native admission identity. The reader verifies both
 native user records and their order before collapsing them to the original prompt.

@@ -53,3 +53,11 @@ describe('change-list injection', () => {
         expect(missing).toEqual(['cl-missing']);
     });
 });
+
+test('readonly related-file metadata survives reload and stays attached to the original assistant despite another foreground owner',()=>{
+ const r={...record('related-A','msg_A',1),files:['related.py'],sharedFiles:['related.py'],unverifiedFiles:['related.py'],settlementPending:true,promptOwned:true};
+ const restored=JSON.parse(JSON.stringify([r]));
+ const next=injectChangeListRecords({messages:[{id:'msg_A',role:'assistant',text:'A final'},{id:'msg_B',role:'assistant',text:'B final'}],records:restored,resolveOwner:()=> 'msg_B'});
+ expect(next.messages.map(m=>m.id)).toEqual(['msg_A','related-A','msg_B']);
+ expect(next.messages[1].meta).toMatchObject({unverifiedFiles:['related.py'],settlementPending:true,promptOwned:true,anchorMessageId:'msg_A'});
+});

@@ -85,3 +85,8 @@ describe('change-list event controller', () => {
     expect(calls.rendered).toEqual([]);
   });
 });
+
+test('live readonly metadata is preserved without clearing undo segments or borrowing another message anchor',()=>{
+ const h=createHarness();h.controller.handleDiffFileList('ses_A',{files:['related.py'],unverifiedFiles:['related.py','outside.py'],settlementPending:true,promptOwned:true,changeListId:'related-A',anchorMessageId:'msg_A'},'chat');
+ expect(h.session.messagesById.get('related-A').meta).toMatchObject({unverifiedFiles:['related.py'],settlementPending:true,anchorMessageId:'msg_A'});expect(h.calls.discarded).toEqual([]);expect(h.calls.rendered.at(-1)).toEqual(['ses_A','diffFileList',{scroll:false}]);
+});
