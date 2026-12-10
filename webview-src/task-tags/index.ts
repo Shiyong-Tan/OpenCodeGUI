@@ -29,13 +29,16 @@ function mount(){
         const shown=model.expanded?all:all.slice(0,3),signature=JSON.stringify([id,shown,all.length,model.expanded]);
         if(last===signature)return;last=signature;container!.hidden=!all.length;container!.replaceChildren();
         for(const tag of shown){
-            const button=document.createElement('button');button.type='button';button.className='prompt-task-tag '+tag.phase;
-            const label=document.createElement('span');label.className='task-tag-label';label.textContent=tag.label;button.append(label);
+            const button=document.createElement('div');button.className='prompt-task-tag '+tag.phase;
+            const open=document.createElement('button');open.type='button';open.className='task-tag-open';button.append(open);
+            const label=document.createElement('span');label.className='task-tag-label';label.textContent=tag.label;open.append(label);
             const fullName=tag.title||tag.label;button.title=fullName+'\n'+(tag.terminal?'Result ready — click to view':tag.phase==='attention'?'Observation unavailable':'Task active');
-            const enter=()=>{label.textContent=fullName;const distance=Math.max(0,label.scrollWidth-container!.clientWidth*2+32);if(distance){label.style.setProperty('--task-tag-distance',-distance+'px');label.style.animationDuration=Math.max(1,distance/36)+'s';label.classList.add('task-tag-marquee');}};
+            const enter=()=>{label.textContent=fullName;const distance=Math.max(0,label.scrollWidth-container!.clientWidth*2+54);if(distance){label.style.setProperty('--task-tag-distance',-distance+'px');label.style.animationDuration=Math.max(1,distance/36)+'s';label.classList.add('task-tag-marquee');}};
             const leave=()=>{label.classList.remove('task-tag-marquee');label.textContent=tag.label;};
-            button.onpointerenter=enter;button.onpointerleave=leave;button.onfocus=enter;button.onblur=leave;
-            button.dataset.terminal=String(tag.terminal);button.setAttribute('aria-label',button.title);button.onclick=()=>{host!.reveal(tag.sessionId,tag.anchorId);model.click(tag);persist();last='';draw();};container!.append(button);
+            button.onpointerenter=enter;button.onpointerleave=leave;button.addEventListener('focusin',enter);button.addEventListener('focusout',event=>{if(!button.contains(event.relatedTarget as Node|null))leave();});
+            button.dataset.terminal=String(tag.terminal);open.setAttribute('aria-label',button.title);
+            const close=document.createElement('button');close.type='button';close.className='task-tag-close';close.textContent='\u00d7';close.title='Stop following this task (does not cancel it)';close.setAttribute('aria-label','Stop following '+fullName);close.onclick=event=>{event.stopPropagation();model.dismiss(tag);persist();last='';draw();};button.append(close);
+            button.onclick=()=>{host!.reveal(tag.sessionId,tag.anchorId);model.click(tag);persist();last='';draw();};container!.append(button);
         }
         if(all.length>3){const toggle=document.createElement('button');toggle.type='button';toggle.className='prompt-task-tag task-tags-expand';toggle.textContent=model.expanded?'⌃ Collapse':`⌄ ${all.length-3} more`;toggle.setAttribute('aria-expanded',String(model.expanded));toggle.onclick=()=>{model.expanded=!model.expanded;persist();draw();};container!.append(toggle);}
         persist();

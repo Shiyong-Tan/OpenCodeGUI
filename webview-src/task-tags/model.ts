@@ -30,13 +30,14 @@ export class TaskTags {
     migrate(session:string,from:string,to:string){
         if(from===to)return;const old=this.entries.get(this.key(session,from));if(!old)return;
         const existing=this.entries.get(this.key(session,to));this.entries.delete(this.key(session,from));
-        this.entries.set(this.key(session,to),existing||{...old,rootId:to});
+        this.entries.set(this.key(session,to),existing?{...existing,acknowledged:existing.acknowledged||old.acknowledged}:{...old,rootId:to});
     }
     status(session:string,root:string,anchor:string,phase:TaskPhase,terminal:boolean){
         const t=this.entries.get(this.key(session,root));if(!t)return;
         if(t.terminal&&!terminal)return;t.anchorId=anchor||t.anchorId;t.phase=phase;t.terminal=terminal;
     }
     click(tag:TaskTag){if(tag.terminal)tag.acknowledged=true;}
+    dismiss(tag:TaskTag){tag.acknowledged=true;}
     visible(session:string){return [...this.entries.values()].filter(t=>t.sessionId===session&&!t.acknowledged);}
     save(){return {entries:[...this.entries.values()],expanded:this.expanded};}
 }

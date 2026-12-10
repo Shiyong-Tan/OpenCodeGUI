@@ -27,3 +27,12 @@ test('distinctive keywords outrank generic instructions',()=>{
  expect(taskLabel('Given the following, please prepare segmentation results')).toBe('segmentation results');
  expect(taskLabel('Please prepare code for HPC metadata collection')).toBe('HPC metadata');
 });
+
+test('dismissing an active tag persists without cancelling or reopening on progress and completion',()=>{
+ let m=new TaskTags(undefined);m.start('A','local','reply','HPC metadata');
+ m.dismiss(m.visible('A')[0]);expect(m.entries.get(m.key('A','local'))?.terminal).toBe(false);
+ m.migrate('A','local','msg_A');m=new TaskTags(m.save());
+ m.start('A','msg_A','reply2','HPC metadata');m.status('A','msg_A','reply3','complete',true);
+ expect(m.visible('A')).toEqual([]);
+ m.start('B','msg_B','replyB','Segmentation');expect(m.visible('B')).toHaveLength(1);
+});

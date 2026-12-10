@@ -7,7 +7,7 @@ Native foreground finalization and bounded background discovery supply verified
 pending/final observations; a main-agent early final does not finish a tag while
 its background round remains pending. Historical completed rounds do not create
 new unread tags. Clicking an active tag only navigates; clicking a terminal tag
-also acknowledges it. Three equal-width bookmark tags form a right-hand vertical
+also acknowledges it. The hover/focus close button dismisses either active or terminal tags without navigating or cancelling execution; dismissal persists through identity migration and reload. Three equal-width bookmark tags form a right-hand vertical
 dock directly below the session header, independent of the composer and Supervisor
 button position. Tags are 80px wide (bounded to 22.5vw), with a pointed left edge and square right corners; hover/focus
 uses opaque blue with white text and expands left to twice the resting width. The resting fill is 25% opaque with a bright blue outline; long titles start scrolling immediately on hover/focus. Labels filter generic instructions and prioritize distinctive acronyms without model calls. No model calls or scheduler
