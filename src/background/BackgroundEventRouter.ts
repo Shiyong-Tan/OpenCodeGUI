@@ -31,6 +31,9 @@ export class BackgroundEventRouter {
             const key=session+':'+event.assistantMessageId;
             let owner=this.messages.get(key);
             const root=this.host.messageRoot(session,event.assistantMessageId);
+            // A late tool event after reload cannot acquire the latest input's
+            // identity merely because its original step has not been observed.
+            if(!owner&&!root&&event.category==='tool')return false;
             if(!owner||root&&root!==owner.rootId){
                 owner=root?{rootId:root,background:root!==this.host.foregroundRoot(session),inputId:''}:this.inputs.get(session);
                 if(owner){this.messages.set(key,owner);this.bound(this.messages,4096);}
@@ -41,6 +44,7 @@ export class BackgroundEventRouter {
         return true;
     }
     isBackgroundExecution(session:string):boolean{const owner=this.inputs.get(session);return !!owner&&this.background(session,owner);}
+    messageRoot(session:string,id:string){return this.host.messageRoot(session,id)||this.messages.get(session+':'+id)?.rootId;}
     clear(){this.epoch++;this.inputs.clear();this.messages.clear();}
     private bound<T>(map:Map<string,T>,limit:number){while(map.size>limit)map.delete(map.keys().next().value!);}
 }

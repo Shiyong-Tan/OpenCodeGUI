@@ -8,7 +8,7 @@ import type { NativeReceipt } from '../supervisor/native-supervision-protocol';
 import type { PromptChangeProof } from './NativePromptChanges';
 const directoryKey=(s:unknown)=>typeof s==='string'?s.replace(/\\/g,'/').replace(/\/+$/,'').replace(/^([a-z]):/i,d=>d.toUpperCase()):'';
 const textOf=(r:BackendMessage)=>Array.isArray(r.native.content)?r.native.content.filter(p=>p?.type==='text'&&typeof p.text==='string').map(p=>p.text).join('\n\n'):'';
-interface Invocation { childId:string; rootId:string; callId:string; reported:boolean; ambiguous:boolean; reused?:boolean }
+interface Invocation { childId:string; rootId:string; callId:string; reported:boolean; ambiguous:boolean; reused?:boolean; title?:string }
 /** Read-only native continuation ownership. No prompts, model calls or foreground lifecycle writes. */
 export class BackgroundRoundReader {
     constructor(private readonly alertReceipt?:(session:string,id:string)=>Promise<Readonly<NativeReceipt>|undefined>){}
@@ -109,7 +109,8 @@ export class BackgroundRoundReader {
                         group?.children.add(childId);if(owner!==old.rootId)group?.links.add(old.rootId);continue;
                     }
                     const ambiguous=!!old&&!old.reported&&old.rootId!==owner;
-                    const invocation={childId,rootId:owner,callId:key,reported:false,ambiguous,reused:explicitBackgroundFollowup(tool,childId)};
+                    const description=((tool.native.state as Record<string,unknown>|undefined)?.input as Record<string,unknown>|undefined)?.description;
+                    const invocation={childId,rootId:owner,callId:key,reported:false,ambiguous,reused:explicitBackgroundFollowup(tool,childId),title:typeof description==='string'?description.slice(0,500):undefined};
                     if(group)group.forwarded=false;
                     calls.set(childId,invocation);invocations.set(key,invocation);group?.children.add(childId);
                 }
@@ -148,7 +149,7 @@ export class BackgroundRoundReader {
         const childrenFor=(root:string)=>runtime.children.filter(c=>{
             const direct=descendantRoots.get(c.sessionId)||'',group=groups.get(root),call=calls.get(direct);
             return group?.children.has(direct)&&call&&(call.rootId===root||group.links.has(call.rootId));
-        });
+        }).map(c=>({...c,title:calls.get(c.sessionId)?.title||c.title}));
         const completion=(root:string,seen=new Set<string>()):{at:number;failed:boolean}|undefined=>{
             const group=groups.get(root);if(!group||seen.has(root)||childrenFor(root).length||!group.idle&&group.finalBoundaryAt===undefined)return;
             seen.add(root);

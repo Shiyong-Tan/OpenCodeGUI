@@ -579,7 +579,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 this.logSubagentRoute('status', undefined, entry.taskId, 'parent', 'missing-parent', true);
                 continue;
             }
+            const nativeOwner = this.client.getNativeChildPresentation?.(entry.parentSessionId,entry.taskId);
+            if(this.client.supportsIndependentBackgroundTasks&&!nativeOwner){
+                if(!agentsByParent.has(entry.parentSessionId))agentsByParent.set(entry.parentSessionId,[]);
+                continue;
+            }
             const agent = {
+            ownerUserMsgId: nativeOwner?.rootId,
+            ownerAssistantMsgId: nativeOwner?.assistantId,
             sessionId: entry.taskId,
             agentSessionId: entry.taskId,
             parentSessionId: entry.parentSessionId,
@@ -587,7 +594,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             description: entry.description,
             mode: entry.mode || '',
             startedAt: entry.startedAt,
-            title: this.cleanSubagentTitle(entry.title) || '',
+            title: nativeOwner?.title || this.cleanSubagentTitle(entry.title) || '',
             model: entry.model || '',
             providerId: entry.providerId || '',
             latestText: entry.latestText || '',
@@ -665,16 +672,21 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         webview.postMessage({ type: 'turnFinalizePhase', sessionId, phase, ts: Date.now() });
     }
 
+    private postPromptTaskStatus(scope:BackgroundScope,phase:'running'|'complete'|'attention',terminal=false){
+        void this._view?.webview.postMessage({type:'promptTaskStatus',sessionId:scope.sessionId,rootId:scope.rootId,anchorId:scope.anchorId,phase,terminal});
+    }
     private async trackBackgroundRound(identity: FinalizeTurnIdentity): Promise<void> {
-        if (!this.client.supportsIndependentBackgroundTasks || !identity.userMessageId || !identity.assistantMessageId) return;
+        if(!identity.userMessageId||!identity.assistantMessageId)return;
+        const scope={sessionId:identity.sessionId,rootId:identity.rootUserMessageId||identity.userMessageId,anchorId:identity.assistantMessageId};
+        if(!this.client.supportsIndependentBackgroundTasks){this.postPromptTaskStatus(scope,'complete',true);return;}
         try {
-            const scope={sessionId:identity.sessionId,rootId:identity.rootUserMessageId||identity.userMessageId,anchorId:identity.assistantMessageId};
-            // Prove notification routing before releasing this turn to another prompt.
             let background:BackgroundRound[]|undefined;
             try { background=await this.readBackgroundScopes([scope],new Map([[scope.anchorId,scope.rootId]])); }
             finally { if(!background||background.some(r=>r.phase==='working'||r.phase==='summarizing'||r.replyId!==scope.anchorId)||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope); }
+            const round=background?.find(r=>r.anchorId===scope.anchorId);
+            this.postPromptTaskStatus(scope,round?round.phase==='complete'?'complete':round.phase==='failed'?'attention':'running':'complete',!round||round.phase==='complete'||round.phase==='failed');
         }
-        catch(error) { this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`); }
+        catch(error) {this.postPromptTaskStatus(scope,'attention');this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`);}
     }
     private async readBackgroundScopes(scopes:BackgroundScope[],foregroundAnchors:ReadonlyMap<string,string>=new Map()){
         const snapshots=new Map<string,unknown>();
@@ -4792,7 +4804,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=async-message-ownership-v5`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=prompt-task-tags-v6`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -4867,12 +4879,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 return accepted ? unread ? 'unread' : true : retry ? 'retry' : false;
             },
             notify: round => {
-                const message = round.phase === 'complete' ? 'OpenCode: A background task has a final result. Open its conversation to view it.' : 'OpenCode: A background task ended with an error. Open its conversation for details.';
-                void vscode.window.showInformationMessage(message, 'Show result').then(action => {
-                    if (action !== 'Show result') return;
-                    this._view?.show(false);
-                    this._view?.webview.postMessage({type:'revealBackgroundResult',sessionId:round.sessionId,anchorId:round.anchorId});
-                });
+                void this._view?.webview.postMessage({type:'promptTaskStatus',sessionId:round.sessionId,rootId:round.rootId,anchorId:round.anchorId,phase:round.phase==='complete'?'complete':'attention',terminal:true});
             },
         });
         this.turnFinalizationCoordinator = new TurnFinalizationCoordinator({
@@ -4930,8 +4937,17 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             uiPreferences:this.uiPreferences,
             sideQuestions:this.sideQuestions,
             discoverBackgroundRounds: async scopes => {
-                if (!this.client.supportsIndependentBackgroundTasks) return;
-                for (const scope of scopes) await this.backgroundRounds.track(scope, false);
+                for (const scope of scopes){
+                    const snapshot=(await this.readSnapshot(scope.sessionId))?.obj;
+                    if(!visibleBackgroundAnchor(snapshot,scope))continue;
+                    try{
+                        const rounds=this.client.supportsIndependentBackgroundTasks?await this.readBackgroundScopes([scope]):[];
+                        const round=rounds.find(r=>r.anchorId===scope.anchorId);
+                        const complete=round?round.phase==='complete'||round.phase==='failed':this.client.supportsIndependentBackgroundTasks?await this.client.isNativePromptFinal(scope):true;
+                        this.postPromptTaskStatus(scope,round?round.phase==='failed'?'attention':complete?'complete':'running':complete?'complete':'attention',complete);
+                        if(this.client.supportsIndependentBackgroundTasks)await this.backgroundRounds.track(scope,false);
+                    }catch{this.postPromptTaskStatus(scope,'attention');}
+                }
             },
             goals: { read: async (id, scope, historyIds) => {
                     const result = await this.client.readGoal(id, scope, historyIds);
@@ -7290,6 +7306,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         );
         const goalScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "goal.bundle.js"));
         const sideScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "side-question.bundle.js"));
+        const taskTagsScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "task-tags.bundle.js"));
         const preferencesScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "preferences.bundle.js"));
         const supervisorScriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, "media", "supervisor.bundle.js"));
         const scriptUri = webview.asWebviewUri(
@@ -7395,6 +7412,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                     </div>
                 </div>
 
+                <nav id="prompt-task-tags" aria-label="Prompt tasks" hidden></nav>
                 <div id="supervisor-settings-slot" hidden></div>
                 <div class="session-search-bar hidden" id="session-search-bar">
                     <input class="session-search-input" id="session-search-input" type="search" placeholder="Search session..." autocomplete="off" spellcheck="false" />
@@ -7480,6 +7498,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 <script src="${continuationScriptUri}"></script>
                 <script src="${scriptUri}"></script>
                 <script src="${preferencesScriptUri}"></script>
+                <script src="${taskTagsScriptUri}"></script>
                 <script src="${goalScriptUri}"></script>
                 <script src="${sideScriptUri}"></script>
                 ${this.supervisorPanel ? `<script src="${supervisorScriptUri}" data-supervisor-status="${this.client.getSupervisorStatus?.() ?? ''}"></script>` : ''}

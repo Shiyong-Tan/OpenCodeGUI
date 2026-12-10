@@ -5405,6 +5405,8 @@ export class OpenCodeClient {
     private protocolBinding?: ProtocolBinding;
     private nativeEvents?: V2EventIntegration;
     private nativeTools = new Map<string, Record<string, unknown>>();
+    private nativeChildPresentation = new Map<string,{rootId:string;assistantId:string;title:string}>();
+    public getNativeChildPresentation(parent:string,child:string){return this.nativeChildPresentation.get(parent+':'+child);}
     private readonly goalReplies = new GoalReplyReader((session,id)=>this.normalSupervisor?.lookupNativeReceipt(session,id)??Promise.resolve(undefined));
     private readonly goalHistory = new GoalHistoryReader();
     private readonly goalRoots = new GoalRootReader();
@@ -5416,6 +5418,7 @@ export class OpenCodeClient {
     private invalidateBackend(): void {
         this.protocolOwner?.invalidate(); this.protocolBinding = undefined; this.nativeEvents = undefined;
         this.nativeTools?.clear();
+        this.nativeChildPresentation?.clear();
         this.nativeTextDeltaLengthsByPart?.clear();
         this.goalReplies?.clear();
         this.goalHistory?.clear();
@@ -5470,6 +5473,13 @@ export class OpenCodeClient {
         this.nativeChangeSettlement=work;return work;
     }
     public get supportsIndependentBackgroundTasks(): boolean { return !!this.nativeBackend; }
+    public async isNativePromptFinal(scope:BackgroundScope):Promise<boolean>{
+        const binding=this.protocolBinding,backend=binding?.native;if(!backend)return false;
+        const result=await backend.projection(scope.sessionId);
+        if(binding!==this.protocolBinding||!binding.isCurrent())return false;
+        const anchor=result.messages.find(m=>m.info.id===scope.anchorId);
+        return anchor?.info.parentID===scope.rootId&&anchor.info.finish==='stop';
+    }
     public async readBackgroundRounds(scopes: BackgroundScope[], canonicalAnchors:ReadonlyMap<string,string>=new Map()) {
         const binding = this.protocolBinding;
         if (!binding) throw new Error('OpenCode service is not connected.');
@@ -5533,6 +5543,12 @@ export class OpenCodeClient {
         this.nativeTools.set(key, part);
         const state = part.state as Record<string, unknown>;
         const input = state.input as Record<string, unknown> | undefined;
+        const confirmed = (state.metadata as Record<string,unknown>|undefined)?.sessionID;
+        const root = event.sessionId&&event.assistantMessageId?this.backgroundRouter.messageRoot(event.sessionId,event.assistantMessageId):undefined;
+        if(part.tool==='subagent'&&typeof confirmed==='string'&&root&&typeof input?.description==='string'){
+            this.nativeChildPresentation.set(event.sessionId+':'+confirmed,{rootId:root,assistantId:event.assistantMessageId!,title:input.description.slice(0,500)});
+            while(this.nativeChildPresentation.size>256)this.nativeChildPresentation.delete(this.nativeChildPresentation.keys().next().value!);
+        }
         const child = typeof input?.sessionID === 'string' ? input.sessionID : undefined;
         if (part.tool === 'subagent' && child && event.type === 'session.tool.called') {
             try { await this.restoreNativeSubagentCall(event, child, typeof input?.agent === 'string' ? input.agent : undefined); }

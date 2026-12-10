@@ -1,5 +1,23 @@
 # OpenCode GUI modularization architecture
 
+Prompt task tags are a Webview-only projection keyed by session and original user
+message. They retain unread completion acknowledgements in merged Webview state,
+not canonical history, and reveal through the existing virtual-message navigator.
+Native foreground finalization and bounded background discovery supply verified
+pending/final observations; a main-agent early final does not finish a tag while
+its background round remains pending. Historical completed rounds do not create
+new unread tags. Clicking an active tag only navigates; clicking a terminal tag
+also acknowledges it. Three equal-width tags form a right-hand vertical dock;
+long titles scroll inside their bounds on hover/focus. No model calls or scheduler
+are introduced, and background result notifications no longer open VS Code toasts.
+
+Native legacy-style subagent status cards require an explicitly observed native
+step/call and returned child identity. Unknown late tool events cannot borrow the
+latest input after reload. Status payloads carry original prompt/call ownership;
+the Webview excludes another prompt before attaching to its Thinking bubble.
+Original background cards use BackgroundRoundReader. Current invocation titles
+replace persistent child-session titles, without renaming native sessions.
+
 Foreground resync requires explicit native user ancestry. A mismatching parent
 cannot pass a timestamp fallback; native records without proven ancestry remain
 outside the foreground replay. Notification routing retains immutable message
@@ -32,7 +50,7 @@ Each monitor tick publishes all available replies before attempting file/Git
 settlement. Publication and settlement failures are isolated and coalesced per
 scope, so an obsolete task's file error cannot starve another prompt's final.
 Windows child directories compare normalized separators, casing and trailing
-slashes. Startup logs identify the `async-message-ownership-v5` build.
+slashes. Startup logs identify the `prompt-task-tags-v6` build.
 Legacy blocking `supervisor_dispatch` returns with structured
 `event=completed / phase=terminal` are already delivered work, not pending native
 invocations. History recovery closes their stale background projection against

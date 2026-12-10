@@ -57,9 +57,11 @@ const goalOptions = { ...options, entryPoints: [path.join(root, 'webview-src', '
 const sideOptions = { ...options, entryPoints: [path.join(root, 'webview-src', 'side-question', 'index.ts')], outfile: path.join(root, 'media', 'side-question.bundle.js') };
 const preferenceOptions = { ...options, entryPoints: [path.join(root, 'webview-src', 'preferences', 'index.ts')], outfile: path.join(root, 'media', 'preferences.bundle.js') };
 
+const taskTagOptions = { ...options, entryPoints: [path.join(root, 'webview-src', 'task-tags', 'index.ts')], outfile: path.join(root, 'media', 'task-tags.bundle.js') };
+
 async function run() {
   if (watch) {
-    const [renderingContext, featureContext, undoContext, continuationContext, completionContext, supervisorContext, goalContext, sideContext, preferenceContext] = await Promise.all([
+    const [renderingContext, featureContext, undoContext, continuationContext, completionContext, supervisorContext, goalContext, sideContext, preferenceContext, taskTagContext] = await Promise.all([
       esbuild.context(options),
       esbuild.context(featureOptions),
       esbuild.context(undoOptions),
@@ -69,6 +71,7 @@ async function run() {
       esbuild.context(goalOptions),
       esbuild.context(sideOptions),
       esbuild.context(preferenceOptions),
+      esbuild.context(taskTagOptions),
     ]);
     await Promise.all([
       renderingContext.watch(),
@@ -80,6 +83,7 @@ async function run() {
       goalContext.watch(),
       sideContext.watch(),
       preferenceContext.watch(),
+      taskTagContext.watch(),
     ]);
     console.log('Watching webview rendering, feature, word-completion, undo, and continuation seams...');
     return;
@@ -94,6 +98,7 @@ async function run() {
     fs.rmSync(`${goalOptions.outfile}.map`, { force: true });
     fs.rmSync(`${sideOptions.outfile}.map`, { force: true });
     fs.rmSync(`${preferenceOptions.outfile}.map`, { force: true });
+    fs.rmSync(`${taskTagOptions.outfile}.map`, { force: true });
   }
   await Promise.all([
     esbuild.build(options),
@@ -105,6 +110,7 @@ async function run() {
     esbuild.build(goalOptions),
     esbuild.build(sideOptions),
     esbuild.build(preferenceOptions),
+    esbuild.build(taskTagOptions),
   ]);
   if (!development) require('./compact-webview').compactProductionBundles(root);
 }

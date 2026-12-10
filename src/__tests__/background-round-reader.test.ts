@@ -256,3 +256,13 @@ test('a read started before service invalidation cannot repopulate routing owner
     await expect(pending).rejects.toThrow('binding changed');
     expect(reader.reportRoot('ses_parent','ses_childA')).toBeUndefined();expect(reader.messageRoot('ses_parent','msg_anchorA')).toBeUndefined();
 });
+
+test('a reused child card shows its current invocation title rather than the original session title',async()=>{
+    const f=fixture();const tool=f.rows()[1].tools[0];
+    (tool.native.state as any).input={description:'Enable fresh Linux verification'};
+    f.backend.sessions.messages=jest.fn(async(id:string,input:any)=>{
+        if(id!=='ses_parent')return {items:[]};const data=[...f.rows()].reverse(),offset=Number(input.cursor||0),items=data.slice(offset,offset+input.limit);
+        return {items,next:offset+items.length<data.length?String(offset+items.length):undefined};
+    });
+    expect((await new BackgroundRoundReader().read(f.backend,[scope]))[0].children[0].title).toBe('Enable fresh Linux verification');
+});

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Add equal-width vertical prompt task tags on the right below the header: translucent running tags, continuous completion pulses until clicked, result navigation, persistent acknowledgements, three-tag collapse/expand and long-name hover scrolling. Replace background result toasts with tags.
+- Keep restored subagent cards on their original prompt and display current invocation titles consistently with Supervisor tasks. Reject unproven late tool updates instead of assigning them to the current Thinking bubble.
+
 - Prevent delayed background replies from overwriting a later prompt. Require native replay ancestry, reevaluate cached routes against the current foreground owner, and reject foreign background updates before Webview identity/text/finalization changes. Verify shared-file Undo/Restore fences across reload.
 
 - Require native child metadata before tracking a subagent dispatch. A rejected reuse request no longer creates a phantom background task or blocks another prompt's final reply; errors with confirmed child metadata remain conservatively tracked.

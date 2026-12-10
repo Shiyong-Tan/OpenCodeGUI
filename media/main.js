@@ -12934,6 +12934,7 @@ function shouldHideDcpUiMessage(message) {
     }
 
     function renderFromState() {
+        window.__ocTaskTags?.refresh();
         const owner = Object.freeze({ sessionId: activeSessionId || '__no_session__', generation: chatWindowGeneration });
         if (!KEYED_CHAT_RECONCILE_ENABLED || !window.__ocRendering) {
             recordChatWindowOuterRecovery(owner, 'keyed-capability-unavailable');
@@ -14460,6 +14461,7 @@ function appendMessageImages(parentEl, message) {
             revealBackgroundAnchor(sessionId);
         },
     };
+    window.__ocTaskTagsHost={read:(sessionId=activeSessionId)=>({id:sessionId,session:getSessionState(sessionId,false)}),reveal:(sessionId,anchorId)=>window.__ocSideQuestionHost.reveal(sessionId,anchorId)};
     window.__ocUiPreferencesHost={refresh:()=>scheduleRenderFromState('ui-preferences')};
     window.__ocGoalHost = {
         sessionId: () => activeSessionId,
@@ -15563,7 +15565,7 @@ function appendMessageImages(parentEl, message) {
               const sessionId = route.parentSessionId;
               const sess = getSessionState(sessionId, true);
               const currentThinking = sess?.thinkingId ? sess.messagesById.get(sess.thinkingId) : null;
-              const incomingAgents = Array.isArray(agents) ? agents : [];
+              const incomingAgents = Array.isArray(agents) ? agents.filter(agent => !agent.ownerUserMsgId || agent.ownerUserMsgId === sess?.lastTurnUserId) : [];
               let visibleAgents = incomingAgents;
               let toolsPatched = false;
               if (sess) {
@@ -15600,7 +15602,7 @@ function appendMessageImages(parentEl, message) {
                   }
                 }
               }
-              const filteringAppendPredecessor = visibleAgents !== incomingAgents;
+              const filteringAppendPredecessor = visibleAgents !== incomingAgents || incomingAgents.length !== (Array.isArray(agents) ? agents.length : 0);
               const runningCount = filteringAppendPredecessor
                 ? visibleAgents.filter((a) => a?.state === 'running').length
                 : (typeof message.runningCount === 'number' ? message.runningCount : visibleAgents.filter((a) => a?.state === 'running').length);

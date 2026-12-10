@@ -54,6 +54,14 @@ test('later canonical proof can recover a cached unknown owner without borrowing
     proven='msg_B';expect(await router.accepts(event('session.text.delta','text',{assistantMessageId:'msg_replyB'}))).toBe(true);
 });
 
+test('an old tool progress event without its original step cannot adopt a newly delivered prompt',async()=>{
+    const router=new BackgroundEventRouter({message:async()=>({id:'msg_B',kind:'user',sessionId:'ses_parent',tools:[],createdAt:1,native:{}}),
+        reportRoot:()=>undefined,messageRoot:()=>undefined,foregroundRoot:()=> 'msg_B'});
+    await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_B'}}));
+    expect(await router.accepts(event('session.tool.progress','tool',{assistantMessageId:'msg_oldA'}))).toBe(false);
+    expect(router.messageRoot('ses_parent','msg_oldA')).toBeUndefined();
+});
+
 test('authenticated Supervisor alert for A cannot attach its reply/tools to B or C',async()=>{
     const message=jest.fn(async()=>({sessionId:'ses_parent',id:'msg_alertA',createdAt:1,tools:[],kind:'synthetic',native:{metadata:{source:'supervisor'}}}) as BackendMessage);
     const alertRoot=jest.fn(async()=> 'msg_A');let foreground='msg_B';
