@@ -8,9 +8,15 @@ hidden/reverted roots and backing-message conflicts retain their existing guards
 Native foreground recovery uses execution reconciliation rather than the V1 finish
 scan. `V2InputOwnership` proves subagent notification ancestry from confirmed native
 dispatches; history and live notification routing share that proof. Unknown and
-cross-prompt reused children retain an unowned notification boundary. Recent history
+overlapping cross-prompt dispatches retain an unowned notification boundary. Recent history
 reads past notification boundaries until dispatch ancestry is available. Only the
 native execution outcome establishes a final; step completion never does.
+
+Notification ancestry tracks pending dispatches, not permanent child-session bans.
+A terminal native child report closes its previous dispatch; a later confirmed
+dispatch can establish a new prompt owner. A saved final whose ownership is unproven
+is deferred, never described as an execution without an answer and never used to
+abort a different foreground turn.
 
 Native file-list publication precedes Git settlement. While workspace writers are
 active or Git settlement fails, persisted read-only previews remain attached to the

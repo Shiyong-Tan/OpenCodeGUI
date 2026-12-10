@@ -34,6 +34,17 @@ test('recent history reads past a child report to prove its dispatch root before
     expect(result[0].info).toMatchObject({ id: 'msg_final', parentID: 'msg_user', finish: 'stop' });
 });
 
+test('recent reused-child ancestry reads back to earlier completion instead of assuming a missing prefix was stopped',async()=>{
+    const {backend,pages}=fixture();
+    pages.mockResolvedValueOnce({items:[record('msg_idle','idle',{outcome:'succeeded'}),record('msg_final','assistant'),
+        record('msg_report','synthetic',{metadata:{source:'subagent',childID:'ses_child',state:'completed'}}),
+        record('msg_reuse','assistant',{content:[{type:'tool',id:'call_reuse',name:'subagent',state:{status:'completed',input:{sessionID:'ses_child'},metadata:{sessionID:'ses_child'}}}]}),
+        record('msg_user','user')],next:'completion-proof'});
+    pages.mockResolvedValueOnce({items:[record('msg_old_report','synthetic',{metadata:{source:'subagent',childID:'ses_child',state:'completed'}})]});
+    const result=await backend.history('ses_A',1);
+    expect(pages).toHaveBeenCalledTimes(2);expect(result[0].info).toMatchObject({parentID:'msg_user',finish:'stop'});
+});
+
 test('a suffix crossing an assistant/tool stage reads backwards to its parent and retains the exact final', async () => {
     const { backend, pages } = fixture();
     pages.mockResolvedValueOnce({ items: [record('msg_idle', 'idle', { outcome: 'succeeded' }), record('msg_final', 'assistant')], next: 'older' });

@@ -5769,6 +5769,13 @@ export class OpenCodeClient {
         }
         if (!acceptedTerminal && projection.outcome && turn && !this.turnFinishedBySession.has(sessionId)
             && !this.subagentToParentSessionMap.has(sessionId)) {
+            const tail = messages.at(-1)?.info;
+            if (tail?.role === 'assistant' && (tail.finish === 'stop' || tail.error)) {
+                // A real final with unproven ancestry is not an empty answer.
+                // Keep the owner pending rather than aborting an unrelated turn.
+                this.logUiDebug(`EXT: native.final.deferred | sessionId=${sessionId} | messageId=${String(tail.id)} | reason=unproven-final-owner`);
+                return;
+            }
             turn.terminalError = projection.outcome === 'interrupted' ? 'OpenCode execution was interrupted.'
                 : 'OpenCode execution ended without an answer to this message.';
             this.resolveTurnFinal(sessionId, 'session-error');

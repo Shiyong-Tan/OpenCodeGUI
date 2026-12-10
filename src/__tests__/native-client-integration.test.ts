@@ -321,6 +321,19 @@ test('native idle without an assistant answer resolves only the owning turn with
     expect(client.resolveTurnFinal).toHaveBeenCalledWith('ses_A', 'session-error');
 });
 
+test('an existing final with unproven ancestry is deferred instead of falsely reported as no answer', async () => {
+    const { client, native } = harness();
+    const turn: { terminalError?: string } = {};
+    client.turnStateBySession.set('ses_A',turn);client.currentTurnUserMsgIdBySession.set('ses_A','msg_current');
+    (native as any).projection=jest.fn(async()=>({active:false,outcome:'succeeded',controls:[],messages:[
+        {info:{id:'msg_current',role:'user'},parts:[]},
+        {info:{id:'msg_final',role:'assistant',parentID:'msg_unproven_report',finish:'stop'},parts:[{type:'text',text:'Actual final answer'}]},
+    ]}));
+    client.resolveTurnFinal=jest.fn();
+    await client.reconcileNativeExecution('ses_A');
+    expect(client.resolveTurnFinal).not.toHaveBeenCalled();expect(turn.terminalError).toBeUndefined();
+});
+
 test('a superseded native idle read cannot finalize a newer turn', async () => {
     const { client, native } = harness();
     const first = {}, second = {};

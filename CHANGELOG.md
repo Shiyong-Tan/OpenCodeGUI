@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Recognize explicit child-session reuse after the previous task's terminal notification; keep unresolved overlapping reuse isolated and avoid reporting an unproven final as an empty answer.
+
 - Publish proven background finals even when an unrelated earlier snapshot prefix uses a different display order; retain current-task ordering, hidden-message and Undo fences.
 
 - Rank task-tag labels as nearby topic phrases instead of the first unfiltered words; handle contractions, quoted excerpts, Markdown links and multiline reloads without model calls.

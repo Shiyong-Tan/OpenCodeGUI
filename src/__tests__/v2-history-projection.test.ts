@@ -27,6 +27,37 @@ test('unknown and cross-prompt reused child reports cannot borrow the latest use
     expect(projectHistory('ses_A', [user, dispatch(), other, dispatch(), report, assistant], false).messages.at(-1)!.info.parentID).toBe('msg_report');
 });
 
+test.each(['completed','failed','cancelled','succeeded','interrupted'])('a child reported %s can be explicitly dispatched for a later prompt', state => {
+    const firstReport = native('msg_first_report', 'synthetic', { metadata: { source: 'subagent', childID: 'ses_child', state } });
+    const other = native('msg_other', 'user', { text: 'Add a persistent cache' });
+    const secondDispatch = native('msg_second_dispatch', 'assistant', { content: [{ type: 'tool', id: 'call_second', name: 'subagent',
+        state: { status: 'completed', metadata: { sessionID: 'ses_child' }, input: { sessionID: 'ses_child' } } }] });
+    const idle = native('msg_idle', 'idle', { outcome: 'succeeded' });
+    const result = projectHistory('ses_A', [user, dispatch(), firstReport, other, secondDispatch, report, assistant, idle], false);
+    expect(result.messages.at(-1)!.info).toMatchObject({ parentID: 'msg_other', finish: 'stop' });
+});
+
+test('a nonterminal report does not authorize cross-prompt reuse', () => {
+    const progress = native('msg_progress', 'synthetic', { metadata: { source: 'subagent', childID: 'ses_child', state: 'running' } });
+    const other = native('msg_other', 'user', { text: 'Other task' });
+    const result = projectHistory('ses_A', [user, dispatch(), progress, other, dispatch(), report, assistant], false);
+    expect(result.messages.at(-1)!.info.parentID).toBe('msg_report');
+});
+
+test('a structured terminal dispatch is also completion evidence before later reuse', () => {
+    const finished = native('msg_finished_dispatch', 'assistant', { content: [{ type: 'tool', id: 'call_finished', name: 'supervisor_dispatch',
+        state: { status: 'completed', content: [{ type: 'text', text: JSON.stringify({ event:'completed',phase:'terminal',childSessionId:'ses_child' }) }] } }] });
+    const other = native('msg_other', 'user', { text:'Another task' });
+    const result = projectHistory('ses_A',[user,finished,other,dispatch(),report,assistant],false);
+    expect(result.messages.at(-1)!.info.parentID).toBe('msg_other');
+});
+
+test('an unattributed terminal report cannot erase an unresolved overlapping dispatch',()=>{
+    const other=native('msg_other','user',{text:'Overlapping request'}),third=native('msg_third','user',{text:'Later request'});
+    const result=projectHistory('ses_A',[user,dispatch(),other,dispatch(),report,third,dispatch(),report,assistant],false);
+    expect(result.messages.at(-1)!.info.parentID).toBe('msg_report');
+});
+
 test('history preserves live per-kind text ordinals across reasoning and parallel tools', () => {
     const answer = native('msg_answer', 'assistant', { content: [
         { type: 'reasoning', text: '' }, { type: 'text', text: 'Same' },

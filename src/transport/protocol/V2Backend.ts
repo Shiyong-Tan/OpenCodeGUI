@@ -4,6 +4,7 @@ import { V2InteractionAdapter } from './V2InteractionAdapter';
 import { V2SessionAdapter } from './V2SessionAdapter';
 import { V2Transport } from './V2Transport';
 import { projectHistory, projectSession } from './V2HistoryProjection';
+import { backgroundPrefixProven } from '../../background/BackgroundInvocation';
 
 /** Native transport composition. This class contains no session/turn state or UI writer. */
 export class V2Backend {
@@ -43,7 +44,7 @@ export class V2Backend {
                     (item.native.metadata as Record<string, unknown> | undefined)?.source === 'subagent').map(item => item.id));
                 // A suffix must retain the real user/synthetic anchor for each
                 // selected assistant. Native provider completion is not finality.
-                if (visible.length >= recentLimit && visible.every(item => item.info.role !== 'assistant' ||
+                if (visible.length >= recentLimit && backgroundPrefixProven(ordered) && visible.every(item => item.info.role !== 'assistant' ||
                     typeof item.info.parentID === 'string' && !reports.has(item.info.parentID))) return ordered;
             }
             if (cursors.has(result.next)) break;

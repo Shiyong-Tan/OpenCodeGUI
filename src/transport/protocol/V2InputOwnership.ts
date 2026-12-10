@@ -4,7 +4,7 @@ import { backgroundChild, completedLegacyChild } from '../../background/Backgrou
 /** Read-only ancestry proof. A notification is owned only through a confirmed dispatch. */
 export function nativeInputRoots(records: readonly BackendMessage[]): ReadonlyMap<string, string> {
     const roots = new Map<string, string>();
-    const children = new Map<string, string | undefined>();
+    const children = new Map<string, { root?: string; pending: boolean }>();
     let owner: string | undefined;
     let afterIdle = false;
     for (const record of records) {
@@ -13,7 +13,9 @@ export function nativeInputRoots(records: readonly BackendMessage[]): ReadonlyMa
         else if (record.kind === 'synthetic') {
             const meta = record.native.metadata as Record<string, unknown> | undefined;
             if (meta?.source === 'subagent') {
-                owner = typeof meta.childID === 'string' ? children.get(meta.childID) : undefined;
+                const child = typeof meta.childID === 'string' ? children.get(meta.childID) : undefined;
+                owner = child?.root;
+                if (child?.root && ['completed', 'failed', 'cancelled', 'succeeded', 'interrupted'].includes(String(meta?.state))) child.pending = false;
             } else if (meta?.source === 'goal') {
                 if (typeof record.native.description === 'string' || afterIdle) { owner = record.id; afterIdle = false; }
             } else owner = undefined;
@@ -21,9 +23,12 @@ export function nativeInputRoots(records: readonly BackendMessage[]): ReadonlyMa
         } else if (record.kind === 'assistant') {
             if (owner) roots.set(record.id, owner);
             for (const tool of record.tools) {
-                const child = backgroundChild(tool) || completedLegacyChild(tool);
+                const completed = completedLegacyChild(tool);
+                const child = backgroundChild(tool) || completed;
                 if (!child) continue;
-                children.set(child, children.has(child) && children.get(child) !== owner ? undefined : owner);
+                const previous = children.get(child);
+                const root = previous?.pending && previous.root !== owner ? undefined : owner;
+                children.set(child, { root, pending: !completed || !root });
             }
         }
     }
