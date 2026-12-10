@@ -113,6 +113,21 @@ export function createChangeListRenderer(options: {
     const list = options.document.createElement('div');
     list.className = 'conflict-card-list';
     list.style.setProperty('--delta-col-width', presentation.deltaColumnWidth);
+    const overflow = options.document.createElement('details');
+    overflow.className = 'change-list-overflow';
+    const toggle = options.document.createElement('summary');
+    const more = options.document.createElement('span');
+    more.className = 'change-list-show-more';
+    more.textContent = `Show ${presentation.rows.length - 3} more files`;
+    const less = options.document.createElement('span');
+    less.className = 'change-list-show-less';
+    less.textContent = 'Show less';
+    toggle.append(more, less);
+    overflow.appendChild(toggle);
+    const extraFiles = options.document.createElement('div');
+    extraFiles.className = 'conflict-card-list';
+    overflow.appendChild(extraFiles);
+    let rowIndex = 0;
     for (const row of presentation.rows) {
       const details = options.document.createElement('details');
       details.className = 'conflict-card-item';
@@ -160,8 +175,9 @@ export function createChangeListRenderer(options: {
         summary.appendChild(stats);
       }
       details.appendChild(summary);
-      list.appendChild(details);
+      (rowIndex++ < 3 ? list : extraFiles).appendChild(details);
     }
+    if (presentation.rows.length > 3) list.appendChild(overflow);
     container.appendChild(list);
     return container;
   };

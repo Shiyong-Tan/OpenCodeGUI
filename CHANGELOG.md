@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Show the first three changed files by default, with an expandable list for the remaining files.
+
 - Persist background file-list previews before Git settlement; display reused-subagent files as ownership-unverified related files with Undo protection, including after reload.
 
 - Preserve native background task ownership across appended and steered user inputs; missing observations no longer imply completion. Keep Append available until the owning background round completes, with fresh native validation and independent foreground routing.

@@ -1564,6 +1564,31 @@ body {
     margin-right: 0;
 }
 
+.change-list-overflow > summary {
+    cursor: pointer;
+    color: var(--vscode-textLink-foreground);
+    font-size: 0.85em;
+    padding: 4px 0;
+}
+
+.change-list-overflow > summary:hover {
+    color: var(--vscode-textLink-activeForeground);
+}
+
+.change-list-overflow > summary:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+}
+
+.change-list-overflow .change-list-show-less,
+.change-list-overflow[open] .change-list-show-more {
+    display: none;
+}
+
+.change-list-overflow[open] .change-list-show-less {
+    display: inline;
+}
+
 /* Plan file card */
 .plan-file-card {
     border: 1px solid var(--vscode-widget-border);
