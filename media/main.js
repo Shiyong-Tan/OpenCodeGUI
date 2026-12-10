@@ -15958,6 +15958,14 @@ function appendMessageImages(parentEl, message) {
                 if (session && window.__ocContinuation.settleForegroundHandoff(sessionId, session, message) && sessionId === activeSessionId) scheduleRenderFromState('background-handoff-settled');
                 break;
             }
+            case 'backgroundRootRepair': {
+                const sessionId=message.sessionId, session=sessionId&&getSessionState(sessionId,false);
+                if(!session)break;
+                try {
+                    if(window.__ocContinuation.acceptBackgroundRootRepair(sessionId,session,message.proof,message.source,message.round,item=>upsertMessage(session,item))&&sessionId===activeSessionId)scheduleRenderFromState('background-root-repair');
+                }catch(error){console.warn('[Background] Invalid root repair',String(error));}
+                break;
+            }
             case 'backgroundRound': {
                 const sessionId = message.sessionId;
                 const session = sessionId && getSessionState(sessionId, false);

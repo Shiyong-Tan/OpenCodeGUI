@@ -1,3 +1,4 @@
+import { continuesToolFrame } from './NativeFrameBoundary';
 import type { BackendMessage } from './BackendContract';
 import { backgroundChild, completedLegacyChild } from '../../background/BackgroundInvocation';
 
@@ -7,20 +8,24 @@ export function nativeInputRoots(records: readonly BackendMessage[]): ReadonlyMa
     const children = new Map<string, { root?: string; pending: boolean }>();
     let owner: string | undefined;
     let afterIdle = false;
+    let previousAssistant: BackendMessage | undefined;
     for (const record of records) {
-        if (record.kind === 'idle') afterIdle = true;
-        if (record.kind === 'user') { owner = record.id; roots.set(record.id, owner); afterIdle = false; }
+        if (record.kind === 'idle') { afterIdle = true; previousAssistant=undefined; }
+        if (record.kind === 'user') { owner = record.id; roots.set(record.id, owner); afterIdle = false; previousAssistant=undefined; }
         else if (record.kind === 'synthetic') {
             const meta = record.native.metadata as Record<string, unknown> | undefined;
             if (meta?.source === 'subagent') {
                 const child = typeof meta.childID === 'string' ? children.get(meta.childID) : undefined;
-                owner = child?.root;
+                const retainFrame=!!owner&&continuesToolFrame(previousAssistant);
+                if(child?.root)roots.set(record.id,child.root);
+                if(!retainFrame){owner=child?.root;previousAssistant=undefined;}
                 if (child?.root && ['completed', 'failed', 'cancelled', 'succeeded', 'interrupted'].includes(String(meta?.state))) child.pending = false;
             } else if (meta?.source === 'goal') {
-                if (typeof record.native.description === 'string' || afterIdle) { owner = record.id; afterIdle = false; }
-            } else owner = undefined;
-            if (owner) roots.set(record.id, owner);
+                if (typeof record.native.description === 'string' || afterIdle) { owner = record.id; afterIdle = false; previousAssistant=undefined; }
+            } else {owner = undefined;previousAssistant=undefined;}
+            if (owner && meta?.source !== 'subagent') roots.set(record.id, owner);
         } else if (record.kind === 'assistant') {
+            previousAssistant=record;
             if (owner) roots.set(record.id, owner);
             for (const tool of record.tools) {
                 const completed = completedLegacyChild(tool);

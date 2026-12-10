@@ -1,3 +1,4 @@
+import { applyBackgroundRootRepair } from './background/BackgroundRootRepair';
 import { readForegroundHandoff } from './background/ForegroundHandoff';
 import type { NativePromptFileList } from './background/NativePromptChanges';
 import { BackgroundRoundMonitor } from './background/BackgroundRoundMonitor';
@@ -697,7 +698,30 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const anchors=new Map(scopes.filter(s=>canonicalBackgroundAnchor(snapshots.get(s.sessionId),s)||
             foregroundAnchors.get(s.anchorId)===s.rootId&&visibleBackgroundAnchor(snapshots.get(s.sessionId),s)).map(s=>[s.anchorId,s.rootId]));
         const appendRoots=new Map([...snapshots.values()].flatMap(snapshot=>[...backgroundAppendRoots(snapshot)]));
-        return this.client.readBackgroundRounds(scopes,anchors,appendRoots);
+        const rounds=await this.client.readBackgroundRounds(scopes,anchors,appendRoots);
+        // Only repair while no foreground writer is using the live prompt bindings.
+        const session=scopes[0]?.sessionId;
+        if(session&&!this.sendInFlightBySession.has(session)){
+            const snapshot=snapshots.get(session) as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}}|undefined;
+            for(const claimed of snapshot?.sessionData?.meta?.backgroundRounds||[]){
+                const source=rounds.find(r=>r.rootId===claimed.rootId&&r.anchorId===claimed.anchorId);
+                if(!source)continue;
+                const proof=this.client.backgroundRootRepair?.(claimed);if(!proof)continue;
+                const recovered=(await this.client.readBackgroundRounds([proof])).find(r=>r.rootId===proof.rootId&&r.anchorId===proof.anchorId);
+                if(!recovered||this.sendInFlightBySession.has(session))continue;
+                let accepted=false;
+                await this.getSnapshotStore().updateAtomic(session,current=>{
+                    if(this.sendInFlightBySession.has(session))return current;
+                    const next=applyBackgroundRootRepair(current,proof,source,recovered);accepted=next!==current;return next;
+                });
+                if(accepted){
+                    void this._view?.webview.postMessage({type:'backgroundRootRepair',sessionId:session,proof,source,round:recovered});
+                    await this.backgroundRounds.track(proof,recovered.phase!=='complete'&&recovered.phase!=='failed');
+                    this.uiDebugChannel.appendLine(`EXT: background.root.repaired | sessionId=${session} | sourceRootId=${proof.sourceRootId} | rootId=${proof.rootId} | anchorId=${proof.anchorId}`);
+                }
+            }
+        }
+        return rounds;
     }
     private async settleBackgroundPromptChanges(scope:BackgroundScope&{replyId?:string}):Promise<boolean>{
         const visible=async()=>{
@@ -4822,7 +4846,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=phase-aware-final-answers-v15`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=isolated-native-frames-v16`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );

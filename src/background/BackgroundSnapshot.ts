@@ -1,6 +1,6 @@
 import type { SessionMessage } from '../changes/ChangeListInjection';
 import { goalRootPosition } from '../goal/GoalRootProtocol';
-import { backgroundKey, parseBackgroundRound, type BackgroundRound, type BackgroundScope } from './BackgroundProtocol';
+import { backgroundKey, supersedesBackgroundRound, parseBackgroundRound, type BackgroundRound, type BackgroundScope } from './BackgroundProtocol';
 interface Snapshot {sessionId?:string;sessionData?:{messages?:SessionMessage[];segments?:unknown[];meta?:Record<string,unknown>}}
 export function visibleBackgroundAnchor(snapshot:unknown,scope:BackgroundScope):boolean{
     const doc=snapshot as Snapshot|null,data=doc?.sessionData;
@@ -73,7 +73,7 @@ export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound):unk
         !data.messages.some(m=>m.id===round.anchorId&&m.role==='assistant')||[round.rootId,round.anchorId].some(id=>JSON.stringify(data.segments||[]).includes(JSON.stringify(id))))return snapshot;
     const old=Array.isArray(data.meta?.backgroundRounds)?data.meta.backgroundRounds as BackgroundRound[]:[];
     const previous=old.find(r=>backgroundKey(r)===backgroundKey(round));
-    if(previous&&(previous.observedAt>round.observedAt||['complete','failed'].includes(previous.phase)&&previous.phase!==round.phase))return snapshot;
+    if(!supersedesBackgroundRound(previous,round))return snapshot;
     let messages=data.messages,nextTimeline=timeline;
     const existing=messages.find(m=>m.id===round.replyId);
     if(round.completedAt&&round.replyId!==round.anchorId&&existing){

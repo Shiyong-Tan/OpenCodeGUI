@@ -1,4 +1,4 @@
-import { acceptForegroundHandoff, settleForegroundHandoff, acceptBackgroundRound, hydrateBackgroundRounds, projectBackgroundMessage, isBackgroundBacking, discoverBackgroundScopes } from '../continuation/background-presentation';
+import { acceptBackgroundRootRepair, acceptForegroundHandoff, settleForegroundHandoff, acceptBackgroundRound, hydrateBackgroundRounds, projectBackgroundMessage, isBackgroundBacking, discoverBackgroundScopes } from '../continuation/background-presentation';
 import type { BackgroundRound } from '../../src/background/BackgroundProtocol';
 const working:BackgroundRound={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA',replyId:'msg_anchorA',parentId:'msg_A',phase:'working',text:'Working in background',createdAt:100,observedAt:200,
     version:'a'.repeat(64),orderedIds:['msg_A','msg_anchorA','msg_B','msg_replyB'],childIds:['ses_childA'],children:[{sessionId:'ses_childA',title:'Make PPT',text:'Writing slides',tools:[]}]};
@@ -119,4 +119,22 @@ test('reload rechecks an old completed round even when the snapshot anchor has n
  expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([{sessionId:'ses_A',rootId:working.rootId,anchorId:working.anchorId}]);
  f.s.hiddenSet.add(working.rootId);expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([]);
  f.s.hiddenSet.clear();expect(discoverBackgroundScopes('ses_B',f.s)).toEqual([]);
+});
+
+test('a persisted root repair updates only its own idle session, without changing foreground bindings',()=>{
+ const f=fixture(),ids=['msg_A','msg_anchorA','msg_B','msg_replyB','msg_ownA','msg_newB','msg_newAnchor','msg_reportNew','msg_finalNew'];
+ const old:BackgroundRound={...working,phase:'complete',replyId:'msg_finalNew',parentId:'msg_reportNew',text:'New findings',completedAt:350,observedAt:400,orderedIds:ids};
+ const wrong={id:old.replyId,role:'assistant',text:old.text,meta:{backgroundReply:{rootId:old.rootId,anchorId:old.anchorId},parentID:old.parentId}};
+ f.s.messagesById.set(wrong.id,wrong as any);f.s.timeline.push(wrong.id);f.s.backgroundRounds=[old];
+ const source:BackgroundRound={...old,ownershipRevision:2,replyId:'msg_ownA',parentId:'msg_A',text:'A findings',observedAt:500,version:'b'.repeat(64)};
+ const recovered:BackgroundRound={...old,ownershipRevision:2,rootId:'msg_newB',anchorId:'msg_newAnchor',observedAt:500,version:'c'.repeat(64)};
+ const proof={sessionId:'ses_A',rootId:'msg_newB',anchorId:'msg_newAnchor',sourceRootId:'msg_A',sourceAnchorId:'msg_anchorA',sourceVersion:old.version,claimedReplyId:old.replyId,replyText:old.text,parentId:old.parentId,rootText:'New request',anchorText:'New underway',rootCreatedAt:200,anchorCreatedAt:250,orderedIds:ids};
+ const write=(m:any)=>f.s.messagesById.set(m.id,m);
+ expect(acceptBackgroundRootRepair('ses_B',f.s,proof,source,recovered,write)).toBe(false);
+ (f.s as any).backendTurnInFlight=true;expect(acceptBackgroundRootRepair('ses_A',f.s,proof,source,recovered,write)).toBe(false);
+ (f.s as any).backendTurnInFlight=false;
+ expect(acceptBackgroundRootRepair('ses_A',f.s,proof,source,recovered,write)).toBe(true);
+ expect(f.s.messagesById.get('msg_newB')?.text).toBe('New request');expect(f.s.thinkingId).toBe('msg_replyB');
+ expect(projectBackgroundMessage(f.s,f.s.messagesById.get('msg_anchorA')!).text).toBe('A findings');
+ expect(projectBackgroundMessage(f.s,f.s.messagesById.get('msg_newAnchor')!).text).toBe('New findings');
 });

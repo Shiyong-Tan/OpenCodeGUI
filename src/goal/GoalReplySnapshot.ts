@@ -1,3 +1,4 @@
+import { preserveBackgroundRootRepairs } from '../background/BackgroundRootRepair';
 import { preserveBackgroundRounds } from '../background/BackgroundSnapshot';
 import type { SessionMessage } from '../changes/ChangeListInjection';
 import { goalReplyMessage, parseGoalReply, type GoalReply } from './GoalReplyProtocol';
@@ -31,7 +32,7 @@ export function appendGoalReply(snapshot: unknown, reply: GoalReply): unknown {
 /** A stale normal snapshot write must retain a concurrently committed, proven Goal suffix. */
 export function preserveGoalReplySuffix(previous: unknown, next: unknown): unknown {
     const previousDoc = previous as Document | null;
-    const withRoots = preserveBackgroundRounds(previous, preserveGoalRoots(previous, next));
+    const withRoots = preserveBackgroundRounds(previous, preserveBackgroundRootRepairs(previous, preserveGoalRoots(previous, next)));
     const retained = previousDoc?.sessionId ? retainGoalHistory(withRoots, previousDoc.sessionId, previousDoc.sessionData?.meta?.goalHistory) : withRoots;
     const records = (previous as Document | null)?.sessionData?.messages;
     if (!Array.isArray(records)) return retained;

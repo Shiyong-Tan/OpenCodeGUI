@@ -1,5 +1,27 @@
 # OpenCode GUI modularization architecture
 
+Native notification ownership and execution ownership are distinct. A verified child
+report keeps its original dispatch root, but when inserted between a confirmed
+`tool-calls` frame and its continuation it cannot replace that frame's admitted
+input. V2InputOwnership and BackgroundRoundReader share NativeFrameBoundary
+evidence. Idle or a later verified input closes each completed formal-reply frame
+independently; pending children still gate task completion. Unknown notifications
+remain unowned. Ownership revision 2 can replace a pre-fix projection, while stale
+older revisions cannot restore it or reopen a corrected result.
+
+BackgroundRootRepair handles only the specific old corruption where a saved round
+claims a reply now proven to belong to another native user. With no foreground
+writer, the bounded native recheck supplies the exact missing user/anchor and
+corrected rounds. SnapshotStore atomically inserts them in proven native positions,
+changes only the mistaken backing metadata, and preserves original bodies/order,
+segments and hidden fences. The Webview applies that same persisted repair to its
+own session store without changing composer ownership. Accepted repair receipts
+survive stale exports; malformed hints and hidden/reverted users cannot recover.
+This path never imports arbitrary remote history or calls a model. All formal
+answers remain expanded, including progress notices marked final_answer by the
+provider; there is no content-based classifier.
+
+
 Native formal-answer presentation uses completed `content[].native.phase=final_answer`
 parts, grouped in native order only after BackgroundRoundReader proves their original
 prompt ownership. `BackgroundRound.finalAnswers` persists this display receipt while

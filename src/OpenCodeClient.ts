@@ -2,7 +2,7 @@ import { BackendOperationError } from './transport/protocol/BackendContract';
 import { BackgroundEventRouter } from './background/BackgroundEventRouter';
 import { BackgroundRoundReader } from './background/BackgroundRoundReader';
 import { readPromptFileClaims, type NativePromptFileList } from './background/NativePromptChanges';
-import type { BackgroundScope } from './background/BackgroundProtocol';
+import type { BackgroundRound, BackgroundScope } from './background/BackgroundProtocol';
 import { readGoalRuntime, readSessionRuntime } from './goal/GoalRuntime';
 import { GoalReplyReader, type GoalReplyScope } from './goal/GoalReply';
 import { GoalHistoryReader } from './goal/GoalHistory';
@@ -5518,6 +5518,10 @@ export class OpenCodeClient {
             roots.delete(inboxId);throw error;
         }
         return {inboxId,anchorId:scope.anchorId,generation:binding.generation,...(binding!==this.protocolBinding||!binding.isCurrent()?{uncertain:true}:{})};
+    }
+    public backgroundRootRepair(round: BackgroundRound) {
+        const native=this.protocolBinding?.native;
+        return native&&this.protocolBinding?.isCurrent()?this.backgroundReader.rootRepair(native,round):undefined;
     }
     public async readBackgroundRounds(scopes: BackgroundScope[], canonicalAnchors:ReadonlyMap<string,string>=new Map(),appendRoots:ReadonlyMap<string,string>=new Map()) {
         const binding = this.protocolBinding;

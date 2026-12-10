@@ -1,3 +1,4 @@
+import { nativeInputRoots } from '../transport/protocol/V2InputOwnership';
 import { message } from '../transport/protocol/V2Codec';
 import { projectHistory } from '../transport/protocol/V2HistoryProjection';
 const native = (id: string, type: string, more = {}) => message({ id, type, time: { created: 1 }, ...more }, 'ses_A');
@@ -104,4 +105,21 @@ test('Goal continuation keeps its visible root across rounds and append; resume 
     const reloaded = projectHistory('ses_A', [kickoff, assistant, idle, resumed, nextAnswer], true);
     expect(reloaded.messages.at(-1)!.info.parentID).toBe('msg_resumed');
     expect(reloaded.messages.at(-2)!.info).toMatchObject({ id: 'msg_resumed', role: 'user' });
+});
+
+test('a known child notification injected between a new prompt tool round and its continuation cannot steal that execution',()=>{
+ const other=native('msg_B','user',{text:'New investigation'});
+ const busy=native('msg_B_read','assistant',{finish:'tool-calls',time:{created:2,completed:3},content:[{type:'tool',id:'read_B',name:'read',state:{status:'completed'}}]});
+ const next=native('msg_B_dispatch','assistant',{content:dispatch('ses_new_child').native.content}),final=native('msg_B_final','assistant',{finish:'stop',content:[{type:'text',text:'B final'}]});
+ const projected=projectHistory('ses_A',[user,dispatch(),native('msg_early','assistant',{finish:'stop',content:[]}),other,busy,report,next,final],false);
+ expect(projected.messages.find(m=>m.info.id==='msg_dispatch')?.info.parentID).toBe('msg_user');
+ expect(projected.messages.at(-2)!.info.parentID).toBe('msg_B');
+ expect(projected.messages.at(-1)!.info.parentID).toBe('msg_B');
+});
+
+test('an unknown report stays unowned without stealing a proven active tool frame',()=>{
+ const busy=native('msg_busy','assistant',{finish:'tool-calls',time:{created:2,completed:3},content:[{type:'tool',id:'call_read',name:'read',state:{status:'completed'}}]});
+ const result=projectHistory('ses_A',[user,busy,report,assistant],false);
+ expect(nativeInputRoots([user,busy,report,assistant]).has(report.id)).toBe(false);
+ expect(result.messages.at(-1)!.info.parentID).toBe(user.id);
 });

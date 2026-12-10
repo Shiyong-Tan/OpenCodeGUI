@@ -3,6 +3,7 @@ import { parseGoalRuntime } from '../goal/GoalProtocol';
 import type { GoalActivity } from '../goal/GoalProtocol';
 export interface BackgroundScope { sessionId: string; rootId: string; anchorId: string; waitingReplyId?: string }
 export interface BackgroundRound extends BackgroundScope {
+    ownershipRevision?: 2;
     observedAt: number; version: string; phase: 'working' | 'summarizing' | 'complete' | 'failed';
     replyId: string; parentId: string; text: string; createdAt: number; completedAt?: number; replySealed?: boolean;
     finalAnswers?: FinalAnswer[];
@@ -25,6 +26,7 @@ export function parseBackgroundRound(value: unknown): BackgroundRound {
         r.children.some(c=>!r.childIds.includes(c.sessionId))||typeof r.version!=='string'||!/^[a-f0-9]{64}$/.test(r.version)||
         r.completedAt!==undefined&&(!Number.isFinite(r.completedAt)||r.completedAt<=0)||
         ['complete','failed'].includes(r.phase)&&r.completedAt===undefined)throw Error('Invalid background round');
+    if(r.ownershipRevision!==undefined&&r.ownershipRevision!==2)throw Error('Invalid ownership revision');
     if(r.replyPhase!==undefined&&!['commentary','final_answer'].includes(r.replyPhase))throw Error('Invalid reply phase');
     if(r.finalAnswers!==undefined){
         if(!Array.isArray(r.finalAnswers)||r.finalAnswers.length>4096)throw Error('Invalid final answers');
@@ -40,3 +42,10 @@ export function parseBackgroundRound(value: unknown): BackgroundRound {
     return r;
 }
 export const backgroundKey = (scope: BackgroundScope) => scope.sessionId+':'+scope.anchorId;
+
+/** Corrected native ownership may repair an old projection; stale readers cannot undo it. */
+export function supersedesBackgroundRound(previous:BackgroundRound|undefined,next:BackgroundRound):boolean{
+ if(!previous)return true;
+ if((previous.ownershipRevision||0)!==(next.ownershipRevision||0))return (next.ownershipRevision||0)>(previous.ownershipRevision||0);
+ return previous.observedAt<=next.observedAt&&(!['complete','failed'].includes(previous.phase)||previous.phase===next.phase);
+}

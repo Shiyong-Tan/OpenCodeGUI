@@ -1,5 +1,6 @@
+import { applyBackgroundRootRepair, type BackgroundRootRepair } from '../../src/background/BackgroundRootRepair';
 import { finalAnswerDisplay } from '../../src/background/FinalAnswers';
-import { parseBackgroundScope, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
+import { parseBackgroundScope, supersedesBackgroundRound, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
 import { applyBackgroundRound, backgroundAppendRoots } from '../../src/background/BackgroundSnapshot';
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,any>;[key:string]:unknown}
 interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;segmentsByNoticeKey?:Map<string,unknown>;backgroundRounds?:BackgroundRound[]}
@@ -46,7 +47,7 @@ export function settleForegroundHandoff(sessionId:string,session:Session,value:u
 export function acceptBackgroundRound(sessionId:string,session:Session,value:unknown,write:(message:Message,afterId?:string)=>void):boolean{
     const round=parseBackgroundRound(value);if(round.sessionId!==sessionId||!visible(session,round))return false;
     const previous=session.backgroundRounds?.find(r=>backgroundKey(r)===backgroundKey(round));
-    if(previous&&(previous.observedAt>round.observedAt||previous.phase==='complete'&&round.phase!=='complete'))return false;
+    if(!supersedesBackgroundRound(previous,round))return false;
     const before={sessionId,sessionData:{messages:[...session.messagesById.values()] as any,segments:[...(session.segmentsByNoticeKey?.values()||[])],meta:{timelineMessageIds:session.timeline,backgroundRounds:session.backgroundRounds||[]}}};
     const after=applyBackgroundRound(before,round) as typeof before;
     if(after===before)return false;
@@ -62,7 +63,7 @@ export function hydrateBackgroundRounds(sessionId:string,session:Session,values:
     for(const value of values.slice(-32))try{
         const round=parseBackgroundRound(value);if(round.sessionId!==sessionId||!visible(session,round))continue;
         const previous=session.backgroundRounds?.find(r=>backgroundKey(r)===backgroundKey(round));
-        if(previous&&previous.observedAt>round.observedAt)continue;
+        if(!supersedesBackgroundRound(previous,round))continue;
         session.backgroundRounds=[...(session.backgroundRounds||[]).filter(r=>backgroundKey(r)!==backgroundKey(round)),round].slice(-32);
     }catch{/* Unverified cached presentation cannot acquire another bubble. */}
 }
@@ -85,6 +86,16 @@ export function projectBackgroundMessage(session:Session,message:Message):Messag
         subagents:round.children.map(row=>({agentSessionId:row.sessionId,parentSessionId:round.sessionId,title:row.title,mode:row.agent,
             model:row.model,providerId:row.providerId,state:'running',tools:row.tools,latestText:row.text?.slice(0,600)||'',latestFullText:row.text||''})),
         backgroundDisplay:{replyId:round.replyId,phase:round.phase}}};
+}
+/** The extension persisted this exact repair first; preserve the session's hidden state and busy owner. */
+export function acceptBackgroundRootRepair(sessionId:string,session:Session,proof:BackgroundRootRepair,source:BackgroundRound,round:BackgroundRound,write:(message:Message)=>void):boolean{
+    if(proof?.sessionId!==sessionId||(session as Session&{backendTurnInFlight?:boolean}).backendTurnInFlight)return false;
+    const before={sessionId,sessionData:{messages:[...session.messagesById.values()] as any,segments:[...(session.segmentsByNoticeKey?.values()||[])],meta:{timelineMessageIds:session.timeline,backgroundRounds:session.backgroundRounds||[]}}};
+    const after=applyBackgroundRootRepair(before,proof,source,round) as typeof before;
+    if(after===before)return false;
+    for(const m of after.sessionData.messages)if(session.messagesById.get(m.id)!==m)write(m);
+    session.timeline=after.sessionData.meta.timelineMessageIds;session.backgroundRounds=after.sessionData.meta.backgroundRounds;
+    return true;
 }
 export function isBackgroundBacking(_session:Session,message:Message):boolean{
     const receipt=message.meta?.backgroundReply;

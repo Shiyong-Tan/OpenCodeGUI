@@ -1,3 +1,5 @@
+import type { BackgroundRootRepair } from './BackgroundRootRepair';
+import { continuesToolFrame, completedFinalBoundary } from '../transport/protocol/NativeFrameBoundary';
 import { finalAnswer, replyPhase } from './FinalAnswers';
 import { createHash } from 'crypto';
 import { BackendOperationError, type BackendMessage } from '../transport/protocol/BackendContract';
@@ -64,42 +66,42 @@ export class BackgroundRoundReader {
         let inputId:string|undefined;
         let owner:string|undefined;
         let lastAssistant:string|undefined,unverifiedAlert=false;
+        let previousAssistant:BackendMessage|undefined;
+        const sealCompletedReplies=()=>{for(const g of groups.values()){
+            const completed=completedFinalBoundary(g.latest);
+            if(completed!==undefined&&g.lastAssistant===g.latest?.id)g.finalBoundaryAt=completed;
+        }};
         for(const record of records){
-            // Native admission can continue directly into the next user input,
-            // omitting idle. Seal only the explicitly completed final of the
-            // preceding owned frame, with all native child reports received.
-            if(record.kind==='user'&&lastAssistant)for(const [root,g] of groups){
-                const reply=g.latest,time=reply?.native.time as Record<string,unknown>|undefined;
-                const completed=time?.completed,content=reply?.native.content;
-                if(reply?.id===lastAssistant&&g.lastAssistant===lastAssistant&&!pending(root)&&
-                    reply.native.finish==='stop'&&typeof completed==='number'&&Number.isFinite(completed)&&completed>=reply.createdAt&&
-                    reply.tools.length===0&&Array.isArray(content)&&content.some(p=>p?.type==='text'&&p.native?.phase==='final_answer'&&typeof p.text==='string'&&p.text.trim()))g.finalBoundaryAt=completed;
-            }
-            if(record.kind==='user'){owner=userRoot(record.id);inputId=record.id;ensureGroup(owner);lastAssistant=undefined;unverifiedAlert=false;}
+            if(record.kind==='user')sealCompletedReplies();
+            if(record.kind==='user'){previousAssistant=undefined;owner=userRoot(record.id);inputId=record.id;ensureGroup(owner);lastAssistant=undefined;unverifiedAlert=false;}
+            let notificationOwner:string|undefined;
             if(record.kind==='synthetic'){
-                lastAssistant=undefined;
-                inputId=record.id;
                 const meta=record.native.metadata as Record<string,unknown>|undefined;
                 const call=meta?.source==='subagent'&&typeof meta.childID==='string'?calls.get(meta.childID):undefined;
-                owner=call&&!call.ambiguous?call.rootId:undefined;
+                notificationOwner=call&&!call.ambiguous?call.rootId:undefined;
                 if(meta?.source==='supervisor'){
                     const receipt=await this.alertReceipt?.(sessionId,record.id);
                     if(epoch!==this.epoch)throw Error('Background observation binding changed');
                     const invocation=receipt?invocations.get(receipt.assistantId+':'+receipt.callId):undefined;
-                    if(receipt&&receipt.parentSessionId===sessionId&&receipt.messageId===record.id&&invocation&&!invocation.ambiguous&&invocation.rootId===userRoot(receipt.rootId)&&invocation.childId===receipt.childSessionId){
-                        owner=userRoot(receipt.rootId);const group=groups.get(owner);if(group){group.lastAssistant=undefined;group.idle=undefined;group.finalBoundaryAt=undefined;}
-                    }
-                    if(!owner)unverifiedAlert=true;
+                    if(receipt&&receipt.parentSessionId===sessionId&&receipt.messageId===record.id&&invocation&&!invocation.ambiguous&&invocation.rootId===userRoot(receipt.rootId)&&invocation.childId===receipt.childSessionId)notificationOwner=userRoot(receipt.rootId);
+                    if(!notificationOwner)unverifiedAlert=true;
                 }
-                if(call&&owner){const terminal=['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta?.state));if(terminal)call.reported=true;const g=groups.get(owner);if(g){g.reported ||= terminal;g.lastAssistant=undefined;g.idle=undefined;g.finalBoundaryAt=undefined;}}
+                const retainFrame=!!owner&&continuesToolFrame(previousAssistant)&&(meta?.source==='subagent'||!!notificationOwner);
+                if(notificationOwner)sealCompletedReplies();
+                else if(!retainFrame){const g=owner?groups.get(owner):undefined;if(g){g.lastAssistant=undefined;g.idle=undefined;g.finalBoundaryAt=undefined;}}
+                if(!retainFrame){owner=notificationOwner;inputId=record.id;previousAssistant=undefined;lastAssistant=undefined;}
+                if(call&&notificationOwner){const terminal=['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta?.state));if(terminal)call.reported=true;const g=groups.get(notificationOwner);if(g){g.reported ||= terminal;}}
+                if(notificationOwner&&!retainFrame){const g=groups.get(notificationOwner);if(g){g.lastAssistant=undefined;g.idle=undefined;g.finalBoundaryAt=undefined;}}
             }
+            if(record.kind==='idle')previousAssistant=undefined;
             const group=owner?groups.get(owner):undefined;
             const binding=!unverifiedAlert?anchorBindings.get(record.id):undefined;
-            const displayOwner=binding||owner,displayGroup=displayOwner?groups.get(displayOwner):undefined;
+            const displayOwner=binding||(record.kind==='synthetic'?notificationOwner:owner),displayGroup=displayOwner?groups.get(displayOwner):undefined;
             if(record.kind==='idle')for(const g of groups.values())if(lastAssistant&&g.latest?.id===lastAssistant&&g.lastAssistant===lastAssistant)g.idle=record;
             if(!displayOwner)continue;
             owners.set(record.id,displayOwner);if(binding||inputId)parents.set(record.id,binding||inputId!);
             if(record.kind==='assistant'){
+                previousAssistant=record;
                 lastAssistant=record.id;
                 if(displayGroup){displayGroup.lastAssistant=record.id;displayGroup.finalBoundaryAt=undefined;}
                 if(displayGroup&&textOf(record).trim()){displayGroup.latest=record;displayGroup.idle=undefined;}
@@ -147,10 +149,10 @@ export class BackgroundRoundReader {
             if(!group?.idle||group.latest?.id!==scope.anchorId||group.children.size||!anchor||!this.foregroundComplete(scope))continue;
             const finalAnswers=answersFor(scope.rootId,scope.anchorId);if(finalAnswers.length<2)continue;
             const text=textOf(anchor),phase=group.idle.outcome==='succeeded'?'complete':'failed';
-            foregroundRounds.push(parseBackgroundRound({...scope,phase,text,replyPhase:replyPhase(anchor),replyId:anchor.id,parentId:parents.get(anchor.id)||scope.rootId,
+            foregroundRounds.push(parseBackgroundRound({...scope,ownershipRevision:2,phase,text,replyPhase:replyPhase(anchor),replyId:anchor.id,parentId:parents.get(anchor.id)||scope.rootId,
                 createdAt:anchor.createdAt,completedAt:group.idle.createdAt,observedAt:Date.now(),replySealed:true,
                 finalAnswers,orderedIds:records.map(r=>r.id),children:[],childIds:[],
-                version:createHash('sha256').update(JSON.stringify([scope,phase,text,finalAnswers,group.idle.id])).digest('hex')}));
+                version:createHash('sha256').update(JSON.stringify([2,scope,phase,text,finalAnswers,group.idle.id])).digest('hex')}));
         }
         const childIds=[...new Set([...relevant].flatMap(root=>[...groups.get(root)!.children]))];
         if(childIds.length>128)throw Error('Background child bound exceeded');
@@ -208,23 +210,40 @@ export class BackgroundRoundReader {
             const phase:BackgroundRound['phase']=closed?(closed.failed?'failed':'complete'):children.length||unresolved||group.links.size?'working':'summarizing';
             const rootKey=sessionId+':'+scope.rootId;if(closed){this.pendingRoots.delete(rootKey);this.pendingScopes.delete(rootKey);}else{this.pendingRoots.add(rootKey);this.pendingScopes.set(rootKey,scope);while(this.pendingScopes.size>256)this.pendingScopes.delete(this.pendingScopes.keys().next().value!);}
             const text=textOf(reply),completedAt=closed?.at,finalAnswers=answersFor(scope.rootId,reply.id);
-            const version=createHash('sha256').update(JSON.stringify([scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,finalAnswers,replyPhase(reply),phase,children,completedAt,group.idle?.id,group.finalBoundaryAt])).digest('hex');
-            result.push(parseBackgroundRound({...scope,phase,text,replyPhase:replyPhase(reply),...(finalAnswers.length?{finalAnswers}:{}),replySealed:!!group.idle||group.finalBoundaryAt!==undefined,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
+            const version=createHash('sha256').update(JSON.stringify([2,scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,finalAnswers,replyPhase(reply),phase,children,completedAt,group.idle?.id,group.finalBoundaryAt])).digest('hex');
+            result.push(parseBackgroundRound({...scope,ownershipRevision:2,phase,text,replyPhase:replyPhase(reply),...(finalAnswers.length?{finalAnswers}:{}),replySealed:!!group.idle||group.finalBoundaryAt!==undefined,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
                 ...(completedAt?{completedAt}:{}),orderedIds:records.map(r=>r.id),childIds:ids,children,version}));
         }
         return result;
+    }
+    /** Read hints for the specific pre-v16 ownership bug; never imports arbitrary remote users. */
+    rootRepair(backend:V2Backend,claimed:BackgroundRound):BackgroundRootRepair|undefined{
+        if((claimed.ownershipRevision||0)>=2)return;
+        const records=this.cache.get(backend)?.get(claimed.sessionId),rootId=this.messageRoot(claimed.sessionId,claimed.replyId);
+        if(!records||!rootId||rootId===claimed.rootId)return;
+        const root=records.find(r=>r.id===rootId&&r.kind==='user'),reply=records.find(r=>r.id===claimed.replyId);
+        const sourcePosition=records.findIndex(r=>r.id===claimed.rootId),rootPosition=records.findIndex(r=>r.id===rootId);
+        if(!root||!reply||sourcePosition<0||rootPosition<=sourcePosition||typeof root.native.text!=='string'||textOf(reply)!==claimed.text)return;
+        const anchor=records.slice(rootPosition+1,records.indexOf(reply)+1).find(r=>this.messageRoot(claimed.sessionId,r.id)===rootId&&completedFinalBoundary(r)!==undefined);
+        if(!anchor)return;
+        return {sessionId:claimed.sessionId,rootId,anchorId:anchor.id,sourceRootId:claimed.rootId,sourceAnchorId:claimed.anchorId,
+            sourceVersion:claimed.version,claimedReplyId:claimed.replyId,replyText:claimed.text,parentId:rootId,
+            rootText:root.native.text,anchorText:textOf(anchor),rootCreatedAt:root.createdAt,anchorCreatedAt:anchor.createdAt,
+            orderedIds:records.slice(sourcePosition).map(r=>r.id)};
     }
     private async records(backend:V2Backend,sessionId:string,roots:string[]):Promise<BackendMessage[]>{
         let cache=this.cache.get(backend);if(!cache){cache=new Map();this.cache.set(backend,cache);}
         const old=cache.get(sessionId),boundary=old?.length?old.at(-1)!.id:undefined;
         const incoming:BackendMessage[]=[],seen=new Set<string>();let cursor:string|undefined,limit=6,found=false;
+        const proven=(rows:BackendMessage[])=>{const start=Math.max(0,rows.findIndex(r=>roots.includes(r.id)));
+            return backgroundPrefixProven(rows,start);};
         while(!found){
             let page;try{page=await backend.sessions.messages(sessionId,{order:'desc',limit,cursor});}
             catch(e){if(!(e instanceof BackendOperationError)||e.operation!=='V2 response bound'||limit===1)throw e;limit=Math.max(1,Math.floor(limit/2));continue;}
             for(const r of page.items){
                 if(r.sessionId!==sessionId||seen.has(r.id))throw Error('Background transcript identity mismatch');
                 seen.add(r.id);incoming.push(r);if(incoming.length>4096)throw Error('Background transcript bound');
-                if(boundary?r.id===boundary:r.kind==='user'&&roots.every(id=>seen.has(id))&&backgroundPrefixProven([...incoming].reverse())){found=true;break;}
+                if(boundary?r.id===boundary:r.kind==='user'&&roots.every(id=>seen.has(id))&&proven([...incoming].reverse())){found=true;break;}
             }
             if(found||!page.next)break;if(page.next===cursor)throw Error('Background cursor did not advance');cursor=page.next;
         }
@@ -234,7 +253,7 @@ export class BackgroundRoundReader {
             if(boundary){cache.delete(sessionId);return this.records(backend,sessionId,roots);}
             throw Error('Background root proof unavailable');
         }
-        if(boundary&&!backgroundPrefixProven(records)){cache.delete(sessionId);return this.records(backend,sessionId,roots);}
+        if(boundary&&!proven(records)){cache.delete(sessionId);return this.records(backend,sessionId,roots);}
         if(records.length>4096)throw Error('Background retained proof bound');
         cache.delete(sessionId);cache.set(sessionId,records);while(cache.size>8)cache.delete(cache.keys().next().value!);
         return records;

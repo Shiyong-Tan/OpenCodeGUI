@@ -11,8 +11,8 @@ const text = fs.readFileSync(file, 'utf8');
 const minifiedBytes = Buffer.byteLength(text);
 const gzipBytes = zlib.gzipSync(text).length;
 // Includes background receipts, root-scoped append and atomic pre-final handoff validation.
-// Handoff and formal-answer receipt validation each add 1 KiB; keep the gzip ceiling.
-const limits = { minified: 72_704, gzip: 20_480 };
+// Includes the bounded, guarded recovery of roots lost to old notification ownership.
+const limits = { minified: 76_800, gzip: 22_016 };
 if (!text.includes('__ocContinuation')) throw new Error('Versioned continuation facade is missing');
 if (minifiedBytes > limits.minified || gzipBytes > limits.gzip) {
   throw new Error(`Continuation bundle exceeds size limit: ${JSON.stringify({ minifiedBytes, gzipBytes, limits })}`);

@@ -312,3 +312,26 @@ test('synchronous multiple final_answer records also produce a display receipt w
  const rounds=await new BackgroundRoundReader().read(f.backend,[scope]);
  expect(rounds).toHaveLength(1);expect(rounds[0]).toMatchObject({phase:'complete',childIds:[],replyId:scope.anchorId,finalAnswers:[{messageId:'msg_earlier',text:'Main explanation'},{messageId:scope.anchorId,text:'Supplement'}]});
 });
+
+test('three interleaved prompts keep their tool frames, formal replies and independent terminal boundaries',async()=>{
+ const f=fixture();f.rows()[2]=formalRecord(f.rows()[2]);
+ const tools=(r:ReturnType<typeof f.assistant>)=>({...r,native:{...r.native,finish:'tool-calls',time:{created:r.createdAt,completed:r.createdAt+1}}});
+ const middle={...scope,rootId:'msg_C',anchorId:'msg_C_anchor'},last={...scope,rootId:'msg_B',anchorId:'msg_B_anchor'};
+ f.push(f.record('msg_C','user'),tools(f.assistant('msg_C_start','C','ses_childC')),formalRecord(f.assistant('msg_C_anchor','C explanation')),f.record('msg_C_idle','idle',{outcome:'succeeded'}));
+ f.push(f.report('msg_C_report','ses_childC'),formalRecord(f.assistant('msg_C_final','C supplement')));
+ // No idle: the next notification immediately starts another input frame.
+ f.push(f.report('msg_A_report','ses_childA'),tools(f.assistant('msg_A_check','Check A','ses_checkA')),formalRecord(f.assistant('msg_A_final','A complete explanation')));
+ f.push(f.record('msg_B','user'),tools(f.assistant('msg_B_read','Starting B')));
+ // A completion is consumed while B is in the middle of a confirmed tool round.
+ f.push(f.report('msg_A_check_report','ses_checkA'),tools(f.assistant('msg_B_start','B','ses_childB')),formalRecord(f.assistant('msg_B_anchor','B underway')),f.record('msg_B_idle','idle',{outcome:'succeeded'}));
+ f.push(f.report('msg_B_report','ses_childB'),formalRecord(f.assistant('msg_B_final','B findings')),f.record('msg_final_idle','idle',{outcome:'succeeded'}));f.active({});
+ const reader=new BackgroundRoundReader(),rounds=await reader.read(f.backend,[scope,middle,last]);
+ expect(rounds.map(r=>r.phase)).toEqual(['complete','complete','complete']);
+ expect(rounds[0]).toMatchObject({replyId:'msg_A_final',childIds:['ses_childA','ses_checkA'],finalAnswers:[{messageId:'msg_anchorA',text:'Working in background'},{messageId:'msg_A_final',text:'A complete explanation'}]});
+ expect(rounds[1]).toMatchObject({replyId:'msg_C_final',childIds:['ses_childC']});
+ expect(rounds[2]).toMatchObject({replyId:'msg_B_final',childIds:['ses_childB'],finalAnswers:[{messageId:'msg_B_anchor',text:'B underway'},{messageId:'msg_B_final',text:'B findings'}]});
+ expect(reader.messageRoot(scope.sessionId,'msg_A_check_report')).toBe(scope.rootId);
+ expect(reader.messageRoot(scope.sessionId,'msg_B_start')).toBe(last.rootId);
+ const cold=(await new BackgroundRoundReader().read(f.backend,[last]))[0];
+ expect(cold).toMatchObject({replyId:'msg_B_final',phase:'complete',childIds:['ses_childB']});
+});
