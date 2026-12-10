@@ -1,5 +1,10 @@
 # OpenCode GUI modularization architecture
 
+Background final insertion verifies native order only from its original visible user
+root onward. Earlier snapshot display order is an immutable prefix, not a reason to
+reject a later task's proven reply. The current-task suffix, unknown native records,
+hidden/reverted roots and backing-message conflicts retain their existing guards.
+
 Native foreground recovery uses execution reconciliation rather than the V1 finish
 scan. `V2InputOwnership` proves subagent notification ancestry from confirmed native
 dispatches; history and live notification routing share that proof. Unknown and

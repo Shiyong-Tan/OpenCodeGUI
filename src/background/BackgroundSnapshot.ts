@@ -51,12 +51,17 @@ export function retryBackgroundPublication(snapshot:unknown,round:BackgroundRoun
 }
 function replyPosition(timeline:string[],messages:SessionMessage[],round:BackgroundRound):number|undefined{
     const root={sessionId:round.sessionId,goalId:round.anchorId,id:round.replyId,text:round.text,createdAt:round.createdAt,orderedIds:round.orderedIds,genesis:false};
-    const position=goalRootPosition(timeline,root);if(position!==undefined)return position;
+    // A snapshot's earlier display order is authoritative. An unrelated historical
+    // continuation before this task cannot veto appending this task's proven final.
+    const start=timeline.indexOf(round.rootId);
+    if(start<0||round.orderedIds.indexOf(round.rootId)>=round.orderedIds.indexOf(round.replyId))return;
+    const suffix=timeline.slice(start);
+    const position=goalRootPosition(suffix,root);if(position!==undefined)return start+position;
     // Internal file cards have no native message identity. Preserve them in place
     // without treating a trailing card as an unknown native conversation suffix.
     const cards=new Set(messages.filter(m=>m.role==='system'&&m.meta?.kind==='changeList'&&m.id&&!m.id.startsWith('msg_')).map(m=>m.id!));
     if(!cards.size)return;
-    const nativeTimeline=timeline.filter(id=>!cards.has(id)),nativePosition=goalRootPosition(nativeTimeline,root);
+    const nativeTimeline=suffix.filter(id=>!cards.has(id)),nativePosition=goalRootPosition(nativeTimeline,root);
     if(nativePosition===undefined)return;
     return nativePosition<nativeTimeline.length?timeline.indexOf(nativeTimeline[nativePosition]):timeline.length;
 }

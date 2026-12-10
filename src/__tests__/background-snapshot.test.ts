@@ -8,6 +8,23 @@ const round:BackgroundRound={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anch
 const snapshot=()=>({sessionId:'ses_A',sessionData:{messages:[{id:'msg_A',role:'user',text:'Make PPT'},{id:'msg_anchorA',role:'assistant',text:'Working in background',meta:{isThinking:false}},
     {id:'msg_B',role:'user',text:'Another task'},{id:'msg_resultB',role:'assistant',text:'B final'}],segments:[{stableId:'unrelated-undo'}],meta:{timelineMessageIds:['msg_A','msg_anchorA','msg_B','msg_resultB']}}});
 
+test('an older display-order inversion cannot block a new final or reorder the authoritative prefix',()=>{
+    const base=snapshot(),prefix=[{id:'msg_old_later',role:'assistant',text:'Old display order'}, {id:'msg_old_earlier',role:'user',text:'Old prompt'}];
+    const old={...base,sessionData:{...base.sessionData,messages:[...prefix,...base.sessionData.messages],meta:{timelineMessageIds:[...prefix.map(m=>m.id),...base.sessionData.meta.timelineMessageIds]}}};
+    const final={...round,orderedIds:['msg_old_earlier','msg_old_later',...round.orderedIds]};
+    const next=applyBackgroundRound(old,final) as typeof old;
+    expect(next).not.toBe(old);
+    expect(next.sessionData.messages.slice(0,-1)).toEqual(old.sessionData.messages);
+    expect(next.sessionData.meta.timelineMessageIds).toEqual([...old.sessionData.meta.timelineMessageIds,round.replyId]);
+    expect(next.sessionData.segments).toBe(old.sessionData.segments);
+});
+
+test('order conflicts within the current task still reject publication',()=>{
+    const base=snapshot(),old={...base,sessionData:{...base.sessionData,meta:{timelineMessageIds:['msg_A','msg_B','msg_anchorA','msg_resultB']}}};
+    expect(applyBackgroundRound(old,round)).toBe(old);
+    expect(retryBackgroundPublication(old,round)).toBe(true);
+});
+
 test('a trailing changed-files card does not reject a verified background final or move existing messages',()=>{
     const base=snapshot(),card={id:'system:changeList:commitB',role:'system',text:'',meta:{kind:'changeList',files:['q15_maps.py']}};
     const old={...base,sessionData:{...base.sessionData,messages:[...base.sessionData.messages,card],meta:{timelineMessageIds:[...base.sessionData.meta.timelineMessageIds,card.id]}}};
