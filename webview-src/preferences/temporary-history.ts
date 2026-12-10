@@ -22,7 +22,7 @@ export class TemporaryHistory {
         const existing=this.records.get(next);if(!existing||r.closed)this.records.set(next,r);this.records.delete(old);
     }
     project<T extends Message>(sessionId:string,message:T,keep:boolean):T {
-        if(message.role!=='assistant'||message.meta?.isThinking!==true)return message;
+        if(message.role!=='assistant'||message.meta?.isThinking!==true||message.meta?.formalAnswerDisplay===true)return message;
         const r=this.records.get(this.key(sessionId,message.meta?.backgroundDisplay?'background:'+message.id:message.id));if(!r||r.closed||!r.phases.length)return message;
         const text=keep?r.phases.map(p=>p.text).join('\n\n'):r.phases.at(-1)!.text;
         return {...message,text,meta:{...message.meta,currentSegment:text,textSegments:[]}};

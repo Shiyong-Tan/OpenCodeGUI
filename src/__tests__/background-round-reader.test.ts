@@ -293,3 +293,22 @@ test('an admitted append waiting for delivery prevents completion even if the or
  f.push(f.record('msg_queued','user'),f.assistant('msg_followResult','Follow-up done'),f.record('msg_followIdle','idle',{outcome:'succeeded'}));
  expect((await reader.read(f.backend,[scope],new Map(),proof))[0]).toMatchObject({phase:'complete',replyId:'msg_followResult'});
 });
+
+function formalRecord(record:ReturnType<ReturnType<typeof fixture>['assistant']>){
+ return {...record,native:{...record.native,finish:'stop',time:{created:record.createdAt,completed:record.createdAt+1},content:(record.native.content as any[]).map(p=>p.type==='text'?{...p,native:{phase:'final_answer'}}:p)}};
+}
+test('formal answers accumulate by proven root through another prompt and survive reader reload',async()=>{
+ const f=fixture();f.rows()[2]=formalRecord(f.rows()[2]);const reader=new BackgroundRoundReader();
+ const initial=(await reader.read(f.backend,[scope]))[0];expect(initial.finalAnswers).toEqual([{messageId:'msg_anchorA',text:'Working in background'}]);
+ f.push(f.record('msg_B','user'),formalRecord(f.assistant('msg_B_answer','Foreign formal answer')),f.record('msg_B_idle','idle',{outcome:'succeeded'}));
+ f.push(f.report('msg_reportA','ses_childA'),f.assistant('msg_commentary','Temporary review'),formalRecord(f.assistant('msg_A_final','Physics supplement')),f.record('msg_A_idle','idle',{outcome:'succeeded'}));f.active({});
+ for(const r of [reader,new BackgroundRoundReader()]){
+  const final=(await r.read(f.backend,[scope]))[0];
+  expect(final).toMatchObject({text:'Physics supplement',phase:'complete',finalAnswers:[{messageId:'msg_anchorA',text:'Working in background'},{messageId:'msg_A_final',text:'Physics supplement'}]});
+ }
+});
+test('synchronous multiple final_answer records also produce a display receipt without child tasks',async()=>{
+ const f=fixture();f.rows().splice(1);f.push(formalRecord(f.assistant('msg_earlier','Main explanation')),formalRecord(f.assistant('msg_anchorA','Supplement')),f.record('msg_idle','idle',{outcome:'succeeded'}));f.active({});
+ const rounds=await new BackgroundRoundReader().read(f.backend,[scope]);
+ expect(rounds).toHaveLength(1);expect(rounds[0]).toMatchObject({phase:'complete',childIds:[],replyId:scope.anchorId,finalAnswers:[{messageId:'msg_earlier',text:'Main explanation'},{messageId:scope.anchorId,text:'Supplement'}]});
+});

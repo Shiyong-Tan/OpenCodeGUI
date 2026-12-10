@@ -98,3 +98,15 @@ test('background append receipt survives reload without replacing original messa
  expect((recordBackgroundAppend(after,receipt) as any).sessionData.messages[0].meta.appendedPrompts).toHaveLength(1);
  expect(()=>recordBackgroundAppend(base,{...receipt,rootId:'msg_foreign'})).toThrow('no longer visible');
 });
+
+test('formal answer receipts survive stale export/reload without changing canonical bodies or Undo state',()=>{
+ const base=snapshot(),combined={...round,finalAnswers:[{messageId:round.anchorId,text:'Main explanation'},{messageId:round.replyId,text:'PPT ready'}]};
+ const saved=applyBackgroundRound(base,combined) as any;
+ expect(saved.sessionData.messages.find((m:any)=>m.id===round.replyId).text).toBe(round.text);
+ const restored=preserveBackgroundRounds(JSON.parse(JSON.stringify(saved)),base) as any;
+ expect(restored.sessionData.meta.backgroundRounds[0].finalAnswers).toEqual(combined.finalAnswers);
+ expect(restored.sessionData.messages.find((m:any)=>m.id===round.anchorId)).toEqual(base.sessionData.messages[1]);
+ expect(restored.sessionData.segments).toEqual(base.sessionData.segments);
+ const hidden={...base,sessionData:{...base.sessionData,segments:[{memberMsgIds:[round.rootId,round.anchorId]}]}};
+ expect(applyBackgroundRound(hidden,combined)).toBe(hidden);
+});

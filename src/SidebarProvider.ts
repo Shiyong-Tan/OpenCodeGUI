@@ -685,8 +685,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             const background=await this.readBackgroundScopes([scope],new Map([[scope.anchorId,scope.rootId]]));
             const round=background.find(r=>r.anchorId===scope.anchorId);
             const complete=round?round.phase==='complete'||round.phase==='failed':await this.client.isNativePromptFinal(scope);
-            if(!complete||round?.replyId!==undefined&&round.replyId!==scope.anchorId||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope,!complete);
-            const awaitingDelivery=!!round&&round.replyId!==scope.anchorId;
+            if(!complete||round?.finalAnswers&&round.finalAnswers.length>1||round?.replyId!==undefined&&round.replyId!==scope.anchorId||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope,!complete);
+            const awaitingDelivery=!!round&&(round.replyId!==scope.anchorId||(round.finalAnswers?.length||0)>1);
             this.postPromptTaskStatus(scope,round?.phase==='failed'?'attention':complete&&!awaitingDelivery?'complete':round?'running':'attention',complete&&!awaitingDelivery);
         }
         catch(error) {await this.backgroundRounds.track(scope);this.postPromptTaskStatus(scope,'attention');this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`);}
@@ -4822,7 +4822,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=atomic-background-handoff-v14`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=phase-aware-final-answers-v15`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );

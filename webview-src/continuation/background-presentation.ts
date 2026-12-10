@@ -1,3 +1,4 @@
+import { finalAnswerDisplay } from '../../src/background/FinalAnswers';
 import { parseBackgroundScope, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
 import { applyBackgroundRound, backgroundAppendRoots } from '../../src/background/BackgroundSnapshot';
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,any>;[key:string]:unknown}
@@ -6,6 +7,9 @@ interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?
 export function discoverBackgroundScopes(sessionId:string,session:Session){
     const scopes=new Map<string,{sessionId:string;rootId:string;anchorId:string}>();
     const appendRoots=backgroundAppendRoots({sessionData:{messages:[...session.messagesById.values()]}});
+    // Older snapshots can retain a proven round without repeating parentID on
+    // its anchor. Use it as a read hint only; the native reader re-proves ownership.
+    for(const round of session.backgroundRounds||[])if(round.sessionId===sessionId&&visible(session,round))scopes.set(round.rootId,{sessionId,rootId:round.rootId,anchorId:round.anchorId});
     for(const id of session.timeline){
         const m=session.messagesById.get(id),parent=m?.meta?.parentID||m?.meta?.parentId||m?.meta?.parentClientMessageId,root=appendRoots.get(parent)||parent;
         if(m?.role!=='assistant'||m.meta?.isThinking||m.meta?.backgroundReply||!/^msg_[\w-]+$/.test(m.id)||typeof root!=='string'||!/^msg_[\w-]+$/.test(root)||
@@ -73,8 +77,9 @@ export function projectBackgroundMessage(session:Session,message:Message):Messag
         return Array.isArray(subagents)&&subagents.some(a=>background.has(a.agentSessionId||a.sessionId))?{...message,meta:{...message.meta,subagents:subagents.filter(a=>!background.has(a.agentSessionId||a.sessionId))}}:message;
     }
     const pending=round.phase!=='complete'&&round.phase!=='failed';
-    return {...message,text:round.text||message.text,meta:{...message.meta,isThinking:pending,
-        currentSegment:round.text||message.text||'',textSegments:[],
+    const displayText=finalAnswerDisplay(round)||message.text;
+    return {...message,text:displayText,meta:{...message.meta,formalAnswerDisplay:!!round.finalAnswers?.length,isThinking:pending,
+        currentSegment:displayText||'',textSegments:[],
         statusText:pending?(round.children.length?'Background tasks running':'Waiting for background results'):'',
         processingCompletedAt:round.completedAt,timeCompleted:round.completedAt,
         subagents:round.children.map(row=>({agentSessionId:row.sessionId,parentSessionId:round.sessionId,title:row.title,mode:row.agent,
@@ -83,5 +88,5 @@ export function projectBackgroundMessage(session:Session,message:Message):Messag
 }
 export function isBackgroundBacking(_session:Session,message:Message):boolean{
     const receipt=message.meta?.backgroundReply;
-    return typeof receipt?.anchorId==='string'&&typeof receipt?.rootId==='string'||(_session.backgroundRounds||[]).some(r=>r.replyId===message.id&&r.anchorId!==message.id);
+    return typeof receipt?.anchorId==='string'&&typeof receipt?.rootId==='string'||(_session.backgroundRounds||[]).some(r=>r.anchorId!==message.id&&(r.replyId===message.id||r.finalAnswers?.some(a=>a.messageId===message.id)));
 }

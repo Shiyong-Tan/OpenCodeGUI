@@ -94,3 +94,29 @@ test('an invalid or foreign handoff round cannot partially mutate a sealed bubbl
  expect(acceptForegroundHandoff('ses_A',f.s,anchor.id,{...working,round:{invalid:true}})).toBe(false);
  expect(JSON.stringify(anchor)).toBe(before);
 });
+
+test('multiple formal answers render together while raw final body, timeline and foreground stay independent',()=>{
+ const f=fixture(),anchor=f.s.messagesById.get('msg_anchorA')!,raw=anchor.text,other=f.s.messagesById.get('msg_replyB')!;
+ const final:BackgroundRound={...working,phase:'complete',replyId:'msg_resultA',parentId:'msg_reportA',text:'Supplement',completedAt:350,observedAt:400,version:'b'.repeat(64),orderedIds:[...working.orderedIds,'msg_reportA','msg_resultA'],children:[],finalAnswers:[{messageId:anchor.id,text:'Complete explanation'},{messageId:'msg_resultA',text:'Supplement'}]};
+ expect(acceptBackgroundRound('ses_A',f.s,final,f.write)).toBe(true);
+ expect(projectBackgroundMessage(f.s,anchor)).toMatchObject({text:'Complete explanation\n\nSupplement',meta:{isThinking:false}});
+ expect(f.s.messagesById.get('msg_resultA')!.text).toBe('Supplement');expect(anchor.text).toBe(raw);expect(projectBackgroundMessage(f.s,other)).toBe(other);
+ expect(acceptBackgroundRound('ses_A',f.s,final,f.write)).toBe(true);expect(f.write).toHaveBeenCalledTimes(1);
+ const restored=fixture();hydrateBackgroundRounds('ses_A',restored.s,JSON.parse(JSON.stringify(f.s.backgroundRounds)));
+ expect(projectBackgroundMessage(restored.s,restored.s.messagesById.get(anchor.id)!)).toMatchObject({text:'Complete explanation\n\nSupplement'});
+ expect(isBackgroundBacking(f.s,{id:'msg_resultA'})).toBe(true);
+});
+test('formal answer receipts reject duplicates, foreign IDs and inverted ordering',()=>{
+ const f=fixture(),anchor=f.s.messagesById.get('msg_anchorA')!;
+ for(const ids of [['msg_foreign'],['msg_anchorA','msg_anchorA'],['msg_B','msg_anchorA']]){
+  expect(()=>acceptBackgroundRound('ses_A',f.s,{...working,finalAnswers:ids.map(messageId=>({messageId,text:'formal'}))},f.write)).toThrow();
+ }
+ expect(projectBackgroundMessage(f.s,anchor)).toBe(anchor);
+});
+
+test('reload rechecks an old completed round even when the snapshot anchor has no parentID',()=>{
+ const f=fixture();f.s.backgroundRounds=[{...working,phase:'complete',completedAt:300}];
+ expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([{sessionId:'ses_A',rootId:working.rootId,anchorId:working.anchorId}]);
+ f.s.hiddenSet.add(working.rootId);expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([]);
+ f.s.hiddenSet.clear();expect(discoverBackgroundScopes('ses_B',f.s)).toEqual([]);
+});

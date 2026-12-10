@@ -1,9 +1,12 @@
+import type { FinalAnswer } from './FinalAnswers';
 import { parseGoalRuntime } from '../goal/GoalProtocol';
 import type { GoalActivity } from '../goal/GoalProtocol';
 export interface BackgroundScope { sessionId: string; rootId: string; anchorId: string; waitingReplyId?: string }
 export interface BackgroundRound extends BackgroundScope {
     observedAt: number; version: string; phase: 'working' | 'summarizing' | 'complete' | 'failed';
     replyId: string; parentId: string; text: string; createdAt: number; completedAt?: number; replySealed?: boolean;
+    finalAnswers?: FinalAnswer[];
+    replyPhase?: 'commentary' | 'final_answer';
     orderedIds: string[]; childIds: string[]; children: GoalActivity[];
 }
 const nativeId = (v: unknown, prefix: string) => typeof v === 'string' && new RegExp('^'+prefix+'[\\w-]{1,252}$').test(v);
@@ -22,6 +25,16 @@ export function parseBackgroundRound(value: unknown): BackgroundRound {
         r.children.some(c=>!r.childIds.includes(c.sessionId))||typeof r.version!=='string'||!/^[a-f0-9]{64}$/.test(r.version)||
         r.completedAt!==undefined&&(!Number.isFinite(r.completedAt)||r.completedAt<=0)||
         ['complete','failed'].includes(r.phase)&&r.completedAt===undefined)throw Error('Invalid background round');
+    if(r.replyPhase!==undefined&&!['commentary','final_answer'].includes(r.replyPhase))throw Error('Invalid reply phase');
+    if(r.finalAnswers!==undefined){
+        if(!Array.isArray(r.finalAnswers)||r.finalAnswers.length>4096)throw Error('Invalid final answers');
+        let position=r.orderedIds.indexOf(r.rootId);
+        for(const answer of r.finalAnswers){
+            const next=answer&&r.orderedIds.indexOf(answer.messageId);
+            if(!answer||!nativeId(answer.messageId,'msg_')||typeof answer.text!=='string'||!answer.text.trim()||next<=position||next>r.orderedIds.indexOf(r.replyId))throw Error('Invalid final answer ownership/order');
+            position=next;
+        }
+    }
     parseGoalRuntime({goalId:r.anchorId,observedAt:r.observedAt,available:true,parentRunning:false,children:r.children},r.anchorId,r.sessionId);
     if(r.orderedIds.indexOf(r.rootId)>=r.orderedIds.indexOf(r.anchorId)||r.orderedIds.indexOf(r.anchorId)>r.orderedIds.indexOf(r.replyId))throw Error('Invalid background reply order');
     return r;

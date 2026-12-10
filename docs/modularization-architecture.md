@@ -1,5 +1,20 @@
 # OpenCode GUI modularization architecture
 
+Native formal-answer presentation uses completed `content[].native.phase=final_answer`
+parts, grouped in native order only after BackgroundRoundReader proves their original
+prompt ownership. `BackgroundRound.finalAnswers` persists this display receipt while
+`text` and every backing message retain the latest raw canonical body. The same
+receipt supports synchronous multi-answer prompts without inventing child tasks.
+The projector combines distinct formal message IDs, replaces streaming updates by
+identity, and excludes completed commentary. Unknown-phase providers retain the
+legacy fallback. Temporary-history preferences cannot overwrite a proven formal
+projection. Visible saved background rounds also seed native rechecks when an older anchor
+lacks parentID; these are read hints, never ownership proof. Reload and stale
+exports preserve the receipt; hidden/reverted roots
+still reject it. Copy and quote use the same displayed text. No file rollback or
+Git ownership changes are introduced.
+
+
 Before `chatDone`, both normal and recovered finalization obtain a bounded native
 background handoff receipt for the captured user/assistant identity. The main turn
 still seals, but its first Webview render already projects pending child work.

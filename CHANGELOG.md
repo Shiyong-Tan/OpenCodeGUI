@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Preserve multiple native `final_answer` replies for one prompt in the original bubble, including background follow-ups. Keep commentary temporary, prevent duplicate stream updates, and preserve the combined display across reload without changing canonical messages or Undo ownership.
+
 - Check native background dependencies before sealing the visible reply, keeping pending or unconfirmed work visibly temporary while the composer remains available. Deliver the later final only after its original prompt snapshot accepts it.
 
 - Read only the current native execution window for final confirmation and message-ID upgrades; avoid unrelated recent-history ancestry scans and log finalization stage durations.

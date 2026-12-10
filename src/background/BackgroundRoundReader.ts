@@ -1,3 +1,4 @@
+import { finalAnswer, replyPhase } from './FinalAnswers';
 import { createHash } from 'crypto';
 import { BackendOperationError, type BackendMessage } from '../transport/protocol/BackendContract';
 import type { V2Backend } from '../transport/protocol/V2Backend';
@@ -136,9 +137,24 @@ export class BackgroundRoundReader {
             if(anchor?.kind==='assistant'&&anchor.native.finish==='stop'&&owners.get(anchor.id)===scope.rootId&&group?.children.size===0&&!pending(scope.rootId)){this.foregroundFinals.add(key);this.pendingScopes.delete(sessionId+':'+scope.rootId);}
         }
         while(this.foregroundFinals.size>256)this.foregroundFinals.delete(this.foregroundFinals.values().next().value!);
+        const answersFor=(root:string,replyId:string)=>records.slice(0,records.findIndex(r=>r.id===replyId)+1)
+            .filter(record=>owners.get(record.id)===root).flatMap(record=>{const answer=finalAnswer(record);return answer?[answer]:[];});
+        // A synchronous prompt can also emit several formal answers. Publish its
+        // display receipt through the same monitor, without inventing child work.
+        const foregroundRounds:BackgroundRound[]=[];
+        for(const scope of scopes){
+            const group=groups.get(scope.rootId),anchor=records.find(r=>r.id===scope.anchorId);
+            if(!group?.idle||group.latest?.id!==scope.anchorId||group.children.size||!anchor||!this.foregroundComplete(scope))continue;
+            const finalAnswers=answersFor(scope.rootId,scope.anchorId);if(finalAnswers.length<2)continue;
+            const text=textOf(anchor),phase=group.idle.outcome==='succeeded'?'complete':'failed';
+            foregroundRounds.push(parseBackgroundRound({...scope,phase,text,replyPhase:replyPhase(anchor),replyId:anchor.id,parentId:parents.get(anchor.id)||scope.rootId,
+                createdAt:anchor.createdAt,completedAt:group.idle.createdAt,observedAt:Date.now(),replySealed:true,
+                finalAnswers,orderedIds:records.map(r=>r.id),children:[],childIds:[],
+                version:createHash('sha256').update(JSON.stringify([scope,phase,text,finalAnswers,group.idle.id])).digest('hex')}));
+        }
         const childIds=[...new Set([...relevant].flatMap(root=>[...groups.get(root)!.children]))];
         if(childIds.length>128)throw Error('Background child bound exceeded');
-        if(!childIds.length&&!scopes.some(s=>completedLegacyRoots.has(s.rootId)))return [];
+        if(!childIds.length&&!scopes.some(s=>completedLegacyRoots.has(s.rootId)))return foregroundRounds;
         for(let i=0;i<childIds.length;i+=4)await Promise.all(childIds.slice(i,i+4).map(async id=>{
             const child=await backend.sessions.getSession(id);
             if(child.id!==id||child.parentId!==sessionId||directoryKey(child.location.directory)!==directoryKey(parent.location.directory))throw Error('Background child ancestry mismatch');
@@ -178,7 +194,7 @@ export class BackgroundRoundReader {
             if(!group.reported||!group.latest||scopes.some(s=>s.rootId===root&&(group.latest!.id===s.anchorId||group.latest!.id===s.waitingReplyId&&!group.forwarded)))return;
             return {at:Math.max(group.idle?.createdAt??group.finalBoundaryAt!,...dependencies.map(d=>d!.at)),failed:!!group.idle&&group.idle.outcome!=='succeeded'||dependencies.some(d=>d!.failed)};
         };
-        const result:BackgroundRound[]=[];
+        const result:BackgroundRound[]=[...foregroundRounds];
         for(const root of relevant){const key=sessionId+':'+root;if(completion(root))this.pendingRoots.delete(key);else this.pendingRoots.add(key);}
         for(const scope of scopes){
             const group=groups.get(scope.rootId),anchor=records.find(r=>r.id===scope.anchorId);
@@ -191,9 +207,9 @@ export class BackgroundRoundReader {
             const reply=alias?anchor:group.latest;
             const phase:BackgroundRound['phase']=closed?(closed.failed?'failed':'complete'):children.length||unresolved||group.links.size?'working':'summarizing';
             const rootKey=sessionId+':'+scope.rootId;if(closed){this.pendingRoots.delete(rootKey);this.pendingScopes.delete(rootKey);}else{this.pendingRoots.add(rootKey);this.pendingScopes.set(rootKey,scope);while(this.pendingScopes.size>256)this.pendingScopes.delete(this.pendingScopes.keys().next().value!);}
-            const text=textOf(reply),completedAt=closed?.at;
-            const version=createHash('sha256').update(JSON.stringify([scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,phase,children,completedAt,group.idle?.id,group.finalBoundaryAt])).digest('hex');
-            result.push(parseBackgroundRound({...scope,phase,text,replySealed:!!group.idle||group.finalBoundaryAt!==undefined,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
+            const text=textOf(reply),completedAt=closed?.at,finalAnswers=answersFor(scope.rootId,reply.id);
+            const version=createHash('sha256').update(JSON.stringify([scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,finalAnswers,replyPhase(reply),phase,children,completedAt,group.idle?.id,group.finalBoundaryAt])).digest('hex');
+            result.push(parseBackgroundRound({...scope,phase,text,replyPhase:replyPhase(reply),...(finalAnswers.length?{finalAnswers}:{}),replySealed:!!group.idle||group.finalBoundaryAt!==undefined,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
                 ...(completedAt?{completedAt}:{}),orderedIds:records.map(r=>r.id),childIds:ids,children,version}));
         }
         return result;

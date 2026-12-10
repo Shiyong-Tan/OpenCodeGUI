@@ -20,3 +20,9 @@ test('background display uses its independent generation and clears when its res
     const h=new TemporaryHistory(),m={...message(),meta:{isThinking:true,backgroundDisplay:{phase:'working'}}};h.finish('ses_A',m.id);h.record('ses_A','background:'+m.id,'late_reply','Background result');
     expect(h.project('ses_A',m,true).text).toBe('Background result');h.finish('ses_A','background:'+m.id);expect(h.project('ses_A',m,true)).toBe(m);
 });
+
+test.each([true,false])('temporary history preferences cannot overwrite phase-proven formal answers (keep=%s)',keep=>{
+ const h=new TemporaryHistory(),m={...message(),text:'Main explanation\n\nSupplement',meta:{isThinking:true,formalAnswerDisplay:true,backgroundDisplay:{phase:'working'}}};
+ h.record('ses_A','background:'+m.id,'native_last','Supplement');
+ expect(h.project('ses_A',m,keep)).toBe(m);
+});
