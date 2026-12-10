@@ -54,3 +54,20 @@ describe('ChangeListStore', () => {
         await expect(store.read('broken')).resolves.toEqual([]);
     });
 });
+
+test('concurrent prompt updates and Undo flags share one read-modify-write mailbox',async()=>{
+ const base=path.resolve('.lab/async-architecture-review');fs.mkdirSync(base,{recursive:true});const dir=fs.mkdtempSync(path.join(base,'lists-'));
+ const store=new ChangeListStore({getDataDir:()=>dir,getLegacyDir:()=>path.join(dir,'legacy'),ensureDir:async d=>{await fs.promises.mkdir(d,{recursive:true});},log:()=>{}});
+ const record=(id:string)=>({id,commitHead:id,commitBase:'base',files:[id+'.py'],anchorMessageId:'msg_'+id,createdAt:1});
+ let release:()=>void=()=>{};const gate=new Promise<void>(resolve=>release=resolve);
+ try{
+  const a=store.updateAtomic('ses_A',async rows=>{await gate;return [...rows,record('A')];});
+  const b=store.updateAtomic('ses_A',rows=>[...rows,record('B')]);
+  const undo=store.updateAtomic('ses_A',rows=>rows.map(r=>r.id==='A'?{...r,reverted:true}:r));
+  await expect(store.updateAtomic('ses_B',rows=>[...rows,record('C')])).resolves.toHaveLength(1);
+  release();await Promise.all([a,b,undo]);
+  expect(await store.read('ses_A')).toEqual([{...record('A'),reverted:true},record('B')]);
+  await expect(store.updateAtomic('ses_A',()=>{throw Error('failed update');})).rejects.toThrow('failed update');
+  await expect(store.updateAtomic('ses_A',rows=>[...rows,record('D')])).resolves.toHaveLength(3);
+ }finally{release();fs.rmSync(dir,{recursive:true,force:true});}
+});

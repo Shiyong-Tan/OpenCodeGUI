@@ -1,11 +1,11 @@
 import type { SessionMessage } from '../changes/ChangeListInjection';
 import { goalRootPosition } from '../goal/GoalRootProtocol';
-import { backgroundKey, supersedesBackgroundRound, parseBackgroundRound, type BackgroundRound, type BackgroundScope } from './BackgroundProtocol';
+import { backgroundKey, backgroundAnchorOwned, supersedesBackgroundRound, parseBackgroundRound, type BackgroundRound, type BackgroundScope } from './BackgroundProtocol';
 interface Snapshot {sessionId?:string;sessionData?:{messages?:SessionMessage[];segments?:unknown[];meta?:Record<string,unknown>}}
 export function visibleBackgroundAnchor(snapshot:unknown,scope:BackgroundScope):boolean{
     const doc=snapshot as Snapshot|null,data=doc?.sessionData;
     const root=data?.messages?.find(m=>m.id===scope.rootId),anchor=data?.messages?.find(m=>m.id===scope.anchorId);
-    return doc?.sessionId===scope.sessionId&&root?.role==='user'&&anchor?.role==='assistant'&&
+    return doc?.sessionId===scope.sessionId&&root?.role==='user'&&anchor?.role==='assistant'&&backgroundAnchorOwned(data?.messages||[],scope)&&
         [scope.rootId,scope.anchorId].every(id=>!JSON.stringify(data?.segments||[]).includes(JSON.stringify(id))&&
             (!Array.isArray(data?.meta?.timelineMessageIds)||data.meta.timelineMessageIds.includes(id))&&
             !(Array.isArray(data?.meta?.segmentBackingMessageIds)&&data.meta.segmentBackingMessageIds.includes(id)));
@@ -45,7 +45,7 @@ export function canonicalBackgroundAnchor(snapshot:unknown,scope:BackgroundScope
 export function retryBackgroundPublication(snapshot:unknown,round:BackgroundRound):boolean{
     const doc=snapshot as Snapshot|null,data=doc?.sessionData;
     const backing=data?.meta?.segmentBackingMessageIds;
-    return doc?.sessionId===round.sessionId&&[round.rootId,round.anchorId].every(id=>data?.messages?.some(m=>m.id===id))&&
+    return visibleBackgroundAnchor(snapshot,round)&&
         [round.rootId,round.anchorId,round.replyId].every(id=>
         !JSON.stringify(data?.segments||[]).includes(JSON.stringify(id))&&!(Array.isArray(backing)&&backing.includes(id)));
 }
@@ -67,7 +67,7 @@ function replyPosition(timeline:string[],messages:SessionMessage[],round:Backgro
 }
 export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound):unknown{
     const round=parseBackgroundRound(value),doc=snapshot as Snapshot|null,data=doc?.sessionData;
-    if(doc?.sessionId!==round.sessionId||!Array.isArray(data?.messages))return snapshot;
+    if(!visibleBackgroundAnchor(snapshot,round)||!Array.isArray(data?.messages))return snapshot;
     const timeline=Array.isArray(data.meta?.timelineMessageIds)?data.meta.timelineMessageIds as string[]:data.messages.map(m=>m.id!).filter(Boolean);
     if(![round.rootId,round.anchorId].every(id=>timeline.includes(id))||!data.messages.some(m=>m.id===round.rootId&&m.role==='user')||
         !data.messages.some(m=>m.id===round.anchorId&&m.role==='assistant')||[round.rootId,round.anchorId].some(id=>JSON.stringify(data.segments||[]).includes(JSON.stringify(id))))return snapshot;
@@ -77,6 +77,8 @@ export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound):unk
     let messages=data.messages,nextTimeline=timeline;
     const existing=messages.find(m=>m.id===round.replyId);
     if(round.completedAt&&round.replyId!==round.anchorId&&existing){
+        const receipt=existing.meta?.backgroundReply as {rootId?:string;anchorId?:string}|undefined;
+        if(receipt&&(receipt.rootId!==round.rootId||receipt.anchorId!==round.anchorId))return snapshot;
         if(existing.role!=='assistant'||existing.text!==round.text||existing.meta?.parentID&&![round.rootId,round.parentId].includes(String(existing.meta.parentID)))return snapshot;
         if(!existing.meta?.backgroundReply)messages=messages.map(m=>m===existing?{...m,meta:{...m.meta,backgroundReply:{anchorId:round.anchorId,rootId:round.rootId}}}:m);
     }

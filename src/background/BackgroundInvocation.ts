@@ -27,6 +27,10 @@ export function explicitBackgroundFollowup(tool:BackendTool,child:string):boolea
     return tool.name==='subagent'&&(state?.input as Record<string,unknown>|undefined)?.sessionID===child&&
         (state?.metadata as Record<string,unknown>|undefined)?.sessionID===child;
 }
+/** A confirmed follow-up joins pending work; it does not acquire the child's result owner. */
+export function retainsBackgroundInvocation(tool:BackendTool,previous:{rootId?:string;pending:boolean}|undefined,child:string):boolean {
+    return !!previous?.rootId&&previous.pending&&explicitBackgroundFollowup(tool,child);
+}
 /** A native continuation's source may precede the earliest requested user turn. */
 export function backgroundPrefixProven(records:readonly BackendMessage[], fromIndex=0):boolean {
     const known=new Set<string>();

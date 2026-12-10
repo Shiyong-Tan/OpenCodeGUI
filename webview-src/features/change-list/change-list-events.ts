@@ -32,8 +32,12 @@ export function createChangeListEventController(options: {
       ? message.anchorMessageId
       : '';
     const stableAnchorMessageId = anchorMessageId
-      ? (options.toStableMessageKey(session, anchorMessageId) || anchorMessageId)
+      ? (message.promptOwned===true?anchorMessageId:(options.toStableMessageKey(session, anchorMessageId) || anchorMessageId))
       : '';
+    const rootUserMessageId = message.rootUserMessageId || message.userMessageId || existing?.meta?.rootUserMessageId;
+    if (message.promptOwned===true && existing?.meta?.promptOwned===true &&
+        (anchorMessageId && existing.meta.anchorMessageId && anchorMessageId!==existing.meta.anchorMessageId ||
+         rootUserMessageId && existing.meta.rootUserMessageId && rootUserMessageId!==existing.meta.rootUserMessageId)) return false;
     const existingFiles = existing?.meta?.kind === 'changeList' && Array.isArray(existing.meta.files)
       ? existing.meta.files.filter((item: unknown): item is string => typeof item === 'string' && item.length > 0)
       : [];
@@ -52,12 +56,13 @@ export function createChangeListEventController(options: {
         scope: message.scope || 'turn',
         commitHead: commitHead || undefined,
         commitBase: commitBase || undefined,
-        reverted: message.reverted === true,
+        reverted: typeof message.reverted==='boolean'?message.reverted:existing?.meta?.reverted===true,
         statsByPath: filteredStats,
         sharedFiles: Array.isArray(message.sharedFiles)?message.sharedFiles.filter((path:unknown)=>typeof path==='string'&&fileSet.has(path)):[],
         unverifiedFiles:Array.isArray(message.unverifiedFiles)?message.unverifiedFiles.filter((path:unknown)=>typeof path==='string'&&fileSet.has(path)):[],
         settlementPending:message.settlementPending===true,
         promptOwned: message.promptOwned===true,
+        rootUserMessageId,
         anchorMessageId: anchorMessageId || existing?.meta?.anchorMessageId,
         stableAnchorMessageId: stableAnchorMessageId || existing?.meta?.stableAnchorMessageId,
       },

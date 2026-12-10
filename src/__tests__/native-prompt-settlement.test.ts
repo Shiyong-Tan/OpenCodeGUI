@@ -9,7 +9,8 @@ function fixture(){
     const active=jest.fn(async():Promise<Record<string,string>>=>({}));
     const backend={transport:{connection:{directory:root}},controls:{active,changedFiles:jest.fn(async()=>['a.py'])},sessions:{getSession:jest.fn(async()=>({location:{directory:root}}))}};
     client.protocolBinding={native:backend,isCurrent:()=>true};
-    client.backgroundReader.changeProof=()=>({records:[record('msg_A','user'),record('msg_anchorA','assistant')],owners:new Map([['msg_A','msg_A'],['msg_anchorA','msg_A']]),children:[]});
+    client.readBackgroundRounds=jest.fn(async()=>[]);
+    client.backgroundReader.changeProof=()=>({records:[record('msg_A','user'),record('msg_anchorA','assistant'),record('msg_finalA','assistant')],owners:new Map([['msg_A','msg_A'],['msg_anchorA','msg_A'],['msg_finalA','msg_A']]),children:[]});
     client.gitUndoAvailable=true;client.isSessionUndoEnabled=()=>true;
     client.buildValidatedAuthoritativeChangeSpecs=jest.fn(async(_s:string,_r:string,files:string[])=>files.map(path=>({type:'update',path})));
     const commitPromptChanges=jest.fn(async()=>({commitHash:'head-A',baseCommit:'base-A',touchedFiles:['a.py']}));
@@ -60,9 +61,28 @@ test('retiring a message during file discovery prevents later Git settlement',as
 
 test('unverified reused-child files never reach the exclusive commit specifications',async()=>{
  const f=fixture(),row=message({id:'msg_A',type:'user',time:{created:100}},'ses_parent');
- f.client.backgroundReader.changeProof=()=>({records:[row],owners:new Map([['msg_A','msg_A']]),children:[{childId:'ses_reused',rootId:'msg_A',ambiguous:true}]});
+ f.client.backgroundReader.changeProof=()=>({records:[row],owners:new Map([['msg_A','msg_A'],['msg_anchorA','msg_A'],['msg_finalA','msg_A']]),children:[{childId:'ses_reused',rootId:'msg_A',ambiguous:true}]});
  f.backend.sessions.getSession.mockResolvedValue({parentId:'ses_parent',location:{directory:'D:/workspace'}} as any);
  (f.backend.sessions as any).messages=async(id:string)=>({items:[message({id:'msg_child',type:'user',time:{created:100}},id)]});
  const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');expect(result).toMatchObject({files:['a.py'],unverified:['a.py'],shared:['a.py']});
  expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[],['a.py'],['msg_finalA']);
+});
+
+test('settlement after reload re-proves the original prompt without requiring another final publication',async()=>{
+ const f=fixture(),proof=f.client.backgroundReader.changeProof();let loaded=false;
+ f.client.backgroundReader.changeProof=()=>loaded?proof:undefined;
+ f.client.readBackgroundRounds=jest.fn(async()=>{loaded=true;return [];});
+ expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({commitHead:'head-A'});
+ expect(f.client.readBackgroundRounds).toHaveBeenCalledWith([f.scope],new Map([['msg_anchorA','msg_A']]));
+});
+test('a foreign reply cannot borrow a valid root for file settlement or Undo',async()=>{
+ const f=fixture();f.client.readBackgroundRounds=jest.fn(async()=>[]);
+ await expect(f.client.settleNativePromptChanges(f.scope,'msg_B_reply')).rejects.toThrow('ownership proof');
+ expect(f.commitPromptChanges).not.toHaveBeenCalled();
+});
+
+test('each deferred settlement refreshes conflicts even when the old proof still owns the reply',async()=>{
+ const f=fixture();f.client.isSessionUndoEnabled=()=>false;
+ await f.client.settleNativePromptChanges(f.scope,'msg_finalA');await f.client.settleNativePromptChanges(f.scope,'msg_finalA');
+ expect(f.client.readBackgroundRounds).toHaveBeenCalledTimes(2);
 });

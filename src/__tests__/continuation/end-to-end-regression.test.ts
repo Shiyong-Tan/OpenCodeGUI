@@ -509,6 +509,10 @@ describe('E2E Scenario 7: changelist dedup through current owner', () => {
             },
         ]);
         provider.writeChangeLists = jest.fn().mockResolvedValue(undefined);
+        provider.getChangeListStore = () => ({ updateAtomic: async (sessionId:string, update:any) => {
+            const next = await update(await provider.readChangeLists(sessionId));
+            await provider.writeChangeLists(sessionId, next); return next;
+        } });
 
         await provider.upsertChangeList('ses_e2e', {
             id: 'system:changeList:head2',

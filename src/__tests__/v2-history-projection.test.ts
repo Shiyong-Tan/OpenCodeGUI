@@ -123,3 +123,9 @@ test('an unknown report stays unowned without stealing a proven active tool fram
  expect(nativeInputRoots([user,busy,report,assistant]).has(report.id)).toBe(false);
  expect(result.messages.at(-1)!.info.parentID).toBe(user.id);
 });
+
+test('an explicit follow-up to a pending child keeps history on the original prompt, matching background ownership',()=>{
+ const other=native('msg_other','user',{text:'Check progress'});
+ const follow=native('msg_follow','assistant',{content:[{type:'tool',id:'follow',name:'subagent',state:{status:'completed',input:{sessionID:'ses_child'},metadata:{sessionID:'ses_child'}}}]});
+ expect(projectHistory('ses_A',[user,dispatch(),other,follow,report,assistant],false).messages.at(-1)!.info.parentID).toBe('msg_user');
+});

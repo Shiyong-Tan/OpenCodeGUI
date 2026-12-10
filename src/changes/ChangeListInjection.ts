@@ -64,6 +64,7 @@ function toChangeListMessage(record: ChangeListRecord, base?: SessionMessage): S
             settlementPending: record.settlementPending===true,
             promptOwned: record.promptOwned===true,
             anchorMessageId: record.anchorMessageId,
+            rootUserMessageId: record.rootUserMessageId || record.userMessageId,
         },
     };
 }

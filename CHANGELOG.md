@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Separate asynchronous reply delivery from file settlement so slow Git/diff work cannot block another prompt's final. Persist minimal settlement checkpoints across reload, enforce immutable prompt identity and forward-only reply order, refresh mutable native dispatch results, and align history/background child follow-up ownership.
+- Serialize changelist read/modify/write operations, preserve Undo flags during file refresh, retain original prompt anchors on reload, and release the repository mailbox when filesystem lock acquisition fails. Add interleaved prompt, snapshot/reload, file ownership and Undo/Restore regressions.
+
 - Keep a prompt?s execution owner when older subagent notifications arrive during its tool rounds. Complete background replies independently when native admission omits idle, and repair the specific older snapshot misattachments without changing message bodies or Undo state.
 
 - Preserve multiple native `final_answer` replies for one prompt in the original bubble, including background follow-ups. Keep commentary temporary, prevent duplicate stream updates, and preserve all answers across reload without changing canonical messages or Undo ownership. Show only the latest answer by default; slide the bubble down on hover to reveal a control for earlier answers, without leaving a permanent gap.

@@ -1,6 +1,6 @@
 import { continuesToolFrame } from './NativeFrameBoundary';
 import type { BackendMessage } from './BackendContract';
-import { backgroundChild, completedLegacyChild } from '../../background/BackgroundInvocation';
+import { backgroundChild, completedLegacyChild, retainsBackgroundInvocation } from '../../background/BackgroundInvocation';
 
 /** Read-only ancestry proof. A notification is owned only through a confirmed dispatch. */
 export function nativeInputRoots(records: readonly BackendMessage[]): ReadonlyMap<string, string> {
@@ -32,6 +32,7 @@ export function nativeInputRoots(records: readonly BackendMessage[]): ReadonlyMa
                 const child = backgroundChild(tool) || completed;
                 if (!child) continue;
                 const previous = children.get(child);
+                if(retainsBackgroundInvocation(tool,previous?{rootId:previous.root,pending:previous.pending}:undefined,child))continue;
                 const root = previous?.pending && previous.root !== owner ? undefined : owner;
                 children.set(child, { root, pending: !completed || !root });
             }

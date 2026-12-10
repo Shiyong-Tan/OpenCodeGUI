@@ -90,3 +90,17 @@ test('live readonly metadata is preserved without clearing undo segments or borr
  const h=createHarness();h.controller.handleDiffFileList('ses_A',{files:['related.py'],unverifiedFiles:['related.py','outside.py'],settlementPending:true,promptOwned:true,changeListId:'related-A',anchorMessageId:'msg_A'},'chat');
  expect(h.session.messagesById.get('related-A').meta).toMatchObject({unverifiedFiles:['related.py'],settlementPending:true,anchorMessageId:'msg_A'});expect(h.calls.discarded).toEqual([]);expect(h.calls.rendered.at(-1)).toEqual(['ses_A','diffFileList',{scroll:false}]);
 });
+
+test('a late file refresh cannot clear Undo state or retarget a prompt-owned card',()=>{
+ const h=createHarness(),original={promptOwned:true,changeListId:'list_A',anchorMessageId:'msg_A',rootUserMessageId:'msg_rootA',files:['a.ts'],commitHead:'head_A',reverted:true};
+ h.controller.handleDiffFileList('ses_A',original,'chat');
+ h.controller.handleDiffFileList('ses_A',{...original,reverted:undefined,files:['a.ts','b.ts']},'chat');
+ expect(h.session.messagesById.get('list_A').meta).toMatchObject({reverted:true,rootUserMessageId:'msg_rootA'});
+ const saved=h.session.messagesById.get('list_A');
+ expect(h.controller.handleDiffFileList('ses_A',{...original,rootUserMessageId:'msg_rootB',anchorMessageId:'msg_B'},'chat')).toBe(false);
+ expect(h.session.messagesById.get('list_A')).toBe(saved);
+});
+test('prompt-owned anchors bypass legacy continuation reparenting while legacy cards retain aliases',()=>{
+ const h=createHarness();h.controller.handleDiffFileList('ses_A',{promptOwned:true,changeListId:'explicit',anchorMessageId:'tmp:assistant',files:['a.ts']},'chat');
+ expect(h.calls.placed).toEqual([['explicit','tmp:assistant','diffFileList']]);
+});

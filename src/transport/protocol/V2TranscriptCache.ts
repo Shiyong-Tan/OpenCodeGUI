@@ -1,3 +1,4 @@
+import { stableTranscriptPrefixEnd } from './NativeTranscriptBoundary';
 import { BackendOperationError, type BackendMessage } from './BackendContract';
 import type { V2SessionAdapter } from './V2SessionAdapter';
 
@@ -66,14 +67,7 @@ export class V2TranscriptCache {
         throw new BackendOperationError('invalid_response', 'V2 transcript pagination bound');
     }
     private remember(session: string, records: BackendMessage[], old?: Prefix): void {
-        let end = -1;
-        for (let index = 0; index < records.length; index++) {
-            const record = records[index];
-            const time = record.native?.time as Record<string, unknown> | undefined;
-            if (record.kind === 'assistant' && (typeof time?.completed !== 'number' ||
-                record.tools.some(tool => tool.status === 'running' || tool.status === 'streaming'))) break;
-            if (record.kind === 'idle' && record.outcome) end = index;
-        }
+        const end = stableTranscriptPrefixEnd(records);
         this.prefixes.delete(session);
         if (end < 0) return;
         const prefix = records.slice(0, end + 1);

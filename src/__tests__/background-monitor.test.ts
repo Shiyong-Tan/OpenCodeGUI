@@ -119,3 +119,44 @@ test('an unproven pending round is retained across empty observations instead of
  expect(settleScope).not.toHaveBeenCalled();expect(f.host.save.mock.calls.at(-1)![0]).toMatchObject([{scope,pending:true}]);
  f.host.read.mockResolvedValue([round()]);await f.monitor.tick();expect(f.host.publish).toHaveBeenCalled();f.monitor.dispose();
 });
+
+test('published terminal receipt is a separate durable settlement checkpoint when later reads are missing',async()=>{
+ const f=fixture(),settle=jest.fn(async()=>false);Object.assign(f.host,{settle});
+ await f.monitor.track(scope);f.host.read.mockResolvedValue([round('complete')]);await f.monitor.tick();
+ const saved=f.host.save.mock.calls.at(-1)![0];f.monitor.dispose();
+ const g=fixture(saved),settleAfterReload=jest.fn(async()=>true);Object.assign(g.host,{settle:settleAfterReload});
+ g.host.read.mockResolvedValue([]);await g.monitor.tick();
+ expect(settleAfterReload).toHaveBeenCalledWith({...scope,replyId:'msg_result'});
+ expect(g.host.notify).not.toHaveBeenCalled();expect(g.monitor.hasSession(scope.sessionId)).toBe(false);g.monitor.dispose();
+});
+
+test('a reader returning a different root for a tracked anchor cannot publish or settle it',async()=>{
+ const f=fixture();await f.monitor.track(scope);f.host.read.mockResolvedValue([{...round('complete'),rootId:'msg_other'}]);await f.monitor.tick();
+ expect(f.host.publish).not.toHaveBeenCalled();expect(f.host.notify).not.toHaveBeenCalled();expect(f.monitor.hasSession(scope.sessionId)).toBe(true);f.monitor.dispose();
+});
+
+test('slow file settlement cannot prevent a newer prompt in the same session from publishing its final',async()=>{
+ const f=fixture(),other={...scope,rootId:'msg_B',anchorId:'msg_anchorB'};
+ let release:()=>void=()=>{},entered:()=>void=()=>{};
+ const gate=new Promise<void>(resolve=>release=resolve),ready=new Promise<void>(resolve=>entered=resolve);
+ const settle=jest.fn(async(r:{rootId:string})=>{if(r.rootId===scope.rootId){entered();await gate;}return true;});Object.assign(f.host,{settle});
+ await f.monitor.track(scope);f.host.read.mockResolvedValue([round('complete')]);const first=f.monitor.tick();
+ await ready;
+ try{
+  await f.monitor.track(other);f.host.read.mockResolvedValue([{...round('complete'),...other,replyId:'msg_resultB'}]);
+  const second=f.monitor.tick();await Promise.resolve();await Promise.resolve();
+  release();await second;
+  expect(f.host.publish).toHaveBeenCalledWith(expect.objectContaining({rootId:'msg_B',phase:'complete'}));
+ }finally{release();await first;f.monitor.dispose();}
+});
+
+test('a slow observation in session A does not block publication in independent session B',async()=>{
+ const f=fixture(),other={sessionId:'ses_B',rootId:'msg_B',anchorId:'msg_anchorB'};
+ let release:()=>void=()=>{};const gate=new Promise<void>(resolve=>release=resolve);
+ (f.host.read as jest.Mock).mockImplementation(async(scopes:typeof scope[])=>{if(scopes[0].sessionId===scope.sessionId){await gate;return [round()];}return [{...round('complete'),...other,replyId:'msg_resultB'}];});
+ await f.monitor.track(scope);await f.monitor.track(other);const work=f.monitor.tick();
+ try{
+  for(let i=0;i<30&&!f.host.publish.mock.calls.some(([r])=>r.sessionId==='ses_B');i++)await Promise.resolve();
+  expect(f.host.publish).toHaveBeenCalledWith(expect.objectContaining({sessionId:'ses_B',phase:'complete'}));
+ }finally{release();await work;f.monitor.dispose();}
+});

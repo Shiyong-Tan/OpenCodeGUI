@@ -110,3 +110,16 @@ test('formal answer receipts survive stale export/reload without changing canoni
  const hidden={...base,sessionData:{...base.sessionData,segments:[{memberMsgIds:[round.rootId,round.anchorId]}]}};
  expect(applyBackgroundRound(hidden,combined)).toBe(hidden);
 });
+
+test('later observation cannot retarget one anchor to another root or move its native reply backwards',()=>{
+ const original=applyBackgroundRound(snapshot(),round);
+ expect(applyBackgroundRound(original,{...round,rootId:'msg_B',orderedIds:['msg_B',round.anchorId,round.replyId],observedAt:600,version:'b'.repeat(64)})).toBe(original);
+ expect(applyBackgroundRound(original,{...round,replyId:round.anchorId,text:'Old waiting text',observedAt:600,version:'c'.repeat(64)})).toBe(original);
+});
+
+test('segment backing fences and an explicit foreign parent block both working and terminal projections',()=>{
+ for(const variant of [
+  {...snapshot(),sessionData:{...snapshot().sessionData,meta:{...snapshot().sessionData.meta,segmentBackingMessageIds:[round.anchorId]}}},
+  {...snapshot(),sessionData:{...snapshot().sessionData,messages:snapshot().sessionData.messages.map(m=>m.id===round.anchorId?{...m,meta:{parentID:'msg_B'}}:m)}}
+ ])expect(applyBackgroundRound(variant,round)).toBe(variant);
+});

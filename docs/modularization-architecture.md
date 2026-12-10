@@ -1,5 +1,12 @@
 # OpenCode GUI modularization architecture
 
+The implemented async ownership, publication and recovery boundaries are documented in
+[Asynchronous prompt architecture](asynchronous-prompt-architecture.md). Delivery and
+file settlement now use independent mailboxes; native reads and file-card mutations
+serialize under their own session owners. Both native caches share stable-prefix
+proof, and snapshot/Webview acceptance shares immutable prompt identity and native
+reply ordering. Failed repository lock admission releases its waiting mailbox.
+
 Native notification ownership and execution ownership are distinct. A verified child
 report keeps its original dispatch root, but when inserted between a confirmed
 `tool-calls` frame and its continuation it cannot replace that frame's admitted

@@ -3076,10 +3076,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         }
     }
 
-    private async writeChangeLists(sessionId: string, records: ChangeListRecord[]): Promise<void> {
-        await this.getChangeListStore().write(sessionId, records);
-    }
-
     private async writeCanceledTurns(sessionId: string, records: CanceledTurnRecord[]): Promise<void> {
         const dir = this.getCanceledTurnsDir();
         await this.ensureDir(dir);
@@ -3247,29 +3243,29 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             ...record,
             anchorMessageId: resolvedAnchorMessageId || record.anchorMessageId
         };
-        const records = await this.readChangeLists(sessionId);
-        const idx = records.findIndex((item) => item.id === nextRecord.id);
-        if (idx === -1) {
-            records.push(nextRecord);
-        } else {
-            const existing = records[idx];
-            const existingResolvedAnchorMessageId = await this.resolveCurrentVisibleOwnerMessageId(sessionId, existing.anchorMessageId);
-            records[idx] = {
-                ...existing,
-                ...nextRecord,
-                anchorMessageId: nextRecord.anchorMessageId || existingResolvedAnchorMessageId || existing.anchorMessageId
-            };
-        }
-        const recordsToWrite = options.preserveAuthoritativeFiles
-            ? records
-            : await this.collapseOwnerChangeLists(
-                sessionId,
-                records,
-                nextRecord.anchorMessageId,
-                nextRecord
-            );
-        await this.writeChangeLists(sessionId, recordsToWrite);
-        const persisted = await this.readChangeLists(sessionId);
+        const persisted = await this.getChangeListStore().updateAtomic(sessionId, async records => {
+            const idx = records.findIndex((item) => item.id === nextRecord.id);
+            if (idx === -1) {
+                records.push(nextRecord);
+            } else {
+                const existing = records[idx];
+                const existingResolvedAnchorMessageId = await this.resolveCurrentVisibleOwnerMessageId(sessionId, existing.anchorMessageId);
+                records[idx] = {
+                    ...existing,
+                    ...nextRecord,
+                    anchorMessageId: nextRecord.anchorMessageId || existingResolvedAnchorMessageId || existing.anchorMessageId
+                };
+            }
+            const recordsToWrite = options.preserveAuthoritativeFiles
+                ? records
+                : await this.collapseOwnerChangeLists(
+                    sessionId,
+                    records,
+                    nextRecord.anchorMessageId,
+                    nextRecord
+                );
+            return recordsToWrite;
+        });
         const persistedHit = persisted.some((item) => item.id === nextRecord.id);
         this.uiDebugChannel.appendLine(
             `[EXT][CHANGELIST_UPSERT] sessionId=${sessionId} id=${nextRecord.id} commitHead=${nextRecord.commitHead} persisted=${persistedHit} total=${persisted.length}`
@@ -3290,19 +3286,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
     private async setChangeListReverted(sessionId: string, commitHead: string, reverted: boolean, webview: vscode.Webview): Promise<void> {
         if (!sessionId || !commitHead) return;
-        const records = await this.readChangeLists(sessionId);
-        let updated = false;
-        for (const record of records) {
-            if (record.commitHead === commitHead) {
-                if (record.reverted !== reverted) {
-                    record.reverted = reverted;
-                    updated = true;
-                }
-            }
-        }
-        if (updated) {
-            await this.writeChangeLists(sessionId, records);
-        }
+        await this.getChangeListStore().updateAtomic(sessionId, records => records.map(record =>
+            record.commitHead === commitHead ? { ...record, reverted } : record));
         webview.postMessage({ type: 'changeListUpdate', sessionId, commitHead, reverted });
     }
 
@@ -4846,7 +4831,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=folded-previous-answers-v17`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=isolated-prompt-mailboxes-v18`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );

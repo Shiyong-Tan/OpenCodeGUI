@@ -1,6 +1,6 @@
 import { applyBackgroundRootRepair, type BackgroundRootRepair } from '../../src/background/BackgroundRootRepair';
 import { finalAnswerPresentation } from '../../src/background/FinalAnswers';
-import { parseBackgroundScope, supersedesBackgroundRound, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
+import { backgroundAnchorOwned, parseBackgroundScope, supersedesBackgroundRound, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
 import { applyBackgroundRound, backgroundAppendRoots } from '../../src/background/BackgroundSnapshot';
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,any>;[key:string]:unknown}
 interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;segmentsByNoticeKey?:Map<string,unknown>;backgroundRounds?:BackgroundRound[]}
@@ -19,7 +19,7 @@ export function discoverBackgroundScopes(sessionId:string,session:Session){
     }
     return [...scopes.values()].slice(-32);
 }
-const visible=(s:Session,r:BackgroundRound)=>[r.rootId,r.anchorId].every(id=>s.timeline.includes(id)&&!s.hiddenSet?.has(id))&&s.messagesById.get(r.rootId)?.role==='user'&&s.messagesById.get(r.anchorId)?.role==='assistant';
+const visible=(s:Session,r:BackgroundRound)=>[r.rootId,r.anchorId].every(id=>s.timeline.includes(id)&&!s.hiddenSet?.has(id))&&s.messagesById.get(r.rootId)?.role==='user'&&s.messagesById.get(r.anchorId)?.role==='assistant'&&backgroundAnchorOwned([...s.messagesById.values()],r);
 /** Applied within chatDone, before its first render. This does not reopen the turn. */
 export function acceptForegroundHandoff(sessionId:string,session:Session,anchorId:string,value:unknown):boolean{
     try {

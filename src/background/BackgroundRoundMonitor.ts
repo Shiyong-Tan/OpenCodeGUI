@@ -1,93 +1,116 @@
-import { backgroundKey, parseBackgroundScope, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
-interface Checkpoint { scope:BackgroundScope; version?:string; pending:boolean; notified?:string; observed?:boolean; anchorVerified?:boolean }
+import { backgroundKey, sameBackgroundScope, parseBackgroundScope, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
+export type BackgroundSettlement = BackgroundScope & {replyId?:string};
+interface Checkpoint {
+    scope:BackgroundScope; version?:string; pending:boolean; notified?:string; observed?:boolean; anchorVerified?:boolean;
+    settlement?:{replyId?:string};
+}
 export interface BackgroundMonitorHost {
     read(scopes:BackgroundScope[],canonicalAnchors?:ReadonlyMap<string,string>):Promise<BackgroundRound[]>;
     isFinal?(scope:BackgroundScope):Promise<boolean>;
     publish(round:BackgroundRound):Promise<boolean|'unread'|'retry'>;
     load():unknown; save(value:Checkpoint[]):Promise<void>;
     notify(round:BackgroundRound):void;
-    settle?(round:BackgroundRound):Promise<boolean>;
-    settleScope?(scope:BackgroundScope):Promise<boolean>;
+    settle?(round:BackgroundSettlement):Promise<boolean>;
+    settleScope?(scope:BackgroundSettlement):Promise<boolean>;
     log(message:string):void;
 }
-/** Workspace-scoped read monitor. Independent of composer and foreground turn ownership. */
+/** Delivery and file settlement have separate mailboxes. Neither owns the composer. */
 export class BackgroundRoundMonitor {
     private readonly entries=new Map<string,Checkpoint>();
+    private readonly deliveries=new Map<string,Promise<Map<string,BackgroundRound>>>();
+    private readonly settlements=new Map<string,Promise<void>>();
     private timer:ReturnType<typeof setTimeout>|undefined;
     private saveTail:Promise<void>=Promise.resolve();
     private readonly errors=new Map<string,string>();
     private readonly blocked=new Map<string,string>();
-    private running=false;private disposed=false;
+    private disposed=false;
     constructor(private readonly host:BackgroundMonitorHost){
         const stored=host.load();if(Array.isArray(stored))for(const v of stored.slice(-32))try{
-            const scope=parseBackgroundScope(v.scope);this.entries.set(backgroundKey(scope),{scope,pending:v.pending===true,notified:typeof v.notified==='string'?v.notified:undefined,
-                observed:v.observed===true||typeof v.version==='string'&&/^[a-f0-9]{64}$/.test(v.version),anchorVerified:v.anchorVerified===true||v.pending===true});
-        }catch{/* Restore routing hints only; reads must re-prove native ownership. */}
+            const scope=parseBackgroundScope(v.scope);
+            const settlement=v.settlement?{replyId:v.settlement.replyId===undefined?undefined:parseBackgroundScope({...scope,waitingReplyId:v.settlement.replyId}).waitingReplyId}:undefined;
+            this.entries.set(backgroundKey(scope),{scope,pending:v.pending===true,notified:typeof v.notified==='string'?v.notified:undefined,
+                observed:v.observed===true||typeof v.version==='string'&&/^[a-f0-9]{64}$/.test(v.version),anchorVerified:v.anchorVerified===true||v.pending===true,settlement});
+        }catch{/* Checkpoints are routing hints, not native ownership proof. */}
         if(this.entries.size)this.schedule();
     }
     async track(scope:BackgroundScope,pending=true):Promise<void>{
-        scope=parseBackgroundScope(scope);const key=backgroundKey(scope);
-        if(this.entries.has(key))return;
+        scope=parseBackgroundScope(scope);const key=backgroundKey(scope),previous=this.entries.get(key);
+        if(previous){if(!sameBackgroundScope(previous.scope,scope))throw Error('Background anchor already belongs to another prompt');return;}
         if(this.entries.size>=32){this.host.log('EXT: background.track.blocked | reason=capacity');return;}
         this.entries.set(key,{scope,pending,anchorVerified:pending});try{await this.persist();}finally{this.schedule(0);}
     }
     hasSession(sessionId:string){return [...this.entries.values()].some(e=>e.scope.sessionId===sessionId);}
     private schedule(delay=3000){if(this.disposed||this.timer)return;this.timer=setTimeout(()=>{this.timer=undefined;void this.tick();},delay);this.timer.unref?.();}
     async tick():Promise<void>{
-        if(this.running||this.disposed)return;this.running=true;
+        if(this.disposed)return;
+        const jobs:Promise<void>[]=[];
+        for(const sessionId of new Set([...this.entries.values()].map(e=>e.scope.sessionId))){
+            if(this.deliveries.has(sessionId))continue;
+            const job=this.deliver(sessionId);
+            this.deliveries.set(sessionId,job);
+            jobs.push(job.then(rounds=>this.settleSession(sessionId,rounds)).finally(()=>{if(this.entries.size)this.schedule();}));
+            void job.finally(()=>{if(this.deliveries.get(sessionId)===job)this.deliveries.delete(sessionId);if(this.entries.size)this.schedule();}).catch(()=>undefined);
+        }
+        await Promise.allSettled(jobs);
+    }
+    private async deliver(sessionId:string):Promise<Map<string,BackgroundRound>>{
+        const published=new Map<string,BackgroundRound>();
+        const entries=[...this.entries.values()].filter(e=>e.scope.sessionId===sessionId&&!e.settlement);
+        if(!entries.length||this.disposed)return published;
         try{
-            const sessions=[...new Set([...this.entries.values()].map(e=>e.scope.sessionId))];
-            for(const sessionId of sessions){
-                if(this.disposed)return;
-                const entries=[...this.entries.values()].filter(e=>e.scope.sessionId===sessionId);
+            const anchors=new Map(entries.filter(e=>e.anchorVerified).map(e=>[e.scope.anchorId,e.scope.rootId]));
+            const rounds=await this.host.read(entries.map(e=>e.scope),anchors);if(this.disposed)return published;this.errors.delete(sessionId);
+            for(const entry of entries){
+                const key=backgroundKey(entry.scope),round=rounds.find(r=>sameBackgroundScope(r,entry.scope));
                 try{
-                    const anchors=new Map(entries.filter(e=>e.anchorVerified).map(e=>[e.scope.anchorId,e.scope.rootId]));
-                    const rounds=await this.host.read(entries.map(e=>e.scope),anchors);if(this.disposed)return;this.errors.delete(sessionId);
-                    const settlements:Array<{entry:Checkpoint;round?:BackgroundRound}>=[];
-                    for(const entry of entries){
-                        const key=backgroundKey(entry.scope),round=rounds.find(r=>backgroundKey(r)===key);
-                        try{
-                        if(!round){
-                            if(entry.observed||entry.pending&&!await this.host.isFinal?.(entry.scope)){this.defer(key,sessionId,entry.observed?'previously-observed-round-missing':'pending-round-not-yet-proven');continue;}
-                            settlements.push({entry});continue;
-                        }
-                        const complete=round.phase==='complete'||round.phase==='failed';
-                        let unread=false;
-                        if(entry.version!==round.version){
-                            const published=await this.host.publish(round);unread=published==='unread';
-                            if(published==='retry'){entry.observed=true;this.defer(key,sessionId,'snapshot-publication-deferred');continue;}
-                            if(!published) {this.entries.delete(key);continue;}
-                            this.blocked.delete(key);entry.observed=true;entry.anchorVerified=true;
-                            if(this.disposed)return;
-                            this.host.log(`EXT: background.round | sessionId=${sessionId} | anchorId=${round.anchorId} | replyId=${round.replyId} | phase=${round.phase}`);
-                            entry.version=round.version;
-                        }
-                        if(complete){
-                            // Rendering can finish immediately; file provenance may
-                            // need to wait until other workspace writers are idle.
-                            // A follow-up-only bubble closes with its original sealed
-                            // reply; only the result-owning bubble announces new output.
-                            if(round.replyId!==round.anchorId&&(entry.pending||unread)&&entry.notified!==round.version){entry.notified=round.version;await this.persist();if(!this.disposed)this.host.notify(round);}
-                            settlements.push({entry,round});
-                        }else {entry.pending=true;if(round.children.length&&round.replySealed)entry.scope={...entry.scope,waitingReplyId:round.replyId};}
-                        this.errors.delete('delivery:'+key);
-                        }catch(error){this.entryFailure(key,sessionId,'delivery',error);}
+                    if(!round){
+                        if(entry.observed||entry.pending&&!await this.host.isFinal?.(entry.scope)){this.defer(key,sessionId,entry.observed?'previously-observed-round-missing':'pending-round-not-yet-proven');continue;}
+                        entry.settlement={};continue;
                     }
-                    // Publish EVERY task result before any Git/diff settlement.
-                    // One old task's file failure must not suppress newer finals.
-                    await this.persist();
-                    for(const {entry,round} of settlements){
-                        if(this.disposed)return;const key=backgroundKey(entry.scope);
-                        try{
-                            const done=round?(!this.host.settle||await this.host.settle(round)):(!this.host.settleScope||await this.host.settleScope(entry.scope));
-                            if(done){this.entries.delete(key);this.blocked.delete(key);}
-                            this.errors.delete('settlement:'+key);
-                        }catch(error){this.entryFailure(key,sessionId,'settlement',error);}
+                    const complete=round.phase==='complete'||round.phase==='failed';let unread=false;
+                    if(entry.version!==round.version){
+                        const accepted=await this.host.publish(round);unread=accepted==='unread';
+                        if(accepted==='retry'){entry.observed=true;this.defer(key,sessionId,'snapshot-publication-deferred');continue;}
+                        if(!accepted){this.entries.delete(key);continue;}
+                        this.blocked.delete(key);entry.observed=true;entry.anchorVerified=true;
+                        if(this.disposed)return published;
+                        this.host.log(`EXT: background.round | sessionId=${sessionId} | anchorId=${round.anchorId} | replyId=${round.replyId} | phase=${round.phase}`);
+                        entry.version=round.version;
                     }
-                    await this.persist();
-                }catch(e){const error=String(e);if(this.errors.get(sessionId)!==error){this.errors.set(sessionId,error);this.host.log(`EXT: background.read.failed | sessionId=${sessionId} | error=${error}`);}}
+                    if(complete){
+                        // This checkpoint is written only AFTER snapshot acceptance.
+                        // It cannot reopen delivery or depend on a later native read.
+                        entry.settlement={replyId:round.replyId};published.set(key,round);
+                        if(round.replyId!==round.anchorId&&(entry.pending||unread)&&entry.notified!==round.version){entry.notified=round.version;await this.persist();if(!this.disposed)this.host.notify(round);}
+                    }else{entry.pending=true;if(round.children.length&&round.replySealed)entry.scope={...entry.scope,waitingReplyId:round.replyId};}
+                    this.errors.delete('delivery:'+key);
+                }catch(error){this.entryFailure(key,sessionId,'delivery',error);}
             }
-        }finally{this.running=false;if(this.entries.size)this.schedule();}
+            await this.persist();
+        }catch(error){const value=String(error);if(this.errors.get(sessionId)!==value){this.errors.set(sessionId,value);this.host.log(`EXT: background.read.failed | sessionId=${sessionId} | error=${value}`);}}
+        return published;
+    }
+    private async settleSession(sessionId:string,rounds:Map<string,BackgroundRound>):Promise<void>{
+        const jobs:Promise<void>[]=[];
+        for(const entry of this.entries.values()){
+            if(this.disposed)return;
+            if(entry.scope.sessionId!==sessionId||!entry.settlement)continue;
+            const key=backgroundKey(entry.scope);if(this.settlements.has(key))continue;
+            const job=(async()=>{
+                try{
+                    const round=rounds.get(key),checkpoint={...entry.scope,...entry.settlement};
+                    const done=round?(!this.host.settle||await this.host.settle(round)):
+                        this.host.settleScope?await this.host.settleScope(checkpoint):(!this.host.settle||await this.host.settle(checkpoint));
+                    if(this.disposed)return;
+                    if(done&&this.entries.get(key)===entry){this.entries.delete(key);this.blocked.delete(key);}
+                    this.errors.delete('settlement:'+key);
+                    await this.persist();
+                }catch(error){this.entryFailure(key,sessionId,'settlement',error);}
+            })();
+            this.settlements.set(key,job);jobs.push(job);
+            void job.finally(()=>{if(this.settlements.get(key)===job)this.settlements.delete(key);}).catch(()=>undefined);
+        }
+        await Promise.allSettled(jobs);
     }
     private persist(){const value=[...this.entries.values()].map(e=>({...e,scope:{...e.scope}}));const write=this.saveTail.catch(()=>undefined).then(()=>this.host.save(value));this.saveTail=write;return write;}
     private defer(key:string,sessionId:string,reason:string){if(this.blocked.get(key)===reason)return;this.blocked.set(key,reason);this.host.log(`EXT: background.delivery.deferred | sessionId=${sessionId} | scope=${key} | reason=${reason}`);}

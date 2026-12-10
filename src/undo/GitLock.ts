@@ -185,16 +185,18 @@ export class RepoLockManager {
         const next = new Promise<void>((resolve) => {
             releaseQueue = resolve;
         });
-        this.queues.set(repoId, prev.then(() => next));
+        const queued = prev.then(() => next);
+        this.queues.set(repoId, queued);
         await prev;
 
         const lockPath = path.join(repo.gitDir, '.lock');
         logger(`repoLock.acquire | repoId=${repoId} queueLen=${currentSize}`);
-        const handle = await acquireFileLock(lockPath, { logger, repoId });
+        let handle: LockHandle | undefined;
         try {
+            handle = await acquireFileLock(lockPath, { logger, repoId });
             return await fn();
         } finally {
-            await releaseFileLock(handle);
+            if (handle) await releaseFileLock(handle);
             releaseQueue();
             const updatedSize = (this.queueSizes.get(repoId) || 1) - 1;
             if (updatedSize <= 0) {
@@ -202,7 +204,7 @@ export class RepoLockManager {
             } else {
                 this.queueSizes.set(repoId, updatedSize);
             }
-            if (this.queues.get(repoId) === next) {
+            if (this.queues.get(repoId) === queued) {
                 this.queues.delete(repoId);
             }
             logger(`repoLock.release | repoId=${repoId} queueLen=${Math.max(updatedSize, 0)}`);

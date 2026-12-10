@@ -335,3 +335,41 @@ test('three interleaved prompts keep their tool frames, formal replies and indep
  const cold=(await new BackgroundRoundReader().read(f.backend,[last]))[0];
  expect(cold).toMatchObject({replyId:'msg_B_final',phase:'complete',childIds:['ses_childB']});
 });
+
+test('a dispatch result updated behind a later text record is refreshed rather than frozen in a warm cache',async()=>{
+ const f=fixture(),reader=new BackgroundRoundReader();
+ const pending=f.record('msg_dispatchLate','assistant',{content:[{type:'tool',id:'late',name:'subagent',state:{status:'running',input:{},metadata:{},content:[]}}]});
+ f.push(pending,f.assistant('msg_afterDispatch','Still working'));
+ await reader.read(f.backend,[scope]);
+ f.rows()[f.rows().indexOf(pending)]=f.record(pending.id,'assistant',{content:[{type:'tool',id:'late',name:'subagent',state:{status:'completed',input:{},metadata:{sessionID:'ses_childLate'},content:[]}}]});
+ f.active({ses_childA:'running',ses_childLate:'running'});
+ const result=(await reader.read(f.backend,[scope]))[0];
+ expect(result.childIds).toContain('ses_childLate');
+});
+
+test('file ownership includes concurrent prompts even when only A is projected',async()=>{
+ const f=fixture(),reader=new BackgroundRoundReader();f.push(f.record('msg_B','user'),f.assistant('msg_B_dispatch','B task','ses_childB'),f.assistant('msg_anchorB','B working'));
+ await reader.read(f.backend,[scope]);
+ const proof=reader.changeProof(scope.sessionId)!;
+ expect(proof.owners.get('msg_B')).toBe('msg_B');expect(proof.children.find(c=>c.childId==='ses_childB')?.rootId).toBe('msg_B');
+});
+
+test('binding reset rejects both an in-flight read and a queued read before either can publish routing',async()=>{
+ const f=fixture(),reader=new BackgroundRoundReader(),get=f.getSession.getMockImplementation()!;
+ let release:()=>void=()=>{};const gate=new Promise<void>(resolve=>release=resolve);
+ f.getSession.mockImplementation(async id=>{await gate;return get(id);});
+ const first=reader.read(f.backend,[scope]),second=reader.read(f.backend,[scope]);
+ const rejected=[expect(first).rejects.toThrow('binding changed'),expect(second).rejects.toThrow('binding changed')];
+ await Promise.resolve();reader.clearRouting();release();await Promise.all(rejected);
+ expect(reader.changeProof(scope.sessionId)).toBeUndefined();expect(reader.messageRoot(scope.sessionId,scope.anchorId)).toBeUndefined();
+ expect((await reader.read(f.backend,[scope]))[0].rootId).toBe(scope.rootId);
+});
+
+test('a dispatch awaiting returned child identity cannot be mistaken for a foreground-only final',async()=>{
+ const f=fixture(),reader=new BackgroundRoundReader();
+ f.rows()[1]=f.record('msg_startA','assistant',{content:[{type:'tool',id:'unconfirmed',name:'subagent',state:{status:'running',input:{},metadata:{},content:[]}}]});
+ f.rows()[2]=f.record('msg_anchorA','assistant',{finish:'stop',time:{created:103,completed:104},content:[{type:'text',text:'Preparing task'}]});
+ expect(await reader.read(f.backend,[scope])).toEqual([]);expect(reader.foregroundComplete(scope)).toBe(false);
+ f.rows()[1]=f.record('msg_startA','assistant',{content:[{type:'tool',id:'unconfirmed',name:'subagent',state:{status:'error',input:{},metadata:{},content:[]}}]});
+ expect(await reader.read(f.backend,[scope])).toEqual([]);expect(reader.foregroundComplete(scope)).toBe(true);
+});

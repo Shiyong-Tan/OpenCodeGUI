@@ -5474,9 +5474,16 @@ export class OpenCodeClient {
                 for(const id of active){const row=await backend.sessions.getSession(id);if(typeof row.location.directory!=='string')throw Error('Workspace writer directory unavailable');if(directoryKey(row.location.directory)===directoryKey(backend.transport.connection.directory))return false;}
                 return binding===this.protocolBinding&&binding.isCurrent();
             };
+            const owns=(proof:ReturnType<BackgroundRoundReader['changeProof']>)=>!!proof&&
+                proof.owners.get(scope.rootId)===scope.rootId&&proof.owners.get(scope.anchorId)===scope.rootId&&
+                (!replyId||proof.owners.get(replyId)===scope.rootId);
+            // Settlement may have waited while newer prompts wrote shared files.
+            // A previously valid ownership cache is not a fresh conflict proof.
+            await this.readBackgroundRounds([scope],new Map([[scope.anchorId,scope.rootId]]));
             const proof=this.backgroundReader.changeProof(scope.sessionId);
-            if(!proof||!proof.owners.has(scope.rootId))throw Error('Prompt change ownership proof unavailable');
-            const claims=await readPromptFileClaims(backend,scope.sessionId,proof,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
+            if(!owns(proof))throw Error('Prompt change ownership proof unavailable');
+            if(binding!==this.protocolBinding||!binding.isCurrent())return;
+            const claims=await readPromptFileClaims(backend,scope.sessionId,proof!,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
             const claim=claims.find(c=>c.rootId===scope.rootId);
             if(!claim||binding!==this.protocolBinding||!binding.isCurrent())return;
             if(publishFiles){await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);if(!await publishFiles({...claim,shared:claim.files,settlementPending:true}))return;}

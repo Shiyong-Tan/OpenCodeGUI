@@ -43,9 +43,20 @@ export function parseBackgroundRound(value: unknown): BackgroundRound {
 }
 export const backgroundKey = (scope: BackgroundScope) => scope.sessionId+':'+scope.anchorId;
 
+export const sameBackgroundScope = (a:BackgroundScope,b:BackgroundScope) =>
+ a.sessionId===b.sessionId&&a.rootId===b.rootId&&a.anchorId===b.anchorId;
+/** An explicit user parent cannot be borrowed; synthetic parents still need reader proof. */
+export function backgroundAnchorOwned(messages:readonly {id?:string;role?:string;meta?:Record<string,unknown>}[],scope:BackgroundScope):boolean {
+ const anchor=messages.find(m=>m.id===scope.anchorId);
+ const parent=anchor?.meta?.parentID||anchor?.meta?.parentId||anchor?.meta?.parentClientMessageId;
+ return !messages.some(m=>m.id===parent&&m.role==='user'&&m.id!==scope.rootId);
+}
+
 /** Corrected native ownership may repair an old projection; stale readers cannot undo it. */
 export function supersedesBackgroundRound(previous:BackgroundRound|undefined,next:BackgroundRound):boolean{
  if(!previous)return true;
+ if(!sameBackgroundScope(previous,next))return false;
  if((previous.ownershipRevision||0)!==(next.ownershipRevision||0))return (next.ownershipRevision||0)>(previous.ownershipRevision||0);
- return previous.observedAt<=next.observedAt&&(!['complete','failed'].includes(previous.phase)||previous.phase===next.phase);
+ const oldPosition=next.orderedIds.indexOf(previous.replyId),newPosition=next.orderedIds.indexOf(next.replyId);
+ return oldPosition>=0&&newPosition>=oldPosition&&previous.observedAt<=next.observedAt&&(!['complete','failed'].includes(previous.phase)||previous.phase===next.phase);
 }
