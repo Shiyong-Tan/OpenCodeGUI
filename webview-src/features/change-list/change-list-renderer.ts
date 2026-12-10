@@ -1,3 +1,4 @@
+import { UNVERIFIED_UNDO_NOTICE, SHARED_UNDO_NOTICE } from '../../rendering/undo-exclusion-confirmation';
 type ChangeStats = { additions?: number; deletions?: number };
 type ChangeListRow = Readonly<{
   normalizedPath: string;
@@ -91,13 +92,8 @@ export function createChangeListRenderer(options: {
 
     const header = options.document.createElement('div');
     header.className = 'conflict-card-header';
-    header.textContent = `${presentation.unverified?'Changed / related files':'Changed files'} (${presentation.fileCount})`;
+    header.textContent = `Changed files (${presentation.fileCount})`;
     container.appendChild(header);
-    if(presentation.unverified||presentation.settlementPending){
-      const notice=options.document.createElement('div');notice.className='change-list-reverted';
-      notice.textContent=presentation.unverified?'Some files come from a reused subagent session. Their ownership for this prompt is unverified; they are excluded from automatic Undo.':'File list is available; Undo is pending workspace settlement.';
-      container.appendChild(notice);
-    }
     if (presentation.reverted) {
       const revertedNotice = options.document.createElement('div');
       revertedNotice.className = 'change-list-reverted';
@@ -142,9 +138,9 @@ export function createChangeListRenderer(options: {
       const nameWrap = options.document.createElement('span');
       nameWrap.className = 'conflict-card-name';
       const baseSpan = options.document.createElement('span');
-      baseSpan.className = 'conflict-card-file';
+      baseSpan.className = row.shared?'conflict-card-file change-list-file-excluded':'conflict-card-file';
       baseSpan.textContent = row.base;
-      if(row.unverified)baseSpan.title='Related file: prompt ownership is unverified; opens without a prompt-specific diff.';
+      if(row.shared)baseSpan.title=row.unverified?UNVERIFIED_UNDO_NOTICE:SHARED_UNDO_NOTICE;
       nameWrap.appendChild(baseSpan);
       if (row.directory) {
         const separator = options.document.createElement('span');

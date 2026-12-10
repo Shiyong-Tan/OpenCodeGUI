@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Mark files excluded from automatic Undo in red, show ownership explanations on hover, and ask for English Continue/Cancel confirmation before Undo without overriding safety checks.
+
 - Stop new prompts and append requests from waiting for historical file scans. Serialize actual workspace writes and admission under a revision-checked gate, reject stale/cancelled requests after waiting, and reuse successfully settled prompt/reply records across reload, including empty file lists.
 
 - Separate asynchronous reply delivery from file settlement so slow Git/diff work cannot block another prompt's final. Persist minimal settlement checkpoints across reload, enforce immutable prompt identity and forward-only reply order, refresh mutable native dispatch results, and align history/background child follow-up ownership.

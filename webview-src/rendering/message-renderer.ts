@@ -7,6 +7,7 @@ type RenderElement = any;
 import { appendAssistantProcessingTime } from './processing-time';
 import { planUserMessageCollapse } from './user-message-collapse';
 import { appendPreviousAnswers } from './previous-answers';
+import { undoExclusions, confirmUndoExclusions } from './undo-exclusion-confirmation';
 
 type SubagentTextExpansionState = {
     get(key: string): boolean | undefined;
@@ -511,7 +512,8 @@ export function renderMessageElement(
             undoBtn.type = 'button';
             undoBtn.title = 'Undo to this message';
             undoBtn.textContent = '\u21BA';
-            undoBtn.addEventListener('click', () => {
+            undoBtn.addEventListener('click', async () => {
+                if(undoBtn.disabled)return;
                 if (host.isBusy) {
                     host.vscode.postMessage({
                         type: 'ui-debug',
@@ -536,6 +538,17 @@ export function renderMessageElement(
                         payload: ['undo.blocked', 'anchorKey', anchorKey, 'reason', verdict.reason]
                     });
                     return;
+                }
+                const exclusions=undoExclusions(session,anchorKey);
+                if(exclusions.files.length){
+                    undoBtn.disabled=true;
+                    let approved=false;
+                    try{approved=await confirmUndoExclusions(document,exclusions);}finally{
+                        undoBtn.disabled=false;if(undoBtn.isConnected&&host.activeSessionId===sessionId)undoBtn.focus();
+                    }
+                    if(!approved||host.isBusy||host.activeSessionId!==sessionId||host.getSessionState(sessionId)!==session)return;
+                    const currentVerdict=host.canUndo(session,anchorKey);
+                    if(!currentVerdict.allowed||currentVerdict.msgId!==verdict.msgId)return;
                 }
                 host.vscode.postMessage({
                     type: 'ui-debug',

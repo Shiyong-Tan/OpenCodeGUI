@@ -9420,7 +9420,8 @@ function shouldHideDcpUiMessage(message) {
                 }));
             } else if (spec.actions.includes('undo')) {
                 const undoVerdict = canUndo(session, message.id);
-                const undoButton = makeButton('undo', actionLabels.undo, () => {
+                const undoButton = makeButton('undo', actionLabels.undo, async () => {
+                    if (undoButton.disabled) return;
                     const sessionId = activeSessionId;
                     const currentSession = getSessionState(sessionId);
                     const currentSessionBusy = Boolean(currentSession && (currentSession.turnFullyFinalized === false || currentSession.backendTurnInFlight === true));
@@ -9429,6 +9430,18 @@ function shouldHideDcpUiMessage(message) {
                     if (!currentMessage) return;
                     const verdict = canUndo(currentSession, message.id);
                     if (!verdict.allowed || !verdict.msgId) return;
+                    if (typeof rendering.confirmMessageUndo !== 'function') return;
+                    undoButton.disabled = true;
+                    let approved = false;
+                    try {
+                        approved = await rendering.confirmMessageUndo(document, currentSession, message.id);
+                    } finally {
+                        undoButton.disabled = false;
+                    }
+                    if (!approved || activeSessionId !== sessionId || getSessionState(sessionId) !== currentSession
+                        || currentSession.turnFullyFinalized === false || currentSession.backendTurnInFlight === true) return;
+                    const approvedVerdict = canUndo(currentSession, message.id);
+                    if (!approvedVerdict.allowed || approvedVerdict.msgId !== verdict.msgId) return;
                     discardAllSegments(sessionId, 'undo', selectedMode || 'unknown', { anchorMsgId: verdict.msgId });
                     handleUndoToMessage(sessionId, verdict.msgId);
                 });

@@ -123,3 +123,16 @@ History discovery skips native rechecks for a saved terminal round with a matchi
 successful receipt. Restored unfinished checkpoints still retry independently.
 The settlement monitor retires only after file metadata publication succeeds; Git
 failure preserves the read-only preview and never creates a completion receipt.
+
+
+## Excluded-file presentation and Undo confirmation
+
+Changed-file cards mark shared or unverified file names in red. Their hover title
+carries the ownership warning; the card does not add a full-list warning paragraph.
+Undo gathers excluded files only from cards belonging to the selected canonical
+forward range. An English Continue/Cancel dialog appears before Undo dispatch or
+segment changes, so time spent deciding does not start the Undo timeout. Cancel,
+Escape, a changed active session or a changed Undo verdict aborts dispatch. Continue
+uses the unchanged Undo checks and never grants force permission or bypasses the
+Git ownership fences. Existing reverted notices and file/diff routing stay intact.
+Normal bubbles and the bounded safe-shell view use the same confirmation module.

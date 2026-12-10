@@ -198,7 +198,7 @@ function control(root: TestElement, role: string): TestElement {
   return found;
 }
 
-function createHarness(options: { appendable?: boolean; undoAllowed?: boolean; busy?: boolean; clipboard?: Promise<boolean> } = {}) {
+function createHarness(options: { appendable?: boolean; undoAllowed?: boolean; busy?: boolean; clipboard?: Promise<boolean>; undoApproval?: Promise<boolean> } = {}) {
   const document = new TestDocument();
   const chat = document.createElement('main');
   chat.id = 'chat';
@@ -219,7 +219,7 @@ function createHarness(options: { appendable?: boolean; undoAllowed?: boolean; b
   const deps: any = {
     document,
     window: {
-      __ocRendering: { getSafeShellSpec },
+      __ocRendering: { getSafeShellSpec, confirmMessageUndo: () => options.undoApproval || Promise.resolve(true) },
       __oc: { renderFromState: jest.fn() },
       __ocFeatures: {
         cleanSearchSubagentTitle,
@@ -531,7 +531,7 @@ describe('A1S.1 ordinary user safe shell main contract', () => {
     expect(descendantCount(root)).toBeLessThanOrEqual(accepted.budgets.collapsedDescendants);
   }, 30_000);
 
-  test('A1S.1-RED-3 delegates append and undo eligibility/actions without canonical mutation', () => {
+  test('A1S.1-RED-3 delegates append and undo eligibility/actions without canonical mutation', async () => {
     const message = Object.freeze({ id: 'msg_user', role: 'user', text: 'canonical', meta: Object.freeze({ appendedPrompts: Object.freeze([]) }) });
     const appendHarness = createHarness({ appendable: true });
     const appendRoot = renderUser(appendHarness, message, { mode: 'safe-shell', family: 'message-user' });
@@ -542,6 +542,7 @@ describe('A1S.1 ordinary user safe shell main contract', () => {
     const undoHarness = createHarness({ appendable: false, undoAllowed: true });
     const undoRoot = renderUser(undoHarness, message, { mode: 'safe-shell', family: 'message-user' });
     control(undoRoot, 'undo').click();
+    await Promise.resolve();
     expect(undoHarness.calls.undoCheck).toBeGreaterThan(0);
     expect(undoHarness.calls.discard).toBe(1);
     expect(undoHarness.calls.undo).toBe(1);
@@ -551,6 +552,22 @@ describe('A1S.1 ordinary user safe shell main contract', () => {
     expect(control(renderUser(deniedHarness, message, { mode: 'safe-shell', family: 'message-user' }), 'undo').disabled).toBe(true);
     const busyHarness = createHarness({ appendable: false, undoAllowed: true, busy: true });
     expect(control(renderUser(busyHarness, message, { mode: 'safe-shell', family: 'message-user' }), 'undo').disabled).toBe(true);
+  });
+
+  test('safe-shell Undo waits for approval and rejects cancellation or a session switch', async () => {
+    for (const decision of ['cancel', 'switch', 'continue']) {
+      let approve!: (value: boolean) => void;
+      const harness = createHarness({undoApproval:new Promise(resolve => { approve = resolve; })});
+      const root = renderUser(harness, {id:'msg_user',role:'user',text:'test',meta:{}}, {mode:'safe-shell',family:'message-user'});
+      control(root, 'undo').click();
+      expect(harness.calls.discard).toBe(0);
+      expect(harness.calls.undo).toBe(0);
+      if (decision === 'switch') harness.deps.activeSessionId = 'session-b';
+      approve(decision !== 'cancel');
+      await Promise.resolve();
+      expect(harness.calls.discard).toBe(decision === 'continue' ? 1 : 0);
+      expect(harness.calls.undo).toBe(decision === 'continue' ? 1 : 0);
+    }
   });
 
   test('A1S.1-RED-4 provides deterministic native accessibility and rejects stale callbacks', async () => {

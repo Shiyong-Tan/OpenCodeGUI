@@ -3488,3 +3488,33 @@ code:has(> .oc-file-link) {
     .message-row.bot:has(> .has-previous-answers),
     .previous-answers-toggle { transition: none; }
 }
+
+/* Excluded files retain their read-only routing without a full-card warning. */
+.change-list-card .conflict-card-file.change-list-file-excluded {
+    color: var(--vscode-errorForeground, #f48771);
+}
+
+.undo-exclusion-overlay {
+    position: fixed; inset: 0; z-index: 20000; display: flex;
+    align-items: center; justify-content: center; padding: 20px;
+    background: rgba(0,0,0,.3); box-sizing: border-box;
+}
+.undo-exclusion-dialog {
+    width: min(100%, 520px); max-height: 80vh; overflow: auto; padding: 20px;
+    border: 1px solid var(--oc-panel-border); border-radius: 12px;
+    background: var(--oc-panel-background); backdrop-filter: var(--oc-panel-filter);
+    box-shadow: var(--oc-panel-shadow); color: var(--vscode-foreground);
+    font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); line-height: 1.5;
+}
+.undo-exclusion-dialog h3 { margin: 0 0 12px; font-size: 1.05em; }
+.undo-exclusion-dialog p { margin: 10px 0; }
+.undo-exclusion-dialog li { overflow-wrap: anywhere; color: var(--vscode-errorForeground); }
+.undo-exclusion-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.undo-exclusion-actions button {
+    padding: 6px 14px; border-radius: 6px; font: inherit; cursor: pointer;
+    border: 1px solid var(--vscode-widget-border);
+    background: var(--vscode-button-secondaryBackground, #3a3d41);
+    color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+}
+.undo-exclusion-actions button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.undo-exclusion-actions .primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }

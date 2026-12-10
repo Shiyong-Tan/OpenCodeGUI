@@ -12,6 +12,7 @@ import { createTanStackVirtualAdapter } from './tanstack-virtual-adapter';
 import { createLocalHistoryPresentationController, deriveLocalOlderPresentation, normalizeHydrationCoverage } from './local-history-window';
 import { createMarkdownController } from './markdown-controller';
 import { renderMessageElement } from './message-renderer';
+import { confirmMessageUndo } from './undo-exclusion-confirmation';
 
 export const RENDERING_FACADE_VERSION = 1 as const;
 
@@ -48,6 +49,7 @@ const facade = Object.freeze(Object.defineProperties(facadeBase, {
   decideChatWindowAdaptivePolicy: hiddenCapability(decideChatWindowAdaptivePolicy),
   createMarkdownController: hiddenCapability(createMarkdownController),
   renderMessageElement: hiddenCapability(renderMessageElement),
+  confirmMessageUndo: hiddenCapability(confirmMessageUndo),
   patchSubagentTools: hiddenCapability(patchSubagentTools),
   renderSubagentCards: hiddenCapability(renderSubagentCards),
 })) as typeof facadeBase
@@ -57,6 +59,7 @@ const facade = Object.freeze(Object.defineProperties(facadeBase, {
   & { readonly decideChatWindowAdaptivePolicy: typeof decideChatWindowAdaptivePolicy }
   & { readonly createMarkdownController: typeof createMarkdownController }
   & { readonly renderMessageElement: typeof renderMessageElement }
+  & { readonly confirmMessageUndo: typeof confirmMessageUndo }
   & { readonly patchSubagentTools: typeof patchSubagentTools }
   & { readonly renderSubagentCards: typeof renderSubagentCards };
 
