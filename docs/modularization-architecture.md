@@ -31,7 +31,9 @@ as a collapsed previous-answer list, in native order. Pending current text still
 the main body, and completed commentary cannot replace the last formal answer.
 The renderer owns only session/anchor-scoped fold expansion; it lazily renders rich
 previous answers without changing canonical bodies, timeline, Undo or changelists.
-A fixed reserved line above the bubble prevents hover from shifting layout. Quotes
+The row reveals a line above the bubble only on hover, keyboard focus or expansion;
+its padding animates while retaining the original hover hit area to avoid oscillation.
+Collapsed, unfocused rows reserve no extra space. Quotes
 from an expanded answer retain that answer's canonical ID and context.
 Streaming updates replace by identity, and completed commentary is excluded. Unknown-phase providers retain the
 legacy fallback. Temporary-history preferences cannot overwrite a proven formal

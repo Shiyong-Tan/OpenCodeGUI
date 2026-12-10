@@ -3456,8 +3456,15 @@ code:has(> .oc-file-link) {
     box-shadow: var(--oc-panel-shadow);
 }
 
-/* Reserve the history control's line even while hidden: hover never moves a row. */
-.message.bot.has-previous-answers { margin-top: 28px; }
+/* The row keeps the original hit area while its bubble slides down, so revealing
+   the control cannot repeatedly cancel hover at the bubble's old upper edge. */
+.message-row.bot:has(> .has-previous-answers) {
+    padding-top: 0;
+    transition: padding-top 160ms ease;
+}
+.message-row.bot:has(> .has-previous-answers):hover,
+.message-row.bot:has(> .has-previous-answers :focus-visible),
+.message-row.bot:has(> .previous-answers-open) { padding-top: 28px; }
 .previous-answers-toggle {
     position: absolute; left: 0; top: -28px; max-width: 100%;
     padding: 4px 0; border: 0; background: transparent;
@@ -3465,10 +3472,10 @@ code:has(> .oc-file-link) {
     line-height: 20px; white-space: nowrap; cursor: pointer;
     opacity: 0; pointer-events: none; transition: opacity 120ms ease;
 }
-.message.has-previous-answers:hover > .previous-answers-toggle,
-.message.has-previous-answers:focus-within > .previous-answers-toggle,
+.message-row.bot:hover > .has-previous-answers > .previous-answers-toggle,
+.message.has-previous-answers:has(:focus-visible) > .previous-answers-toggle,
 .message.previous-answers-open > .previous-answers-toggle {
-    opacity: 1; pointer-events: auto;
+    opacity: 1; pointer-events: auto; transition-delay: 160ms;
 }
 .previous-answers-toggle:hover { color: var(--vscode-textLink-foreground); }
 .previous-answers-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
@@ -3476,3 +3483,8 @@ code:has(> .oc-file-link) {
 .previous-answers { white-space: normal; }
 .previous-answer { padding: 8px 0 12px; border-bottom: 1px solid var(--vscode-widget-border); margin-bottom: 12px; }
 .previous-answer-label { font-size: .8em; color: var(--vscode-descriptionForeground); margin-bottom: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .message-row.bot:has(> .has-previous-answers),
+    .previous-answers-toggle { transition: none; }
+}

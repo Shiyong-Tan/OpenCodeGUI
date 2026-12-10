@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 - Keep a prompt?s execution owner when older subagent notifications arrive during its tool rounds. Complete background replies independently when native admission omits idle, and repair the specific older snapshot misattachments without changing message bodies or Undo state.
 
-- Preserve multiple native `final_answer` replies for one prompt in the original bubble, including background follow-ups. Keep commentary temporary, prevent duplicate stream updates, and preserve all answers across reload without changing canonical messages or Undo ownership. Show only the latest answer by default; reveal a hover control above the bubble to expand earlier answers.
+- Preserve multiple native `final_answer` replies for one prompt in the original bubble, including background follow-ups. Keep commentary temporary, prevent duplicate stream updates, and preserve all answers across reload without changing canonical messages or Undo ownership. Show only the latest answer by default; slide the bubble down on hover to reveal a control for earlier answers, without leaving a permanent gap.
 
 - Check native background dependencies before sealing the visible reply, keeping pending or unconfirmed work visibly temporary while the composer remains available. Deliver the later final only after its original prompt snapshot accepts it.
 
