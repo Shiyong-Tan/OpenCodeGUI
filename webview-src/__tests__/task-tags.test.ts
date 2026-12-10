@@ -24,7 +24,7 @@ test('keywords exclude quoted excerpts and do not require a model',()=>{
 });
 
 test('distinctive keywords outrank generic instructions',()=>{
- expect(taskLabel('Given the following, please prepare segmentation results')).toBe('segmentation results');
+ expect(taskLabel('Given the following, please prepare segmentation results')).toBe('segmentation');
  expect(taskLabel('Please prepare code for HPC metadata collection')).toBe('HPC metadata');
 });
 
@@ -35,4 +35,16 @@ test('dismissing an active tag persists without cancelling or reopening on progr
  m.start('A','msg_A','reply2','HPC metadata');m.status('A','msg_A','reply3','complete',true);
  expect(m.visible('A')).toEqual([]);
  m.start('B','msg_B','replyB','Segmentation');expect(m.visible('B')).toHaveLength(1);
+});
+
+test('acronyms stay with nearby task context instead of generic modifiers or unrelated opening words',()=>{
+ expect(taskLabel('Please review RV current segmentation results')).toBe('RV segmentation');
+ expect(taskLabel('Given current results, prepare the segmentation for RV')).toBe('segmentation RV');
+ expect(taskLabel('Discuss options, then prepare HPC metadata collection')).toBe('HPC metadata');
+ expect(taskLabel('Please check the current segmentation results')).toBe('segmentation');
+ expect(taskLabel('Please review the current RV')).toBe('RV');
+});
+test('restored labels use the improved keyword extraction without changing task state',()=>{
+ const m=new TaskTags({entries:[{sessionId:'A',rootId:'msg_A',anchorId:'reply',label:'RV current',title:'Please review RV current segmentation results',phase:'running',terminal:false,acknowledged:true}]});
+ expect(m.entries.get(m.key('A','msg_A'))).toMatchObject({label:'RV segmentation',acknowledged:true,phase:'running'});
 });

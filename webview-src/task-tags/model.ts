@@ -4,10 +4,17 @@ export function taskLabel(text:string){
     const line=text.split('\n').filter(s=>!s.trim().startsWith('>')).join(' ').replace(/[*_`#\[\]]/g,'').trim();
     if(/[\u3400-\u9fff]/.test(line.slice(0,16)))return line.replace(/^(请你|请|帮我|麻烦)/,'').slice(0,8)||'任务';
     const words=line.match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu)||[];
-    const generic=new Set('please the a an to for of and can you could i would like given prepare create make help me us we our this that these those is are be with in on at from it its as by do does did have has had will should need want now then also use using implement check inspect review run test update add change fix get let lets following based task work code file files'.split(' '));
-    const unique=[...new Map(words.filter(w=>!generic.has(w.toLowerCase())).map(w=>[w.toLowerCase(),w])).values()];
-    const ranked=unique.map((word,index)=>({word,index,score:/^[A-Z][A-Z0-9]{1,}$/.test(word)?2:/\d/.test(word)?1:0})).sort((a,b)=>b.score-a.score||a.index-b.index);
-    return ranked.slice(0,2).map(w=>w.word).join(' ')||'Task';
+    const generic=new Set('please the a an to for of and can you could i would like given prepare create make help me us we our this that these those is are be with in on at from it its as by do does did have has had will should need want now then also use using implement check inspect review run test update add change fix get let lets following based task work code file files current currently previous previously existing latest new next last first second same different other another original just still already yet actually really very more most much many some any all each both only about regarding into through over under before after here there what why how whether which who when where again continue start finish done results result output outputs information details process thing things'.split(' '));
+    const candidates=words.map((word,index)=>({word,index})).filter(w=>!generic.has(w.word.toLowerCase()));
+    const acronym=candidates.find(w=>/^[A-Z][A-Z0-9]{1,}$/.test(w.word));
+    if(acronym){
+        // Keep the acronym with its nearest meaningful context, rather than
+        // combining it with the first unrelated word elsewhere in the prompt.
+        const neighbour=candidates.filter(w=>w.word.toLowerCase()!==acronym.word.toLowerCase())
+            .sort((a,b)=>Math.abs(a.index-acronym.index)-Math.abs(b.index-acronym.index)||b.index-a.index)[0];
+        return [acronym,...(neighbour?[neighbour]:[])].sort((a,b)=>a.index-b.index).map(w=>w.word).join(' ');
+    }
+    return [...new Map(candidates.map(w=>[w.word.toLowerCase(),w.word])).values()].slice(0,2).join(' ')||'Task';
 }
 export class TaskTags {
     readonly entries=new Map<string,TaskTag>();expanded=false;
