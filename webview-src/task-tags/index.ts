@@ -31,7 +31,8 @@ function mount(){
         for(const tag of shown){
             const button=document.createElement('div');button.className='prompt-task-tag '+tag.phase;
             const open=document.createElement('button');open.type='button';open.className='task-tag-open';button.append(open);
-            const label=document.createElement('span');label.className='task-tag-label';label.textContent=tag.label;open.append(label);
+            const viewport=document.createElement('span');viewport.className='task-tag-viewport';open.append(viewport);
+            const label=document.createElement('span');label.className='task-tag-label';label.textContent=tag.label;viewport.append(label);
             const fullName=tag.title||tag.label;button.title=fullName+'\n'+(tag.terminal?'Result ready — click to view':tag.phase==='attention'?'Observation unavailable':'Task active');
             const enter=()=>{label.textContent=fullName;const distance=Math.max(0,label.scrollWidth-container!.clientWidth*2+54);if(distance){label.style.setProperty('--task-tag-distance',-distance+'px');label.style.animationDuration=Math.max(1,distance/36)+'s';label.classList.add('task-tag-marquee');}};
             const leave=()=>{label.classList.remove('task-tag-marquee');label.textContent=tag.label;};
