@@ -286,3 +286,12 @@ prompts. When registered task contexts cross, eligible reply declarations select
 the owner; a review cannot steal another task's continuation. Bounded history
 reads continue until the original review root is present. Explicit cancelled append
 receipts are excluded from pending-input ownership after reload.
+
+Declared native child follow-ups may clear the file-only declaration fence when
+both ends agree: a completed subagent call confirms the requested child and carries
+the registered parent session/task ID, and exactly one child input inside the
+native admission window carries the identical private declaration. Child history
+retains only that validated declaration, not the raw internal prompt. Missing or
+conflicting markers, failed calls, ambiguous windows and extra unaccounted inputs
+remain unverified. This does not alter result ownership or grant exclusive Undo
+when multiple prompts share a busy child turn.

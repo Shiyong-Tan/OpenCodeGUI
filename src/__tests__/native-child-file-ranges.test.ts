@@ -1,4 +1,4 @@
-import {childFileInputs,nativeFileTurns,readChildFileRecords,type ChildFileInvocation} from '../background/NativeChildFileRanges';
+import {declaredChildFileTask,childFileInputs,nativeFileTurns,readChildFileRecords,type ChildFileInvocation} from '../background/NativeChildFileRanges';
 import {readPromptFileClaims} from '../background/NativePromptChanges';
 import {message} from '../transport/protocol/V2Codec';
 import {BackendOperationError} from '../transport/protocol/BackendContract';
@@ -64,4 +64,37 @@ test('overlapping root turns still fence shared paths, including Windows case va
     const parent=[row('msg_A','user',10,'ses_parent'),tool('msg_writeA','Shared.py',11,29),row('msg_B','user',20,'ses_parent'),tool('msg_writeB','shared.py',21,28),row('msg_idle','idle',30,'ses_parent')];
     const result=await readPromptFileClaims(b.value,'ses_parent',{records:parent,owners:new Map([['msg_A','msg_A'],['msg_writeA','msg_A'],['msg_B','msg_B'],['msg_writeB','msg_B']]),children:[]},p=>p);
     if(process.platform==='win32')expect(result.map(c=>c.shared)).toEqual([['Shared.py'],['shared.py']]);
+});
+
+const task={version:1 as const,sessionId:'ses_parent',taskId:'msg_B'};
+const internal=(value=task)=>'<oc-ui-internal>\n'+JSON.stringify(value)+'\n</oc-ui-internal>\nContinue';
+const followup=()=>message({id:'msg_followup',type:'assistant',time:{created:100},content:[{type:'tool',id:'call_followup',name:'subagent',state:{status:'completed',input:{sessionID:'ses_child',prompt:internal()},metadata:{sessionID:'ses_child'}}}]},'ses_parent').tools[0];
+test('declared follow-up plus matching child admission resolves the file-only declaration fence',async()=>{
+    const tool=followup(),declaredTask=declaredChildFileTask(tool,'ses_parent','msg_B','ses_child');expect(declaredTask).toEqual(task);
+    const received={...records[2],native:{text:internal()}};
+    const b=backend([records[0],records[1],received,records[3]]);
+    const childRecords=await readChildFileRecords(b.value,'ses_child');
+    expect(childRecords.find(r=>r.id===received.id)?.native).toEqual({metadata:{ocUiTask:task}});
+    const admittedCalls=[calls[0],{...calls[1],ambiguous:true,declaredTask}];
+    expect(childFileInputs(childRecords,admittedCalls)).toEqual(new Map([['msg_childA','msg_A'],['msg_childB','msg_B']]));
+    const result=await readPromptFileClaims(b.value,'ses_parent',{records:[],owners:new Map(),children:admittedCalls},p=>p);
+    expect(result.find(r=>r.rootId==='msg_B')).toMatchObject({files:['new.py','shared.py'],shared:[]});
+    expect(result.some(r=>r.evidencePending||r.unverified?.length)).toBe(false);
+});
+test('missing, conflicting or foreign child task declarations cannot lift the fence',()=>{
+    const declaredTask=task,admittedCalls=[calls[0],{...calls[1],ambiguous:true,declaredTask}];
+    for(const admitted of [undefined,{...task,taskId:'msg_A'},{...task,sessionId:'ses_other'}]){
+        const rows=records.map(r=>r.id==='msg_childB'?{...r,native:admitted?{metadata:{ocUiTask:admitted}}:{}}:r);
+        expect(childFileInputs(rows,admittedCalls)).toBeUndefined();
+    }
+    expect(childFileInputs(records,[calls[0],{...calls[1],ambiguous:true}])).toBeUndefined();
+    const rows=records.map(r=>r.id==='msg_childB'?{...r,native:{metadata:{ocUiTask:task}}}:r);
+    expect(childFileInputs(rows,[calls[0],{...admittedCalls[1],startedAt:200,completedAt:210}])).toBeUndefined();
+});
+test('failed, foreign or mismatched native follow-ups cannot supply declaration proof',()=>{
+    const tool=followup();
+    expect(declaredChildFileTask({...tool,status:'error'},'ses_parent','msg_B','ses_child')).toBeUndefined();
+    expect(declaredChildFileTask(tool,'ses_other','msg_B','ses_child')).toBeUndefined();
+    expect(declaredChildFileTask(tool,'ses_parent','msg_A','ses_child')).toBeUndefined();
+    expect(declaredChildFileTask(tool,'ses_parent','msg_B','ses_other')).toBeUndefined();
 });

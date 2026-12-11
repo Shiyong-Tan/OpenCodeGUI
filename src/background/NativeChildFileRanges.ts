@@ -1,10 +1,19 @@
-import { BackendOperationError, type BackendMessage } from '../transport/protocol/BackendContract';
+import { taskFromInput, type ReplyTask } from '../association/ReplyMetadata';
+import { BackendOperationError, type BackendMessage, type BackendTool } from '../transport/protocol/BackendContract';
 import type { V2Backend } from '../transport/protocol/V2Backend';
 import { compactMutation } from './FileMutationEvidence';
 
 export interface ChildFileInvocation {
     childId:string; rootId:string; ambiguous:boolean;
+    declaredTask?:ReplyTask;
     fresh?:boolean; startedAt?:number; completedAt?:number;
+}
+/** Only a confirmed native admission can use a private declaration as extra evidence. */
+export function declaredChildFileTask(tool:BackendTool,sessionId:string,rootId:string,childId:string):ReplyTask|undefined{
+    const state=tool.native.state as {input?:{prompt?:unknown;sessionID?:unknown};metadata?:{sessionID?:unknown}}|undefined;
+    if(tool.name!=='subagent'||tool.status!=='completed'||state?.input?.sessionID!==childId||state.metadata?.sessionID!==childId)return;
+    const task=taskFromInput(typeof state.input.prompt==='string'?state.input.prompt:'');
+    return task?.sessionId===sessionId&&task.taskId===rootId?task:undefined;
 }
 export interface NativeFileTurn {users:BackendMessage[];start:number;end:number}
 /** Native idle boundaries, rather than assistant completion or visible bubbles. */
@@ -32,7 +41,10 @@ export async function readChildFileRecords(backend:V2Backend,id:string):Promise<
         for(const row of page.items){
             if(row.sessionId!==id||seen.has(row.id)||seen.size>=4096)throw Error('Child file transcript identity or bound mismatch');
             seen.add(row.id);
-            if(row.kind==='user'||row.kind==='idle')rows.push({...row,native:{},tools:[]});
+            if(row.kind==='user'||row.kind==='idle'){
+                const task=row.kind==='user'?taskFromInput(typeof row.native.text==='string'?row.native.text:'',row.native.metadata):undefined;
+                rows.push({...row,native:task?{metadata:{ocUiTask:task}}:{},tools:[]});
+            }
             // Retain only bounded report/snapshot evidence, never the child's tool payloads.
             else if(row.kind==='assistant'){
                 const content=Array.isArray(row.native.content)?row.native.content.filter(p=>p.type==='text'&&typeof p.text==='string').map(p=>({type:'text',text:p.text})):[];
@@ -46,7 +58,7 @@ export async function readChildFileRecords(backend:V2Backend,id:string):Promise<
 /** A complete one-to-one dispatch/admission receipt. No wording or nearest-time guessing. */
 export function childFileInputs(records:readonly BackendMessage[],calls:readonly ChildFileInvocation[]):Map<string,string>|undefined{
     const users=records.filter(r=>r.kind==='user');
-    if(!users.length||users.length!==calls.length||calls.some(c=>c.ambiguous))return;
+    if(!users.length||users.length!==calls.length||calls.some(c=>c.ambiguous&&!c.declaredTask))return;
     // Without a confirmed creation call, earlier child inputs may be outside the parent proof.
     if(calls.length>1&&!calls.some(c=>c.fresh===true))return;
     const owners=new Map<string,string>();
@@ -55,6 +67,10 @@ export function childFileInputs(records:readonly BackendMessage[],calls:readonly
             Number.isFinite(call.startedAt)&&Number.isFinite(call.completedAt)&&
             user.createdAt>=call.startedAt!&&user.createdAt<=call.completedAt!);
         if(candidates.length!==1||owners.has(candidates[0].id))return;
+        if(call.declaredTask){
+            const admitted=taskFromInput('',candidates[0].native.metadata);
+            if(call.declaredTask.taskId!==call.rootId||admitted?.taskId!==call.rootId||admitted.sessionId!==call.declaredTask.sessionId)return;
+        }
         owners.set(candidates[0].id,call.rootId);
     }
     return owners;

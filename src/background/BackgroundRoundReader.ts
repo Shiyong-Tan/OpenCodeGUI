@@ -1,3 +1,4 @@
+import { declaredChildFileTask } from './NativeChildFileRanges';
 import { stripReplyMetadata } from '../association/ReplyMetadata';
 import { KeyedSerialQueue } from '../runtime/KeyedSerialQueue';
 import { stableTranscriptPrefixEnd } from '../transport/protocol/NativeTranscriptBoundary';
@@ -139,6 +140,7 @@ export class BackgroundRoundReader {
                     const requested=((tool.native.state as {input?:{sessionID?:unknown}}|undefined)?.input)?.sessionID;
                     fileCalls.push({childId,rootId:owner,ambiguous:!!associations?.declared.has(record.id)||tool.status!=='completed'||
                         tool.name==='subagent'&&typeof requested==='string'&&!!requested&&requested!==childId,
+                        ...(associations?.declared.has(record.id)?{declaredTask:declaredChildFileTask(tool,sessionId,owner,childId)}:{}),
                         fresh:tool.name==='subagent'&&!requested,
                         startedAt:timing?.ran,completedAt:timing?.completed});
                     // Native subagent(sessionID) sends a follow-up into the existing
