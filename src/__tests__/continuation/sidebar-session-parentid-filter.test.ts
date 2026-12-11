@@ -258,3 +258,19 @@ test('history formatter removes only trusted notification input and retains pare
     expect(JSON.stringify(raw)).toBe(before);
     expect(provider.formatSession({ session: { id: 'ses_B' }, messages: raw }).messages.some((item: any) => item.id === 'msg_notice')).toBe(true);
 });
+
+test('unassigned native replies survive history formatting without borrowing the latest prompt',()=>{
+    const provider=Object.create(SidebarProvider.prototype) as any;
+    provider.client={registerMessage:jest.fn(()=>0)};provider.uiDebugChannel={appendLine:jest.fn()};
+    const raw=[
+        {info:{id:'msg_user',role:'user'},parts:[{type:'text',text:'Question'}]},
+        {info:{id:'msg_final',role:'assistant',parentID:'msg_user',association:'inferred',finish:'stop'},parts:[{type:'text',text:'Associated final'}]},
+        {info:{id:'msg_unassigned',role:'assistant',association:'unresolved',finish:'stop'},parts:[{type:'text',text:'Uncertain separate reply'}]},
+    ];
+    const formatted=provider.formatSession({session:{id:'ses_A'},messages:raw});
+    const reloaded=JSON.parse(JSON.stringify(formatted));
+    expect(reloaded.messages.map((m:any)=>m.id)).toEqual(['msg_user','msg_final','msg_unassigned']);
+    expect(reloaded.messages[1]).toMatchObject({text:'Associated final',meta:{parentID:'msg_user',association:'inferred'}});
+    expect(reloaded.messages[2]).toMatchObject({text:'Uncertain separate reply',meta:{association:'unresolved'}});
+    expect(reloaded.messages[2].meta.parentID).toBeUndefined();
+});

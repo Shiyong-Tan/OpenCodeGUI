@@ -1,6 +1,8 @@
 import { BackgroundRoundReader } from '../background/BackgroundRoundReader';
 import { message } from '../transport/protocol/V2Codec';
 import type { V2Backend } from '../transport/protocol/V2Backend';
+import { NativeMessageAssociations } from '../association/NativeMessageAssociations';
+import { StagedMessageMatcher } from '../association/StagedMessageMatcher';
 const scope={sessionId:'ses_parent',rootId:'msg_A',anchorId:'msg_anchorA'};
 const receipt={schemaVersion:1 as const,integrationId:'a'.repeat(64),parentSessionId:'ses_parent',rootId:'msg_A',assistantId:'msg_startA',callId:'call_ses_childA',childSessionId:'ses_childA',taskId:'task_A',attemptId:'attempt_A',alertId:'alert_A',messageId:'msg_alertA'};
 function fixture(){
@@ -28,6 +30,30 @@ test('an early final remains a background projection while a later prompt keeps 
     expect(complete.orderedIds).toEqual(f.rows().map(r=>r.id));expect(reader.reportRoot('ses_parent','ses_childA')).toBeUndefined();
     expect(reader.messageRoot('ses_parent','msg_reportA')).toBe('msg_A');
     expect(reader.messageRoot('ses_parent','msg_replyB')).toBe('msg_B');
+});
+
+test('shared semantic presentation agrees with history while inferred calls never become file proof',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader();
+    const matcher=new StagedMessageMatcher({encode:async()=>[[1,0]]});
+    jest.spyOn(matcher,'match').mockResolvedValue({rootId:'msg_B',stage:'report',score:.97,gap:.12});
+    const associations=new NativeMessageAssociations(matcher);
+    Object.assign(f.backend,{associations});
+    f.push(f.record('msg_B','user',{text:'PDF fonts'}),f.assistant('msg_startB','PDF fonts dispatched','ses_childB'),f.assistant('msg_anchorB','Fonts working'));
+    f.push(f.report('msg_reportA','ses_childA'),f.assistant('msg_toolA','',undefined));
+    f.push(f.report('msg_reportB','ses_childB'),f.assistant('msg_coderB','Rebuilding the PDF typography','ses_coderB'));
+    f.push(f.report('msg_reportCoder','ses_coderB'),f.assistant('msg_doneB','The updated PDF is ready'),f.record('msg_idleDone','idle',{outcome:'succeeded'}));
+    for(const row of f.rows())if(row.kind==='assistant')(row.native.time as {completed?:number}).completed=row.createdAt+1;
+    f.active({});
+    const b={sessionId:'ses_parent',rootId:'msg_B',anchorId:'msg_anchorB'};
+    const rounds=await reader.read(f.backend,[scope,b]);
+    expect(rounds.find(r=>r.rootId==='msg_B')).toMatchObject({phase:'complete',replyId:'msg_doneB'});
+    expect(reader.messageRoot('ses_parent','msg_doneB')).toBe('msg_B');
+    const proof=reader.changeProof('ses_parent')!;
+    expect(proof.owners.has('msg_coderB')).toBe(false);
+    expect(proof.owners.has('msg_doneB')).toBe(false);
+    expect(proof.children.find(c=>c.childId==='ses_coderB')).toMatchObject({ambiguous:true});
+    const replay=await associations.resolve('ses_parent',f.rows());
+    expect(replay.roots.get('msg_doneB')).toBe(reader.messageRoot('ses_parent','msg_doneB'));
 });
 
 test('queued exception inspection and final result remain in A through B/C and reader reload',async()=>{

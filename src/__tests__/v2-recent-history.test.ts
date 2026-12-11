@@ -84,7 +84,9 @@ test('synthetic boundaries and a running execution do not acquire a false final 
     pages.mockResolvedValueOnce({ items: [record('msg_final', 'assistant')], next: 'anchor' });
     pages.mockResolvedValueOnce({ items: [record('msg_steer', 'synthetic')], next: 'unneeded' });
     const [result] = await backend.history('ses_A', 1);
-    expect(result.info.parentID).toBe('msg_steer'); expect(result.info.finish).toBeUndefined();
+    // An unknown synthetic input is a boundary, not a proven prompt parent.
+    expect(result.info.parentID).toBeUndefined(); expect(result.info.association).toBe('unresolved');
+    expect(result.info.finish).toBeUndefined();
     expect(pages).toHaveBeenCalledTimes(3);
 });
 

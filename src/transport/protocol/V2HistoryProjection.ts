@@ -1,6 +1,7 @@
 import type { BackendMessage, BackendRecord, BackendSession } from './BackendContract';
 import { array, object, text } from './V2Codec';
 import { nativeInputRoots } from './V2InputOwnership';
+import type { MessageAssociations } from '../../association/NativeMessageAssociations';
 
 /** Existing UI history DTO, not a V1 wire response. Native control records stay separate. */
 export interface UiHistoryMessage { info: Record<string, unknown>; parts: Record<string, unknown>[] }
@@ -13,9 +14,9 @@ export function projectSession(session: BackendSession): Record<string, unknown>
 function objectOrEmpty(value: unknown): BackendRecord { return value === undefined ? {} : object(value); }
 
 /** Project a complete ordered transcript. Only a native execution outcome establishes finality. */
-export function projectHistory(sessionId: string, transcript: readonly BackendMessage[], active: boolean): UiHistoryProjection {
+export function projectHistory(sessionId: string, transcript: readonly BackendMessage[], active: boolean, associations?: MessageAssociations): UiHistoryProjection {
     const messages: UiHistoryMessage[] = [], controls: BackendMessage[] = [];
-    const inputRoots = nativeInputRoots(transcript);
+    const inputRoots = associations?.roots ?? nativeInputRoots(transcript);
     let parentId: string | undefined, lastAssistant: UiHistoryMessage | undefined, afterIdle = false;
     for (const message of transcript) {
         const raw = message.native;
@@ -40,7 +41,8 @@ export function projectHistory(sessionId: string, transcript: readonly BackendMe
                 } : { ...part, id: part.type === 'text' ? `${message.id}_${ordinal}` : `${message.id}_${part.type}_${ordinal}`,
                     sessionID: sessionId, messageID: message.id };
             });
-            lastAssistant = { info: { id: message.id, sessionID: sessionId, role: 'assistant', parentID: inputRoots.get(message.id) || parentId,
+            lastAssistant = { info: { id: message.id, sessionID: sessionId, role: 'assistant', parentID: inputRoots.get(message.id) || (associations ? undefined : parentId),
+                ...(associations?.inferred.has(message.id) ? { association: 'inferred' } : associations?.unresolved.has(message.id) ? { association: 'unresolved' } : {}),
                 agent: raw.agent, modelID: ref.id, providerID: ref.providerID, variant: ref.variant,
                 time: { created: message.createdAt }, tokens: raw.tokens, cost: raw.cost,
                 summary: { diffs: Array.isArray(objectOrEmpty(raw.snapshot).files) ?

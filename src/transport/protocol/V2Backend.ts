@@ -7,9 +7,20 @@ import { projectHistory, projectSession } from './V2HistoryProjection';
 import { backgroundPrefixProven } from '../../background/BackgroundInvocation';
 import { V2TranscriptCache } from './V2TranscriptCache';
 import { executionWindowProven, type ExecutionWindow } from './V2ExecutionWindow';
+import { NativeMessageAssociations } from '../../association/NativeMessageAssociations';
+import { StagedMessageMatcher } from '../../association/StagedMessageMatcher';
+import { LocalSemanticEncoder } from '../../association/LocalSemanticEncoder';
+import type { NativeReceipt } from '../../supervisor/native-supervision-protocol';
+import type { SemanticDecision } from '../../association/StagedMessageMatcher';
 
 /** Native transport composition with a connection-local read cache, never a UI writer. */
 export class V2Backend {
+    associationAlertReceipt?: (session: string, id: string) => Promise<Readonly<NativeReceipt> | undefined>;
+    associationAppends?: (session: string) => ReadonlyMap<string, string> | undefined;
+    associationObserved?: (session: string, id: string, root: string | undefined, decision?: SemanticDecision) => void;
+    readonly associations = new NativeMessageAssociations(new StagedMessageMatcher(new LocalSemanticEncoder()),
+        (session, id) => this.associationAlertReceipt?.(session, id) ?? Promise.resolve(undefined),
+        (session, id, root, decision) => this.associationObserved?.(session, id, root, decision));
     readonly sessions: V2SessionAdapter;
     readonly controls: V2ControlAdapter;
     readonly interactions: V2InteractionAdapter;
@@ -79,7 +90,8 @@ export class V2Backend {
     }
     private async project(sessionId: string, transcript: BackendMessage[]) {
         const active = await this.controls.active();
-        const projected = projectHistory(sessionId, transcript, active[sessionId] === 'running');
+        const associations = await this.associations.resolve(sessionId, transcript, this.associationAppends?.(sessionId));
+        const projected = projectHistory(sessionId, transcript, active[sessionId] === 'running', associations);
         let outcome: BackendMessage['outcome'];
         for (const message of transcript) {
             if (['user', 'synthetic', 'assistant'].includes(message.kind)) outcome = undefined;
@@ -91,7 +103,8 @@ export class V2Backend {
         if (limit === undefined) return (await this.projection(sessionId)).messages;
         const safeLimit = Math.max(1, Math.floor(Number.isFinite(limit) ? limit : 200));
         const transcript = await this.transcript(sessionId, safeLimit), active = await this.controls.active();
-        return projectHistory(sessionId, transcript, active[sessionId] === 'running').messages.slice(-safeLimit);
+        const associations = await this.associations.resolve(sessionId, transcript, this.associationAppends?.(sessionId));
+        return projectHistory(sessionId, transcript, active[sessionId] === 'running', associations).messages.slice(-safeLimit);
     }
     async message(sessionId: string, messageId: string) {
         const record = await this.sessions.message(sessionId, messageId);

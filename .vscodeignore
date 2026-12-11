@@ -52,6 +52,13 @@ image/**
 node_modules/.bin/**
 node_modules/@types/**
 node_modules/typescript/**
+node_modules/onnxruntime-web/**
+node_modules/onnxruntime-common/**
+node_modules/flatbuffers/**
+node_modules/protobufjs/**
+node_modules/long/**
+node_modules/platform/**
+node_modules/guid-typescript/**
 node_modules/.package-lock.json
 
 # build artifacts not needed

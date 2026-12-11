@@ -4844,7 +4844,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=accepted-final-projection-v26`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=staged-local-association-v27`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -6959,6 +6959,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         };
 
         const finalAssistantIds = new Set<string>();
+        // Unassigned native replies are independent records, never candidates for
+        // the latest user's final and never silently filtered out on hydration.
+        for(const message of rawMessages)if(message?.info?.role==='assistant'&&message.info.association==='unresolved'&&
+            !message.info.parentID&&!message.info.parentId&&typeof message.info.id==='string')finalAssistantIds.add(message.info.id);
         const assistantPresentationById = new Map<string, { text: string; textSourceId: string }>();
         for (const userId of userIds) {
             const candidates = assistantByParent.get(userId) || [];
@@ -7048,6 +7052,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             const meta: Record<string, unknown> | undefined = role === 'assistant'
                 ? {
                     ...(parentId ? { parentID: parentId } : {}),
+                    ...(['inferred','unresolved'].includes(message?.info?.association)?{association:message.info.association}:{}),
                     ...this.supervisorRoundMetadata(sessionId, resolvedId, parentId),
                     ...(this.supervisorRounds?.metadataFromParent(sessionId, parentId || '') ? { supervisorFinish: message?.info?.finish } : {}),
                     tokens: (message?.info as any)?.tokens,

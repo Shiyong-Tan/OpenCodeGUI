@@ -322,6 +322,13 @@ export function renderMessageElement(
                     meta: { ...message.meta, isThinking: false, currentSegment: answer.text, textSegments: [] } }));
         }
         const provenance = supervisorRoundLabel(message.meta?.supervisorRound);
+        if(message.role==='assistant'&&message.meta?.association==='unresolved'){
+            const label=document.createElement('div');
+            label.className='message-association-label';label.textContent='Unassigned reply';
+            label.title='Prompt association is uncertain. This reply is kept separately.';
+            label.style.cssText='font-size:11px;margin-bottom:8px;color:var(--vscode-descriptionForeground);font-style:normal';
+            div.appendChild(label);
+        }
         if (provenance) {
             const label = document.createElement('div');
             label.className = 'supervisor-round-label'; label.textContent = provenance;

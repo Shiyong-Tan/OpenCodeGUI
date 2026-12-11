@@ -98,3 +98,22 @@ test('a delivered background append uses its explicit original root without stea
  expect(await router.accepts(event('session.step.started','step',{assistantMessageId:'msg_appendedAnswer'}))).toBe(false);
  expect(await router.accepts(event('session.execution.succeeded','execution'))).toBe(false);
 });
+
+test('a notification reply waits for its own association instead of adopting the input root',async()=>{
+ const assistantRoot=jest.fn(async()=>undefined as string|undefined);let observed:string|undefined;
+ const router=new BackgroundEventRouter({message:async()=>({id:'msg_notice',sessionId:'ses_parent',kind:'synthetic',native:{metadata:{source:'subagent',childID:'ses_childA'}},tools:[],createdAt:1}),
+ reportRoot:()=> 'msg_A',messageRoot:(_s,id)=>id==='msg_reply'?observed:undefined,foregroundRoot:()=> 'msg_A',assistantRoot});
+ await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_notice'}}));
+ expect(await router.accepts(event('session.step.started','step',{assistantMessageId:'msg_reply'}))).toBe(false);
+ observed='msg_A';
+ expect(await router.accepts(event('session.text.delta','text',{assistantMessageId:'msg_reply'}))).toBe(true);
+ expect(assistantRoot).toHaveBeenCalledTimes(1);
+});
+test('ordinary user streaming does not invoke semantic resolution',async()=>{
+ const assistantRoot=jest.fn(async()=>undefined);
+ const router=new BackgroundEventRouter({message:async()=>({id:'msg_A',sessionId:'ses_parent',kind:'user',native:{},tools:[],createdAt:1}),
+ reportRoot:()=>undefined,messageRoot:()=>undefined,foregroundRoot:()=> 'msg_A',assistantRoot});
+ await router.accepts(event('session.inbox.delivered','inbox',{payload:{inboxID:'msg_A'}}));
+ expect(await router.accepts(event('session.step.started','step',{assistantMessageId:'msg_reply'}))).toBe(true);
+ expect(assistantRoot).not.toHaveBeenCalled();
+});

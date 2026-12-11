@@ -1,7 +1,7 @@
 import type { BackendMessage } from './BackendContract';
 import { finalAnswer } from '../../background/FinalAnswers';
 
-/** A confirmed tool round is still executing its original admitted input. */
+/** A tool-calls step leaves the native frame open; it does not prove prompt ownership across delivered inputs. */
 export function continuesToolFrame(record: BackendMessage | undefined): boolean {
     const completed=(record?.native.time as {completed?:unknown} | undefined)?.completed;
     return record?.kind==='assistant' && record.native.finish==='tool-calls' &&

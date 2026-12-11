@@ -11,6 +11,7 @@ _tmp_undo_restore_excerpt.txt
 
 # Local scratch/debug artifacts
 .lab/association-benchmark/
+assets/message-association/
 .sisyphus/
 *.log
 *.vsix

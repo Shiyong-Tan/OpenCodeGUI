@@ -144,7 +144,7 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
+    "vscode:prepublish": "node scripts/prepare-association-assets.cjs && npm run compile",
     "compile": "npm run compile:extension && npm run build:webview",
     "compile:extension": "node scripts/build-service-job.js && tsc -p ./",
     "watch": "tsc -watch -p ./",
@@ -172,9 +172,11 @@
     "uglify-js": "3.19.3"
   },
   "dependencies": {
+    "@huggingface/tokenizers": "0.2.0",
     "diff-match-patch": "^1.0.5",
     "dompurify": "^3.0.8",
     "jsonc-parser": "3.3.1",
-    "markdown-it": "^14.1.0"
+    "markdown-it": "^14.1.0",
+    "onnxruntime-web": "1.31.1"
   }
 }

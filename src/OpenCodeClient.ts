@@ -17,7 +17,6 @@ import { ProtocolConnectionOwner, type ProtocolBinding } from './transport/proto
 import { decodeV2Event, type BackendEvent } from './transport/protocol/V2EventAdapter';
 import { V2EventIntegration, nativeToolFragment } from './transport/protocol/V2EventIntegration';
 import type { V2Backend } from './transport/protocol/V2Backend';
-import { nativeInputRoots } from './transport/protocol/V2InputOwnership';
 import { InboxSteering, type SteeringInput } from './transport/protocol/InboxSteering';
 import { NativeCompaction } from './transport/protocol/NativeCompaction';
 import { probeServerHealth } from './transport/protocol/ProtocolNegotiator';
@@ -5431,6 +5430,7 @@ export class OpenCodeClient {
     public steerQueuedPrompt(input: SteeringInput) { return this.getWorkspaceMutationGate().admit(()=>this.inboxSteering.steer(input)); }
     private get nativeBackend(): V2Backend | undefined { return this.protocolBinding?.native; }
     private invalidateBackend(): void {
+        this.protocolBinding?.native?.associations.dispose();
         this.protocolOwner?.invalidate(); this.protocolBinding = undefined; this.nativeEvents = undefined;
         this.nativeTools?.clear();
         this.nativeChildPresentation?.clear();
@@ -5441,6 +5441,7 @@ export class OpenCodeClient {
     }
     private readonly nativeAppendRootsBySession=new Map<string,Map<string,string>>();
     private readonly backgroundRouter = new BackgroundEventRouter({
+        assistantRoot: async(session,id)=>this.protocolBinding?.native?.associations.root(session,id),
         message: async (session,id) => { const backend=this.protocolBinding?.native; if(!backend)throw Error('Native service unavailable'); return backend.sessions.message(session,id); },
         reportRoot: (session,child) => this.backgroundReader.reportRoot(session,child),
         inputRoot: async (session,id) => {
@@ -5448,9 +5449,13 @@ export class OpenCodeClient {
             if (!binding?.native) return;
             const records = await binding.native.transcript(session, 200);
             if (binding !== this.protocolBinding || !binding.isCurrent()) return;
-            return nativeInputRoots(records).get(id);
+            return (await binding.native.associations.resolve(session,records,this.nativeAppendRootsBySession.get(session))).roots.get(id);
         },
-        messageRoot: (session,id) => this.nativeAppendRootsBySession.get(session)?.get(id)||this.backgroundReader.messageRoot(session,id),
+        messageRoot: (session,id) => {
+            const append=this.nativeAppendRootsBySession.get(session)?.get(id);if(append)return append;
+            const associations=this.protocolBinding?.native?.associations;
+            return associations?.has(session,id)?associations.root(session,id):this.backgroundReader.messageRoot(session,id);
+        },
         foregroundRoot: session => {const id=this.currentTurnUserMsgIdBySession.get(session);return id?this.nativeAppendRootsBySession.get(session)?.get(id)||id:undefined;},
         alertRoot: async(session,id)=>(await this.normalSupervisor?.lookupNativeReceipt(session,id))?.rootId,
     });
@@ -5564,7 +5569,13 @@ export class OpenCodeClient {
         const binding = await this.protocolOwner.bind(connection, directory);
         if (!binding.isCurrent() || directory !== this.workspaceRoot) throw new Error('OpenCode connection changed. Retry in the target workspace.');
         if (this.protocolBinding === binding) return;
+        this.protocolBinding?.native?.associations.dispose();
         this.protocolBinding = binding;
+        if(binding.native){
+            binding.native.associationAlertReceipt=(session,id)=>this.normalSupervisor?.lookupNativeReceipt(session,id)??Promise.resolve(undefined);
+            binding.native.associationAppends=session=>this.nativeAppendRootsBySession.get(session);
+            binding.native.associationObserved=(session,id,root,decision)=>this.logUiDebug(`EXT: native.association | sessionId=${session} | messageId=${id} | rootId=${root||'unassigned'} | source=${decision?.stage||'continuation'} | score=${decision?.score.toFixed(4)||'none'} | gap=${decision?.gap.toFixed(4)||'none'}`);
+        }
         if (binding.native) this.nativeEvents = new V2EventIntegration(binding.native, {
             isCurrent: binding.isCurrent,
             session: info => this.handleClassifiedServerEvent('session.created', { info }, 'sse', 0),
@@ -5584,7 +5595,7 @@ export class OpenCodeClient {
     private acceptNativeStep(event: BackendEvent): void {
         const id = event.sessionId!, ref = event.payload.model as Record<string, unknown> | undefined;
         this.handleClassifiedServerEvent('message.updated', { info: { id: event.assistantMessageId, sessionID: id,
-            role: 'assistant', parentID: this.currentTurnUserMsgIdBySession.get(id) || this.pendingUserMsgIdBySession.get(id),
+            role: 'assistant', parentID: this.backgroundRouter.messageRoot(id,event.assistantMessageId!) || this.currentTurnUserMsgIdBySession.get(id) || this.pendingUserMsgIdBySession.get(id),
             agent: event.payload.agent, modelID: ref?.id, providerID: ref?.providerID, variant: ref?.variant,
             time: { created: event.payload.started ?? event.createdAt ?? Date.now() } } }, 'sse', 0);
     }

@@ -9,7 +9,7 @@ describe('Wave 1 build and package contracts', () => {
     const scripts = JSON.parse(read('package.json')).scripts;
     expect(scripts['compile:extension']).toBe('node scripts/build-service-job.js && tsc -p ./');
     expect(scripts.compile).toBe('npm run compile:extension && npm run build:webview');
-    expect(scripts['vscode:prepublish']).toBe('npm run compile');
+    expect(scripts['vscode:prepublish']).toBe('node scripts/prepare-association-assets.cjs && npm run compile');
   });
 
   test('production and watch builds are local IIFE workflows', () => {
