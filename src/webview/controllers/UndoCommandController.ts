@@ -52,6 +52,7 @@ export interface UndoCommandHost {
     getCurrentSessionId(): string | undefined;
     isGitUndoEnabled(): boolean;
     isUndoBaselineReady(): boolean;
+    prepareUndoCheckpoints?(sessionId:string):Promise<void>;
     resolveUndoMessageId(messageId: string): string;
     getUndoSegmentState(sessionId: string, noticeKey: string): SegmentState | undefined;
     setUndoSegmentState(
@@ -156,6 +157,9 @@ const UNDO_COMMANDS = new Set([
 ]);
 
 export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHandler {
+    const rejectUndo=(webview:vscode.Webview,sessionId:string,operationId:string,value:string)=>{
+        host.getLiveWebview(webview).postMessage({type:'addResponse',sessionId,operationId,value,meta:{operationId,undoRejected:true}});
+    };
     return (data, activeWebview, _registeredWebview) => {
         if (!UNDO_COMMANDS.has(data?.type)) {
             return false;
@@ -311,12 +315,12 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                     host.uiDebugChannel.appendLine(`[EXT][UNDO_ROUTE] phase=owner-captured ownerSessionId=${ownerSessionId} opId=${operationId} anchorMsgId=${resolvedMessageId}`);
                     if (!host.isGitUndoEnabled()) {
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_TX] type=addResponse sessionId=${ownerSessionId} opId=${operationId}`);
-                        host.postAddResponse(activeWebview, 'Undo unavailable: Git not installed or version too old. Please install/upgrade Git and restart VS Code.', { operationId, sessionId: ownerSessionId });
+                        rejectUndo(activeWebview,ownerSessionId,operationId,'Undo unavailable: Git not installed or version too old. Please install/upgrade Git and restart VS Code.');
                         return;
                     }
                     if (!host.isUndoBaselineReady()) {
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_TX] type=addResponse sessionId=${ownerSessionId} opId=${operationId}`);
-                        host.postAddResponse(activeWebview, 'Undo unavailable: Git baseline not ready.', { operationId, sessionId: ownerSessionId });
+                        rejectUndo(activeWebview,ownerSessionId,operationId,'Undo unavailable: Git baseline not ready.');
                         return;
                     }
                     try {
@@ -342,6 +346,7 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                                 rangeEndIndex: undoRange.endIndex
                             }))
                             : [];
+                        await host.prepareUndoCheckpoints?.(ownerSessionId);
                         const result = await host.client.undoFromMessage(resolvedMessageId, {
                             excludedMessageIds: invalidMessageIds,
                             sessionId: ownerSessionId,
@@ -351,11 +356,13 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                         const currentSegment = host.client.getRevertedSegment(ownerSessionId);
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_RESULT] applied=${result.applied} conflicts=${result.conflicts.length} touched=${result.touchedFiles.length} reason=${result.reason || 'null'} segmentStart=${currentSegment?.startMessageId || 'null'} segmentEnd=${currentSegment?.endMessageId || 'null'}`);
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_DONE] applied=${result.applied} conflicts=${result.conflicts.length} sessionId=${ownerSessionId}`);
-                        if(!result.applied&&['background-prompt-changes-pending','shared-prompt-file-ownership'].includes(result.reason||'')){
+                        if(!result.applied&&['background-prompt-changes-pending','shared-prompt-file-ownership','prompt-checkpoint-unavailable'].includes(result.reason||'')){
                             const text=result.reason==='background-prompt-changes-pending'
-                                ? 'Undo is unavailable while background file changes are being finalized. Wait for the background tasks to finish.'
+                                ? 'Undo is unavailable while workspace file changes remain unsettled. A safe checkpoint is required.'
+                                : result.reason==='prompt-checkpoint-unavailable'
+                                ? 'This task has ended without a safe Git checkpoint. Automatic Undo is unavailable; waiting will not create a checkpoint.'
                                 : 'Independent Undo is unavailable because multiple prompts changed the same files. Their changes cannot be separated safely.';
-                            host.postAddResponse(activeWebview,text,{operationId,sessionId:ownerSessionId});break;
+                            rejectUndo(activeWebview,ownerSessionId,operationId,text);break;
                         }
                             if (!result.applied && result.conflicts.length) {
                                 const conflictId = host.createConflictId('undo', operationId);
@@ -423,7 +430,7 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                                     ? 'Undo failed: repository head commit is unavailable.'
                                     : 'Undo could not be applied for the selected range.';
                             host.uiDebugChannel.appendLine(`[EXT][UNDO_TX] type=addResponse sessionId=${ownerSessionId} opId=${operationId}`);
-                            host.postAddResponse(activeWebview, reasonText, { operationId, sessionId: ownerSessionId });
+                            rejectUndo(activeWebview,ownerSessionId,operationId,reasonText);
                             break;
                         }
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_TX] type=messageIndexMap sessionId=${ownerSessionId} opId=${operationId}`);
@@ -533,7 +540,7 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                         vscode.window.showErrorMessage(`Undo failed: ${error}`);
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_TX] type=error sessionId=${ownerSessionId} opId=${operationId}`);
                         const liveWebview = host.getLiveWebview(activeWebview);
-                        liveWebview.postMessage({ type: 'addResponse', value: `Undo failed: ${error}`, sessionId: ownerSessionId, operationId, meta: { operationId } });
+                        rejectUndo(liveWebview,ownerSessionId,operationId,`Undo failed: ${error}`);
                     }
                     break;
                 }

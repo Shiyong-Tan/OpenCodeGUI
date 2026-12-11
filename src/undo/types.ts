@@ -66,6 +66,7 @@ export type SessionMap = {
     continuation?: ContinuationHandoffMetadata;
     blockedUndo?: Record<string,string[]>;
     pendingPromptChanges?: string[];
+    uncheckpointedPromptChanges?: string[];
 };
 
 export type FileChangeSpec =

@@ -139,3 +139,15 @@ test('reported paths are Git-ignore filtered before display and never committed 
  expect(result).toMatchObject({files:['keep.py'],unverified:['keep.py']});
  expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[],['keep.py'],['msg_finalA']);
 });
+
+test('terminal fence conversion rechecks native completion and cannot race a newer admitted input',async()=>{
+ for(const state of ['complete','working','new-input']){
+  const f=fixture();f.client.gitUndo.markPromptCheckpointUnavailable=jest.fn(async()=>{});
+  f.client.readBackgroundRounds.mockImplementation(async()=>{
+   if(state==='new-input')await f.client.getWorkspaceMutationGate().admit(async()=>{});
+   return [{...f.scope,replyId:'msg_finalA',phase:state==='working'?'working':'complete'}];
+  });
+  await f.client.finishUncheckpointedPrompt(f.scope,['a.py'],'msg_finalA');
+  expect(f.client.gitUndo.markPromptCheckpointUnavailable).toHaveBeenCalledTimes(state==='complete'?1:0);
+ }
+});

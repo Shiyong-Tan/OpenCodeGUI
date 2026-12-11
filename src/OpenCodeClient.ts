@@ -5501,6 +5501,22 @@ export class OpenCodeClient {
     public async deferNativePromptChanges(sessionId:string,rootId:string,anchorId:string):Promise<void>{
         if(this.gitUndoAvailable&&this.gitUndo&&this.isSessionUndoEnabled(sessionId))await this.gitUndo.markPromptChangesPending(sessionId,rootId,anchorId);
     }
+    public async finishUncheckpointedPrompt(scope:BackgroundScope,files:string[],replyId?:string):Promise<void>{
+        if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return;
+        if(await this.gitUndo.hasUncheckpointedPromptChanges?.(scope.sessionId,scope.rootId))return;
+        const binding=this.protocolBinding,gate=this.getWorkspaceMutationGate(),revision=gate.revision;
+        if(!binding?.native)return;
+        try{
+            const rounds=await this.readBackgroundRounds([scope],new Map([[scope.anchorId,scope.rootId]]));
+            const closed=rounds.some(r=>r.rootId===scope.rootId&&r.replyId===(replyId||scope.anchorId)&&['complete','failed'].includes(r.phase))||
+                (!replyId||replyId===scope.anchorId)&&this.backgroundReader.foregroundComplete(scope);
+            if(!closed||binding!==this.protocolBinding||!binding.isCurrent())return;
+            await gate.commit(revision,async()=>{
+                if(binding!==this.protocolBinding||!binding.isCurrent())return;
+                await this.gitUndo!.markPromptCheckpointUnavailable(scope.sessionId,scope.rootId,scope.anchorId,normalizeTouchedFiles(this.workspaceRoot,files),replyId?[replyId]:[]);
+            });
+        }catch{this.logUiDebug(`EXT: background.checkpoint.state.uncertain | sessionId=${scope.sessionId} | rootId=${scope.rootId}`);}
+    }
     public settleNativePromptChanges(scope:BackgroundScope,replyId?:string,_legacyPublish?:(files:NativePromptFileList)=>Promise<boolean>):Promise<NativePromptFileList|undefined>{
         const binding=this.protocolBinding;
         const work=this.nativeSettlementPreparation.catch(()=>undefined).then(async()=>{

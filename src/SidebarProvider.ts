@@ -1,3 +1,4 @@
+import { parseBackgroundRound } from './background/BackgroundProtocol';
 import { collectedPromptRecord, backgroundSettlementVersion } from './changes/PromptSettlementReceipt';
 import { applyBackgroundRootRepair } from './background/BackgroundRootRepair';
 import { readForegroundHandoff } from './background/ForegroundHandoff';
@@ -729,7 +730,22 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     private async reuseBackgroundSettlement(scope:BackgroundScope&{replyId?:string}):Promise<boolean>{
         const recordId=`system:changeList:prompt:${scope.rootId}`,replyId=scope.replyId||scope.anchorId;
         const saved=(await this.readChangeLists(scope.sessionId)).find(r=>r.id===recordId);
-        return collectedPromptRecord(saved,scope,replyId);
+        const reused=collectedPromptRecord(saved,scope,replyId);
+        if(reused&&saved?.settlementPending&&saved.collectionState!=='collecting')await this.client.finishUncheckpointedPrompt?.(scope,saved.files,replyId);
+        return reused;
+    }
+    private async prepareUndoCheckpoints(sessionId:string):Promise<void>{
+        const snapshot=(await this.readSnapshot(sessionId))?.obj;
+        const rounds=snapshot?.sessionData?.meta?.backgroundRounds;
+        if(!Array.isArray(rounds))return;
+        const records=await this.readChangeLists(sessionId);
+        for(const raw of rounds){
+            let round:BackgroundRound;try{round=parseBackgroundRound(raw);}catch{continue;}
+            if(round.sessionId!==sessionId||!['complete','failed'].includes(round.phase))continue;
+            const record=records.find(r=>r.id===`system:changeList:prompt:${round.rootId}`);
+            if(collectedPromptRecord(record,round,round.replyId)&&record?.settlementPending&&record.collectionState!=='collecting')
+                await this.client.finishUncheckpointedPrompt(round,record.files,round.replyId);
+        }
     }
     private async settleBackgroundPromptChanges(scope:BackgroundScope&{replyId?:string}):Promise<boolean>{
         const visible=async()=>{
@@ -768,6 +784,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             settledRoundVersion:backgroundSettlementVersion((await this.readSnapshot(scope.sessionId))?.obj,scope,replyId),
             commitHead:result.commitHead||'',commitBase:result.commitBase||'',statsByPath};
         await this.upsertChangeList(scope.sessionId,record,{preserveAuthoritativeFiles:true});
+        if(record.settlementPending)await this.client.finishUncheckpointedPrompt?.(scope,record.files,replyId);
         void this._view?.webview.postMessage({type:'diffFileList',sessionId:scope.sessionId,...record,changeListId:record.id,source:'native-turn-diff',scope:'turn'});
         return true;
     }
@@ -4858,7 +4875,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=private-task-metadata-v31`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=private-task-metadata-v32`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -5315,6 +5332,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             consumeDraft: (clientMessageId) => this.consumeDraft(clientMessageId),
         });
         this.undoCommandHandler = createUndoCommandHandler({
+            prepareUndoCheckpoints:sessionId=>this.prepareUndoCheckpoints(sessionId),
             client: {
                 discardRevertedSegment: (sessionId) =>
                     this.client.discardRevertedSegment(sessionId),

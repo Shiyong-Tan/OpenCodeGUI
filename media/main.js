@@ -17251,6 +17251,8 @@ function appendMessageImages(parentEl, message) {
                 if (!sessionId) break;
                 const session = getSessionState(sessionId, true);
 
+                const undoRejected = message.meta?.undoRejected === true;
+                if (undoRejected) undoRequestController.rejectPending(message);
                 if (message.value) {
                     const status = isUndoRestoreStatusText(message.value);
                     if (status) {
@@ -17282,9 +17284,9 @@ function appendMessageImages(parentEl, message) {
                         });
                     }
                 }
-                handleChatDone(sessionId, message);
+                if (!undoRejected) handleChatDone(sessionId, message);
                 const rendered = renderIfActive(sessionId, 'addResponse', { scroll: true, scrollFallback: scrollToBottom });
-                if (rendered) setBusy(false);
+                if (rendered && !undoRejected) setBusy(false);
                 logSessionState(sessionId, 'addResponse');
                 break;
             }

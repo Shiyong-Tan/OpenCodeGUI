@@ -60,6 +60,17 @@ export function createUndoRequestController(options: {
     return true;
   };
 
+  const rejectPending = (payload: any): boolean => {
+    if(payload?.meta?.undoRejected!==true||typeof payload.sessionId!=='string'||typeof payload.operationId!=='string')return false;
+    const session=options.getSession(payload.sessionId),pending=session?.pendingUndo;
+    if(!pending||pending.clientOpId!==payload.operationId)return false;
+    if(pending.timeoutId)options.clearTimeout(pending.timeoutId);
+    session.pendingUndo=null;
+    for(const [key,value] of session.pendingUndoByNoticeKey||[])if(value.clientOpId===payload.operationId)session.pendingUndoByNoticeKey.delete(key);
+    session.undoNoticeKeyByOpId?.delete(payload.operationId);
+    return true;
+  };
+
   const handleTimeout = (sessionId: string, clientOpId: string): void => {
     const session = options.getSession(sessionId);
     if (!session || !session.pendingUndo) return;
@@ -82,7 +93,7 @@ export function createUndoRequestController(options: {
     options.upsertMessage(session, {
       id: timeoutKey,
       role: 'system',
-      text: 'Undo request timed out (code state losts.).',
+      text: 'Undo request timed out. Its outcome is unknown; check the workspace before retrying.',
       meta: { kind: 'undoTimeout', opId, anchorKey },
     });
     if (!session.timeline.includes(timeoutKey)) session.timeline.push(timeoutKey);
@@ -209,6 +220,7 @@ export function createUndoRequestController(options: {
     isRangeVisibleMessageId,
     buildVisibleRangeSnapshot,
     suspendTimeoutForConflictCard,
+    rejectPending,
     handleUndoToMessage,
     handleTimeout,
     handleRestoreSegment,

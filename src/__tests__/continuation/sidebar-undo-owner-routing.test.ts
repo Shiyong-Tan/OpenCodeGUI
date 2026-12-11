@@ -359,3 +359,11 @@ describe('SidebarProvider undoToMessage owner routing', () => {
         }));
     });
 });
+
+test.each(['background-prompt-changes-pending','prompt-checkpoint-unavailable','shared-prompt-file-ownership'])('Undo rejection %s carries a terminal operation receipt without folding history',async reason=>{
+ const provider=createProvider();provider.client.undoFromMessage.mockResolvedValue({applied:false,conflicts:[],touchedFiles:[],reason});
+ const {postMessage,receive}=attachWebview(provider);
+ await receive({type:'undoToMessage',sessionId:'ses_A_payload',messageId:'msg_anchor',operationId:'op_reject'});
+ expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({type:'addResponse',sessionId:'ses_A_payload',operationId:'op_reject',meta:{operationId:'op_reject',undoRejected:true}}));
+ expect(postMessage.mock.calls.some(([m]:any[])=>m.type==='revertedSegment')).toBe(false);
+});

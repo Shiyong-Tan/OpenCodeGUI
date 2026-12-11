@@ -161,7 +161,7 @@ describe('undo command family characterization', () => {
             'host.refreshDiffIfTouched(result.touchedFiles)',
         ]);
         expect(block.match(/await host\.client\.undoFromMessage\(/g)).toHaveLength(1);
-        expect(block).toContain('sessionId: ownerSessionId, operationId');
+        expect(block).toContain('rejectUndo(activeWebview,ownerSessionId,operationId');
     });
 
     test('restore all uses the explicit owner and retains file, segment, and changelist ordering', () => {

@@ -349,3 +349,24 @@ test('workspace verification fails closed when Git cannot compare the file', asy
             .rejects.toThrow('Workspace verification failed');
     } finally { runner.mockRestore(); }
 });
+
+test('terminal checkpoint failure stops blocking independent prompts while remaining unavailable across reload',async()=>{
+ const parent=path.join(process.cwd(),'.lab','prompt-ownership');await fs.promises.mkdir(parent,{recursive:true});
+ const root=await fs.promises.mkdtemp(path.join(parent,'terminal-unavailable-'));
+ await fs.promises.writeFile(path.join(root,'a.txt'),'a0');await fs.promises.writeFile(path.join(root,'b.txt'),'b0');
+ cp.execFileSync('git',['init','--quiet'],{cwd:root,windowsHide:true});
+ const engine=new GitUndoEngine(root,()=>undefined);(engine as any).capabilities={gitAvailable:true};
+ expect((await engine.ensureBaselineReady('ses_terminal','initial')).ok).toBe(true);
+ await engine.markPromptChangesPending('ses_terminal','msg_A','msg_anchorA');
+ await fs.promises.writeFile(path.join(root,'a.txt'),'a1');await fs.promises.writeFile(path.join(root,'b.txt'),'b1');
+ await engine.commitPromptChanges('ses_terminal','msg_B','msg_anchorB',[{type:'update',path:'b.txt'}],[]);
+ expect(await engine.undoFromMessage('ses_terminal','msg_B',['msg_B'])).toMatchObject({reason:'background-prompt-changes-pending'});
+ await engine.markPromptCheckpointUnavailable('ses_terminal','msg_A','msg_anchorA',['a.txt'],['msg_finalA']);
+ const reloaded=new GitUndoEngine(root,()=>undefined);(reloaded as any).capabilities={gitAvailable:true};
+ expect(await reloaded.hasPendingPromptChanges('ses_terminal','msg_A')).toBe(false);
+ expect(await reloaded.undoFromMessage('ses_terminal','msg_A',['msg_A'],true)).toMatchObject({applied:false,reason:'prompt-checkpoint-unavailable'});
+ expect(await reloaded.undoFromMessage('ses_terminal','msg_finalA',['msg_finalA'])).toMatchObject({applied:false,reason:'prompt-checkpoint-unavailable'});
+ expect((await reloaded.undoFromMessage('ses_terminal','msg_B',['msg_B','msg_anchorB'])).applied).toBe(true);
+ expect(await fs.promises.readFile(path.join(root,'a.txt'),'utf8')).toBe('a1');
+ expect(await fs.promises.readFile(path.join(root,'b.txt'),'utf8')).toBe('b0');
+});

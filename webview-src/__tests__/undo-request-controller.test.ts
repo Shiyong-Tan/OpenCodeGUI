@@ -93,3 +93,18 @@ describe('undo request controller', () => {
     }));
   });
 });
+
+test('an explicit rejection clears only its matching request and cannot later time out',()=>{
+ const h=createHarness(),a=session(['msg_a']),b=session(['msg_b']);h.sessions.set('session-a',a);h.sessions.set('session-b',b);
+ h.controller.handleUndoToMessage('session-a','msg_a');
+ const op=a.pendingUndo.clientOpId;b.pendingUndo={clientOpId:'op_b'};
+ expect(h.controller.rejectPending({sessionId:'session-a',operationId:op,meta:{undoRejected:true}})).toBe(true);
+ expect(a.pendingUndo).toBeNull();expect(a.pendingUndoByNoticeKey.size).toBe(0);expect(b.pendingUndo.clientOpId).toBe('op_b');
+ h.setNow(20000);h.controller.handleTimeout('session-a',op);
+ expect(a.timeline.some((id:string)=>id.includes('undo-timeout'))).toBe(false);
+});
+test('a stale or untyped rejection never cancels a different pending operation',()=>{
+ const h=createHarness(),a=session(['msg_a']);h.sessions.set('session-a',a);a.pendingUndo={clientOpId:'op_current'};
+ for(const reply of [{sessionId:'session-a',operationId:'op_old',meta:{undoRejected:true}},{sessionId:'session-a',operationId:'op_current'},{sessionId:'session-other',operationId:'op_current',meta:{undoRejected:true}}])expect(h.controller.rejectPending(reply)).toBe(false);
+ expect(a.pendingUndo.clientOpId).toBe('op_current');
+});

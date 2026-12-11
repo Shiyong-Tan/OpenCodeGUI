@@ -526,7 +526,7 @@ export class GitUndoEngine {
                     // was actually checkpointed before this execution began.
                     if(previous.some(p=>!map.entries.some(e=>e.turnKey===p.rootId&&e.commitHash===map.msgToCommit[p.rootId]&&
                         e.timestamp<=p.before&&e.touchedFiles.some(f=>samePath(f,file)))||
-                        map.pendingPromptChanges?.includes(p.rootId)||map.blockedUndo?.[p.rootId]?.some(f=>samePath(f,file))))shared.push(file);
+                        map.pendingPromptChanges?.includes(p.rootId)||map.uncheckpointedPromptChanges?.includes(p.rootId)||map.blockedUndo?.[p.rootId]?.some(f=>samePath(f,file))))shared.push(file);
                 }
                 if(shared.length)blockedUndo[claim.rootId]=unique([...(blockedUndo[claim.rootId]||[]),...shared]);
             }
@@ -539,6 +539,22 @@ export class GitUndoEngine {
         await this.lockManager.withRepoLock(repo,this.logger,async()=>{
             const map=await this.mapStore.loadSessionMap(sessionId,repo.repoId);
             await this.mapStore.saveSessionMap(sessionId,{...map,pendingPromptChanges:unique([...(map.pendingPromptChanges||[]),rootId,anchorId])});
+        });
+    }
+
+    public async hasUncheckpointedPromptChanges(sessionId:string,rootId:string):Promise<boolean>{
+        const repo=await this.repoManager.resolveRepo(sessionId,rootId);
+        return (await this.mapStore.loadSessionMap(sessionId,repo.repoId)).uncheckpointedPromptChanges?.includes(rootId)===true;
+    }
+    /** Terminal collection without a checkpoint is unavailable, not an endlessly active writer. */
+    public async markPromptCheckpointUnavailable(sessionId:string,rootId:string,anchorId:string,files:string[],aliases:string[]=[]):Promise<void>{
+        const repo=await this.repoManager.resolveRepo(sessionId,rootId),ids=unique([rootId,anchorId,...aliases]);
+        await this.lockManager.withRepoLock(repo,this.logger,async()=>{
+            const map=await this.mapStore.loadSessionMap(sessionId,repo.repoId);
+            const blockedUndo={...map.blockedUndo,...Object.fromEntries(ids.map(id=>[id,unique([...(map.blockedUndo?.[id]||[]),...files])]))};
+            await this.mapStore.saveSessionMap(sessionId,{...map,blockedUndo,
+                pendingPromptChanges:(map.pendingPromptChanges||[]).filter(id=>!ids.includes(id)),
+                uncheckpointedPromptChanges:unique([...(map.uncheckpointedPromptChanges||[]),...ids])});
         });
     }
 
@@ -563,6 +579,7 @@ export class GitUndoEngine {
             if(!baseCommit)throw Error('Background prompt commit base unavailable');
             await this.mapStore.saveSessionMap(sessionId,{...map,
                 pendingPromptChanges,
+                uncheckpointedPromptChanges:(map.uncheckpointedPromptChanges||[]).filter(id=>!messageIds.includes(id)),
                 entries:map.entries.map(e=>e.commitHash===commitHash||priorCommits.has(e.commitHash)?{...e,promptOwned:true,turnKey:rootId}:e),
                 msgToCommit:{...map.msgToCommit,...Object.fromEntries(messageIds.map(id=>[id,commitHash]))},
                 msgToBaseCommit:{...map.msgToBaseCommit,...Object.fromEntries(messageIds.map(id=>[id,baseCommit]))}});
@@ -1098,6 +1115,7 @@ export class GitUndoEngine {
             this.logger(`undo.start | sessionId=${sessionId} startMsgId=${startMsgId}`);
             const map = await this.mapStore.loadSessionMap(sessionId, repo.repoId);
             if(map.pendingPromptChanges?.length)return {conflicts:[],touchedFiles:[],applied:false,reason:'background-prompt-changes-pending'};
+            if([startMsgId,...messageIds].some(id=>map.uncheckpointedPromptChanges?.includes(id)))return {conflicts:[],touchedFiles:[],applied:false,reason:'prompt-checkpoint-unavailable'};
             const shared=unique([startMsgId,...messageIds].flatMap(id=>map.blockedUndo?.[id]||[]));
             if(shared.length)return {conflicts:shared.map(path=>({path})),touchedFiles:[],applied:false,reason:'shared-prompt-file-ownership'};
             let startCommit = map.msgToCommit[startMsgId];
@@ -1192,7 +1210,8 @@ export class GitUndoEngine {
     }
     private promptRestoreConflicts(map:SessionMap,files:string[]):ConflictInfo[]{
         const shared=new Set(Object.values(map.blockedUndo||{}).flat());
-        return files.filter(f=>map.pendingPromptChanges?.length||shared.has(f)).map(path=>({path,diffText:'Prompt file ownership is pending or shared; independent restore is unavailable.'}));
+        const unknown=map.uncheckpointedPromptChanges?.some(id=>!map.blockedUndo?.[id]?.length);
+        return files.filter(f=>map.pendingPromptChanges?.length||unknown||shared.has(f)).map(path=>({path,diffText:'Prompt file ownership is pending or shared; independent restore is unavailable.'}));
     }
 
     public async restoreAll(sessionId: string, restoreCommit: string, fileSet: string[], undoTargetCommit: string): Promise<RestoreResult> {

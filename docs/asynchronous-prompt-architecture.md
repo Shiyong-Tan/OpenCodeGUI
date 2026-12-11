@@ -310,3 +310,17 @@ both bound commit/base IDs, no pending settlement and no per-file shared/unverif
 exclusion; amber means no bound checkpoint for that file. A mixed card can therefore
 show different dot colors. The persisted card is the source across reload; no Git
 poll or additional collection is introduced. File names retain normal link colors.
+
+Undo rejection is an explicit terminal operation receipt (`meta.undoRejected`) with
+session and operation IDs. The request owner clears only its matching timeout and
+pending maps. The addResponse projection cannot finalize or unlock an unrelated
+active chat turn. A timeout means unknown outcome, not a claim of code loss.
+
+After a terminal file collection without a safe checkpoint, GitUndoEngine converts
+that prompt's pending marker into a durable unavailable-checkpoint fence. Native
+completion and the workspace admission revision are rechecked first, so queued
+append or uncertain observation cannot prematurely clear an active writer. Undo
+preparation can reconcile old durable terminal receipts through the same path,
+without scanning files or collecting a list again. Independent checkpointed ranges
+remain usable; the unavailable range stays blocked even under forced Undo. Known
+excluded paths and unknown coverage continue to protect Restore.
