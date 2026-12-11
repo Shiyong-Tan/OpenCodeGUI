@@ -15,7 +15,7 @@ function mount(){
             if(!session.timeline.includes(r.rootId)||session.hiddenSet?.has(r.rootId))continue;
             if(!['complete','failed'].includes(r.phase))model.start(id,r.rootId,r.anchorId,session.messagesById.get(r.rootId)?.text||'Task');
             else if(r.childIds?.length){const existing=model.entries.get(model.key(id,r.rootId));if(existing)existing.background=true;}
-            model.reconcile(id,r.rootId,r.anchorId,r.phase==='complete'?'complete':r.phase==='failed'?'attention':'running',['complete','failed'].includes(r.phase));
+            model.reconcile(id,r.rootId,r.anchorId,r.completionNotice||r.phase==='failed'?'attention':r.phase==='complete'?'complete':'running',['complete','failed'].includes(r.phase));
         }
     }
     function draw(){

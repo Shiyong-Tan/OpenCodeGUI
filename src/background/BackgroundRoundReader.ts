@@ -9,7 +9,7 @@ import { BackendOperationError, type BackendMessage } from '../transport/protoco
 import type { V2Backend } from '../transport/protocol/V2Backend';
 import { readSessionRuntime } from '../goal/GoalRuntime';
 import { backgroundChild, retainsBackgroundInvocation, explicitBackgroundFollowup, backgroundPrefixProven, completedLegacyChild } from './BackgroundInvocation';
-import { parseBackgroundScope, parseBackgroundRound, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
+import { parseBackgroundScope, parseBackgroundRound, type BackgroundScope, type BackgroundRound, type BackgroundReport } from './BackgroundProtocol';
 import type { NativeReceipt } from '../supervisor/native-supervision-protocol';
 import type { PromptChangeProof } from './NativePromptChanges';
 const directoryKey=(s:unknown)=>typeof s==='string'?s.replace(/\\/g,'/').replace(/\/+$/,'').replace(/^([a-z]):/i,d=>d.toUpperCase()):'';
@@ -54,7 +54,7 @@ export class BackgroundRoundReader {
         if(associations)for(const id of associations.unresolved)this.messageRoots.delete(sessionId+':'+id);
         const userPositions=new Map(records.filter(r=>r.kind==='user').map(r=>[r.id,records.indexOf(r)]));
         const userRoot=(id:string)=>{
-            const root=appendRoots.get(id);
+            const root=appendRoots.get(id)||associations?.roots.get(id);
             return root&&userPositions.has(root)&&userPositions.has(id)&&userPositions.get(root)!<userPositions.get(id)!?root:id;
         };
         const queuedAppendRoots=new Set([...appendRoots].filter(([id,root])=>userPositions.has(root)&&!userPositions.has(id)).map(([,root])=>root));
@@ -69,7 +69,7 @@ export class BackgroundRoundReader {
             if(records.slice(end+1).find(r=>['assistant','user','idle'].includes(r.kind))?.kind==='idle')anchorBindings.set(scope.anchorId,scope.rootId);
         }
         const roots=new Set(scopes.map(s=>s.rootId)),owners=new Map<string,string>(),calls=new Map<string,Invocation>(),invocations=new Map<string,Invocation>();
-        const groups=new Map<string,{latest?:BackendMessage;lastAssistant?:string;idle?:BackendMessage;finalBoundaryAt?:number;reported:boolean;forwarded?:boolean;children:Set<string>;links:Set<string>}>();
+        const groups=new Map<string,{latest?:BackendMessage;lastAssistant?:string;idle?:BackendMessage;finalBoundaryAt?:number;reported:boolean;reportIdle?:BackendMessage;reports?:Map<string,BackgroundReport>;forwarded?:boolean;children:Set<string>;links:Set<string>}>();
         const ensureGroup=(root:string)=>{let group=groups.get(root);if(!group){group={reported:false,children:new Set(),links:new Set()};groups.set(root,group);}return group;};
         for(const root of roots)ensureGroup(root);
         const pendingAtAnchor=new Map<string,boolean>(),parents=new Map<string,string>();
@@ -106,10 +106,14 @@ export class BackgroundRoundReader {
                 if(notificationOwner)sealCompletedReplies();
                 else if(!retainFrame){const g=owner?groups.get(owner):undefined;if(g){g.lastAssistant=undefined;g.idle=undefined;g.finalBoundaryAt=undefined;}}
                 if(!retainFrame){owner=notificationOwner;inputId=record.id;previousAssistant=undefined;lastAssistant=undefined;}
-                if(call&&notificationOwner){const terminal=['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta?.state));if(terminal)call.reported=true;const g=groups.get(notificationOwner);if(g){g.reported ||= terminal;}}
+                if(call&&notificationOwner){
+                    const terminal=['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta?.state));
+                    if(terminal)call.reported=true;const g=groups.get(notificationOwner);
+                    if(g&&terminal){g.reported=true;g.reportIdle=undefined;g.reports??=new Map();g.reports.set(call.childId,{messageId:record.id,sessionId:call.childId,title:call.title||'Subagent report',text:stripReplyMetadata(typeof record.native.text==='string'?record.native.text:''),outcome:String(meta?.state)});}
+                }
                 if(notificationOwner&&!retainFrame){const g=groups.get(notificationOwner);if(g){g.lastAssistant=undefined;g.idle=undefined;g.finalBoundaryAt=undefined;}}
             }
-            if(record.kind==='idle')previousAssistant=undefined;
+            if(record.kind==='idle'){previousAssistant=undefined;for(const g of groups.values())if(g.reports?.size)g.reportIdle=record;}
             if(record.kind==='assistant'&&associations){
                 owner=associations.roots.get(record.id);if(owner)ensureGroup(owner);
             }
@@ -212,16 +216,29 @@ export class BackgroundRoundReader {
             const direct=descendantRoots.get(c.sessionId)||'',group=groups.get(root),call=calls.get(direct);
             return group?.children.has(direct)&&call&&(call.rootId===root||group.links.has(call.rootId));
         }).map(c=>({...c,title:calls.get(c.sessionId)?.title||c.title}));
-        const completion=(root:string,seen=new Set<string>()):{at:number;failed:boolean}|undefined=>{
-            const group=groups.get(root);if(!group||seen.has(root)||queuedAppendRoots.has(root)||childrenFor(root).length||!group.idle&&group.finalBoundaryAt===undefined)return;
+        // Native idle after delivery, current inactivity and an empty inbox are all
+        // required. No timeout or absence of a child alone manufactures a result.
+        let quiescent=false;
+        if(!runtime.parentRunning&&records.at(-1)?.kind==='idle'&&[...groups.values()].some(g=>g.reportIdle)&&typeof backend.sessions.inbox==='function'){
+            try{quiescent=(await backend.sessions.inbox(sessionId)).length===0;}catch{/* Unknown delivery stays pending. */}
+            if(epoch!==this.epoch)throw Error('Background observation binding changed');
+        }
+        const completion=(root:string,seen=new Set<string>()):{at:number;failed:boolean;missing?:boolean}|undefined=>{
+            const group=groups.get(root);if(!group||seen.has(root)||queuedAppendRoots.has(root)||childrenFor(root).length)return;
             seen.add(root);
             const dependencies=[...group.links].map(link=>completion(link,new Set(seen)));
             if(dependencies.some(value=>!value))return;
             const owned=[...invocations.values()].filter(c=>c.rootId===root);
-            if(owned.some(c=>!c.reported||c.ambiguous))return;
-            if(!owned.length&&dependencies.length)return {at:Math.max(...dependencies.map(d=>d!.at)),failed:dependencies.some(d=>d!.failed)};
-            if(!group.reported||!group.latest||scopes.some(s=>s.rootId===root&&(group.latest!.id===s.anchorId||group.latest!.id===s.waitingReplyId&&!group.forwarded)))return;
-            return {at:Math.max(group.idle?.createdAt??group.finalBoundaryAt!,...dependencies.map(d=>d!.at)),failed:!!group.idle&&group.idle.outcome!=='succeeded'||dependencies.some(d=>d!.failed)};
+            if(pendingDispatchRoots.has(root)||owned.some(c=>!c.reported||c.ambiguous))return;
+            if(!owned.length&&dependencies.length&&group.idle)return {at:Math.max(group.idle.createdAt,...dependencies.map(d=>d!.at)),failed:dependencies.some(d=>d!.failed),missing:dependencies.some(d=>d!.missing)};
+            const freshSummary=group.reported&&group.latest&&replyPhase(group.latest)!=='commentary'&&
+                !scopes.some(s=>s.rootId===root&&(group.latest!.id===s.anchorId||group.latest!.id===s.waitingReplyId&&!group.forwarded));
+            if(freshSummary&&(group.idle||group.finalBoundaryAt!==undefined))return {at:Math.max(group.idle?.createdAt??group.finalBoundaryAt!,...dependencies.map(d=>d!.at)),failed:!!group.idle&&group.idle.outcome!=='succeeded'||dependencies.some(d=>d!.failed)};
+            if(quiescent&&group.reportIdle&&group.reports?.size&&owned.length)return {at:group.reportIdle.createdAt,failed:false,missing:true};
+        };
+        const reportsFor=(root:string,seen=new Set<string>()):BackgroundReport[]=>{
+            if(seen.has(root))return [];seen.add(root);const group=groups.get(root);
+            return [...(group?.reports?.values()||[]),...[...(group?.links||[])].flatMap(link=>reportsFor(link,seen))];
         };
         const result:BackgroundRound[]=[...foregroundRounds];
         for(const root of relevant){const key=sessionId+':'+root;if(completion(root))this.pendingRoots.delete(key);else this.pendingRoots.add(key);}
@@ -232,13 +249,16 @@ export class BackgroundRoundReader {
             const direct=[...group.children],children=childrenFor(scope.rootId),ids=[...new Set([...direct,...children.map(c=>c.sessionId)])];
             if(scope.waitingReplyId&&owners.get(scope.waitingReplyId)!==scope.rootId)throw Error('Background waiting reply ownership mismatch');
             const unresolved=pending(scope.rootId)||[...invocations.values()].some(c=>c.rootId===scope.rootId&&c.ambiguous);
-            const closed=legacyFinal?{at:group.idle!.createdAt,failed:group.idle!.outcome!=='succeeded'}:completion(scope.rootId),alias=!!closed&&![...invocations.values()].some(c=>c.rootId===scope.rootId);
+            const closed=legacyFinal?{at:group.idle!.createdAt,failed:group.idle!.outcome!=='succeeded'}:completion(scope.rootId);
+            const missing=closed&&'missing' in closed&&closed.missing;
+            const alias=!!closed&&![...invocations.values()].some(c=>c.rootId===scope.rootId);
             const reply=alias?anchor:group.latest;
             const phase:BackgroundRound['phase']=closed?(closed.failed?'failed':'complete'):children.length||unresolved||group.links.size?'working':'summarizing';
             const rootKey=sessionId+':'+scope.rootId;if(closed){this.pendingRoots.delete(rootKey);this.pendingScopes.delete(rootKey);}else{this.pendingRoots.add(rootKey);this.pendingScopes.set(rootKey,scope);while(this.pendingScopes.size>256)this.pendingScopes.delete(this.pendingScopes.keys().next().value!);}
             const text=textOf(reply),completedAt=closed?.at,finalAnswers=answersFor(scope.rootId,reply.id);
-            const version=createHash('sha256').update(JSON.stringify([2,scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,finalAnswers,replyPhase(reply),phase,children,completedAt,group.idle?.id,group.finalBoundaryAt])).digest('hex');
-            result.push(parseBackgroundRound({...scope,ownershipRevision:2,phase,text,replyPhase:replyPhase(reply),...(finalAnswers.length?{finalAnswers}:{}),replySealed:!!group.idle||group.finalBoundaryAt!==undefined,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
+            const reports=missing?[...new Map(reportsFor(scope.rootId).map(r=>[r.sessionId,r])).values()]:undefined;
+            const version=createHash('sha256').update(JSON.stringify([2,scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,finalAnswers,replyPhase(reply),phase,children,completedAt,group.idle?.id,group.finalBoundaryAt,!!missing,reports])).digest('hex');
+            result.push(parseBackgroundRound({...scope,ownershipRevision:2,...(missing?{completionNotice:'missing_summary',reports}:{}),phase,text,replyPhase:replyPhase(reply),...(finalAnswers.length?{finalAnswers}:{}),replySealed:!!missing||!!group.idle||group.finalBoundaryAt!==undefined,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
                 ...(completedAt?{completedAt}:{}),orderedIds:records.map(r=>r.id),childIds:ids,children,version}));
         }
         return result;

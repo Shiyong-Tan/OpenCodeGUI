@@ -77,3 +77,8 @@ test('oversized recent child text is an explicitly bounded preview, not a modifi
     const child = view.children[0];
     expect(() => parseGoalRuntime({ ...view, children: [{ ...child, tools: [{ name: 'read', status: 'running', sessionId: 'ses_wrong' }] }] }, 'goal_A', 'ses_parent')).toThrow();
 });
+
+test('a child that appears during observation cannot disappear from the completion proof',async()=>{
+ const f=fixture();f.active.mockResolvedValueOnce({} as any).mockResolvedValueOnce({ses_child:'running'} as any);
+ await expect(readGoalRuntime(f.backend,'ses_parent','goal_A')).rejects.toThrow('changed during sampling');
+});

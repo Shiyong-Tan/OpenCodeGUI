@@ -1,6 +1,7 @@
 import { continuesToolFrame } from './NativeFrameBoundary';
 import type { BackendMessage } from './BackendContract';
 import { backgroundChild, completedLegacyChild, retainsBackgroundInvocation } from '../../background/BackgroundInvocation';
+import { reviewTask } from '../../background/PromptWatchdog';
 
 /** Read-only ancestry proof. A notification is owned only through a confirmed dispatch. */
 export function nativeInputRoots(records: readonly BackendMessage[]): ReadonlyMap<string, string> {
@@ -11,7 +12,7 @@ export function nativeInputRoots(records: readonly BackendMessage[]): ReadonlyMa
     let previousAssistant: BackendMessage | undefined;
     for (const record of records) {
         if (record.kind === 'idle') { afterIdle = true; previousAssistant=undefined; }
-        if (record.kind === 'user') { owner = record.id; roots.set(record.id, owner); afterIdle = false; previousAssistant=undefined; }
+        if (record.kind === 'user') { const review=reviewTask(record.id,record.sessionId,record.native.metadata);owner=review&&roots.get(review.taskId)===review.taskId?review.taskId:record.id;roots.set(record.id, owner); afterIdle = false; previousAssistant=undefined; }
         else if (record.kind === 'synthetic') {
             const meta = record.native.metadata as Record<string, unknown> | undefined;
             if (meta?.source === 'subagent') {

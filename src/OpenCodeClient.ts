@@ -4,6 +4,8 @@ import { BackgroundEventRouter } from './background/BackgroundEventRouter';
 import { BackgroundRoundReader } from './background/BackgroundRoundReader';
 import { readPromptFileClaims, type NativePromptFileList } from './background/NativePromptChanges';
 import { internalTaskPrompt, ReplyMetadataStream, publicProtocolValue } from './association/ReplyMetadata';
+import { PromptWatchdog, reviewTask } from './background/PromptWatchdog';
+import { PromptReview, type ReviewScope } from './background/PromptReview';
 import type { BackgroundRound, BackgroundScope } from './background/BackgroundProtocol';
 import { readGoalRuntime, readSessionRuntime } from './goal/GoalRuntime';
 import { GoalReplyReader, type GoalReplyScope } from './goal/GoalReply';
@@ -1723,7 +1725,7 @@ export class OpenCodeClient {
 
     /**
      * Detects the background completion control signal `[ALL BACKGROUND TASKS COMPLETE]`.
-     * Used as an invisible revive gate — must never appear in visible timeline content.
+     * Used as an invisible revive gate â€” must never appear in visible timeline content.
      */
     public isBackgroundCompletionSignal(text: unknown): boolean {
         if (typeof text !== 'string') return false;
@@ -1735,7 +1737,7 @@ export class OpenCodeClient {
 
     /**
      * Transitions a sealed continuation chain to `revive_armed`.
-     * Only transitions from `sealed` state — invalidated, exhausted, or
+     * Only transitions from `sealed` state â€” invalidated, exhausted, or
      * any other state is left unchanged.
      */
     public handleReviveGate(sessionId: string): boolean {
@@ -1757,7 +1759,7 @@ export class OpenCodeClient {
      * normal assistant pipeline so that msg B gets explicit IDs via
      * recordAssistantMsgId / markTurnFinal / finishTurn.
      *
-     * Transitions: `revive_armed` → `bootstrap_buffering`
+     * Transitions: `revive_armed` â†’ `bootstrap_buffering`
      *
      * Key differences from `startTurn`:
      * - Does NOT call `invalidateContinuationChainForSubmittedPrompt`
@@ -3631,7 +3633,7 @@ export class OpenCodeClient {
         if (this.turnFinalResolvedBySession.has(sessionId)) return;
         const finalMsgId = this.getFinalizingMsgId(sessionId);
         if (!finalMsgId) {
-            // FP detection: turnFinalAtBySession set but no finalizingMsgId — false-positive state
+            // FP detection: turnFinalAtBySession set but no finalizingMsgId â€” false-positive state
             if (this.turnFinalAtBySession.has(sessionId)) {
                 this.logUiDebug(`EXT: fp.detect | sessionId=${sessionId} | location=settle-check | reason=${reason}`);
                 this.resetFalsePositiveFinal(sessionId, `settle:${reason}`);
@@ -4378,7 +4380,7 @@ export class OpenCodeClient {
         // this.logUiDebug(`[DBG_TURN_QUEUE] session=${sessionId} turnKey=${turnKey} added=${changeSpecs.length} total=${next.changes.length}`);
     }
 
-    // Canonical live ingestion path for subagent→parent change tracking.
+    // Canonical live ingestion path for subagentâ†’parent change tracking.
     // Replay (`source='resync'`) must never feed parent pending changes.
     private mirrorChangesToParentSession(subagentSessionId: string, changeSpecs: FileChangeSpec[], source: EventSource = 'sse'): void {
         if(this.nativeBackend)return; // Native child provenance is settled by original prompt, never the live parent turn.
@@ -5437,12 +5439,35 @@ export class OpenCodeClient {
         this.nativeChildPresentation?.clear();
         this.nativeTextDeltaLengthsByPart?.clear();
         this.replyMetadataStream?.clear();
+        this.promptWatchdog?.clear();
+        this.backgroundObservationRevisions?.clear();
         this.goalReplies?.clear();
         this.goalHistory?.clear();
         this.backgroundRouter?.clear();this.backgroundReader?.clearRouting();this.nativeAppendRootsBySession?.clear();
     }
     private readonly nativeAppendRootsBySession=new Map<string,Map<string,string>>();
     private readonly replyMetadataStream=new ReplyMetadataStream();
+    private promptReviewGuard?: (scope:ReviewScope&{anchorId?:string})=>Promise<boolean>;
+    public setPromptReviewGuard(guard:(scope:ReviewScope&{anchorId?:string})=>Promise<boolean>){this.promptReviewGuard=guard;}
+    private foregroundPromptRoot(session:string){const id=this.currentTurnUserMsgIdBySession.get(session);return id?this.nativeAppendRootsBySession.get(session)?.get(id)||id:undefined;}
+    private readonly promptReview=new PromptReview({
+        binding:()=>this.protocolBinding,
+        eligible:s=>!this.canceledActiveTurnBySession.get(s.sessionId)&&(this.turnStateBySession.has(s.sessionId)&&!this.turnFinishedBySession.has(s.sessionId)&&this.foregroundPromptRoot(s.sessionId)===s.rootId||!!this.backgroundReader.pendingScope(s.sessionId,s.rootId)),
+        foreground:s=>this.turnStateBySession.has(s.sessionId)&&this.foregroundPromptRoot(s.sessionId)===s.rootId,
+        visible:s=>this.promptReviewGuard?.({...s,anchorId:this.backgroundReader.pendingScope(s.sessionId,s.rootId)?.anchorId})??Promise.resolve(false),
+        children:s=>[...new Set((this.backgroundReader.changeProof(s.sessionId)?.children||[]).filter(c=>c.rootId===s.rootId&&!c.ambiguous).map(c=>c.childId))],
+        healthy:async s=>{
+            if(!this.normalSupervisor||this.normalSupervisor.status()!=='connected')return false;
+            const view=await this.readSupervisorState(s.sessionId);if(view.status!=='observed')return false;
+            const children=new Set((this.backgroundReader.changeProof(s.sessionId)?.children||[]).filter(c=>c.rootId===s.rootId&&!c.ambiguous).map(c=>c.childId));
+            return view.view.executions.some(e=>children.has(e.childSessionId)&&e.health==='running'&&!e.coverageUnknown&&e.lastObservationAgeMs!==null&&e.lastObservationAgeMs<15000&&e.lastActivityAgeMs<300000);
+        },
+        register:(s,id)=>{const roots=this.nativeAppendRootsBySession.get(s.sessionId)||new Map<string,string>();roots.set(id,s.rootId);this.nativeAppendRootsBySession.set(s.sessionId,roots);return()=>{roots.delete(id);};},
+        mutate:work=>this.getWorkspaceMutationGate().admit(work),
+    });
+    private readonly promptWatchdog=new PromptWatchdog({review:s=>this.promptReview.run(s),log:line=>this.logUiDebug(line)});
+    private readonly backgroundObservationRevisions=new Map<string,number>();
+    public isBackgroundObservationCurrent(round:BackgroundRound){return this.backgroundObservationRevisions.get(round.sessionId+':'+round.version)===this.getWorkspaceMutationGate().revision;}
     private readonly backgroundRouter = new BackgroundEventRouter({
         assistantRoot: async(session,id)=>this.protocolBinding?.native?.associations.root(session,id),
         message: async (session,id) => { const backend=this.protocolBinding?.native; if(!backend)throw Error('Native service unavailable'); return backend.sessions.message(session,id); },
@@ -5564,8 +5589,13 @@ export class OpenCodeClient {
         while(known.size>256)known.delete(known.keys().next().value!);
         if(session)this.nativeAppendRootsBySession.set(session,known);
         while(this.nativeAppendRootsBySession.size>32)this.nativeAppendRootsBySession.delete(this.nativeAppendRootsBySession.keys().next().value!);
+        const revision=this.getWorkspaceMutationGate().revision;
         const result = await this.backgroundReader.read(binding.native, scopes,canonicalAnchors,known);
         if (binding !== this.protocolBinding || !binding.isCurrent()) throw new Error('Background service changed.');
+        if(revision!==this.getWorkspaceMutationGate().revision)throw Error('Background inputs changed during observation');
+        for(const round of result)this.backgroundObservationRevisions.set(round.sessionId+':'+round.version,revision);
+        while(this.backgroundObservationRevisions.size>256)this.backgroundObservationRevisions.delete(this.backgroundObservationRevisions.keys().next().value!);
+        for(const round of result){const scope={sessionId:round.sessionId,rootId:round.rootId};if(['complete','failed'].includes(round.phase))this.promptWatchdog.stop(scope);else{this.promptWatchdog.watch(scope);this.promptWatchdog.progress(scope,round.version);}}
         return result;
     }
     private async bindBackend(): Promise<void> {
@@ -5592,7 +5622,7 @@ export class OpenCodeClient {
             reconcile: (id, event) => this.reconcileNativeExecution(id, event),
             interaction: id => this.emitChatEvents([{ type: 'questionChanged', sessionId: id }]),
             compaction: event => this.nativeCompaction.observe(event),
-            activity: event => { if (event.sessionId) this.lastSseAtBySession.set(event.sessionId, Date.now()); },
+            activity: event => { if (event.sessionId) {this.lastSseAtBySession.set(event.sessionId, Date.now());const root=event.assistantMessageId?this.backgroundRouter.messageRoot(event.sessionId,event.assistantMessageId):undefined;if(root)this.promptWatchdog.progress({sessionId:event.sessionId,rootId:root});} },
             failure: (id, error) => this.logUiDebug(`EXT: native.event.failure | sessionId=${id || 'none'} | error=${String(error)}`),
         });
     }
@@ -5689,6 +5719,7 @@ export class OpenCodeClient {
         if (!record || binding !== this.protocolBinding || turn !== this.turnStateBySession.get(sessionId)) return;
         if (childParent !== this.subagentToParentSessionMap.get(sessionId)) return;
         const goalSynthetic = record.kind === 'synthetic' && (record.native.metadata as Record<string, unknown> | undefined)?.source === 'goal';
+        if(reviewTask(messageId,sessionId,record.native.metadata))return;
         if (goalSynthetic && this.currentTurnUserMsgIdBySession.has(sessionId)) {
             // Hidden Goal continuations belong to the existing visible turn root.
             // They must not become a new user bubble or orphan its final.
@@ -7333,6 +7364,7 @@ export class OpenCodeClient {
                         await new V2GoalAdapter(native.transport).command(sessionId, options.nativeGoal);
                     } else {
                     this.setCurrentTurnUserMsgId(sessionId, id, 'native-admission-owner');
+                    this.promptWatchdog.watch({sessionId,rootId:id});
                     await native.sessions.admit(sessionId, { id, ...internalTaskPrompt(message,sessionId,id), delivery: this.backgroundRouter.isBackgroundExecution(sessionId) ? 'queue' : 'steer', files: options.files?.map(file =>
                         ({ uri: typeof file === 'string' ? vscode.Uri.file(file).toString() : file.url })) });
                     this.handleClassifiedServerEvent('message.updated', { info: { id, sessionID: sessionId, role: 'user', time: { created: Date.now() } } }, 'sse', 0);
@@ -7381,7 +7413,11 @@ export class OpenCodeClient {
                 // Bind durable identity before admission so a fast delivered event cannot bind another item.
                 pending.serverMsgId = id;
                 this.appendTurnStateBySession.get(sessionId)!.appendUserMsgIds.add(id);
-                await captured.native!.sessions.admit(sessionId, { id, ...internalTaskPrompt(message,sessionId,options.rootUserMsgId||this.getAppendRootUserMsgId(sessionId)||id), delivery: 'queue' });
+                const root=options.rootUserMsgId||this.getAppendRootUserMsgId(sessionId)||id;
+                const roots=this.nativeAppendRootsBySession.get(sessionId)||new Map<string,string>();
+                roots.set(id,root);this.nativeAppendRootsBySession.set(sessionId,roots);
+                try{await captured.native!.sessions.admit(sessionId, { id, ...internalTaskPrompt(message,sessionId,root), delivery: 'queue' });}
+                catch(error){if(!(error instanceof BackendOperationError&&error.reason==='ambiguous'))roots.delete(id);throw error;}
                 return { inboxId: id, generation: binding.generation };
             });
         }
@@ -8056,6 +8092,7 @@ export class OpenCodeClient {
         if (this.disposePromise) return this.disposePromise;
         this.disposePromise = (async () => {
             this.invalidateBackend();
+            this.promptWatchdog.dispose();
             this.normalSupervisor?.dispose();
             this.supervisorIngress?.dispose();
             this.supervisorAssistantObserver?.dispose();

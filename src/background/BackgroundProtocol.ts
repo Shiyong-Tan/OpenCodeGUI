@@ -2,7 +2,10 @@ import type { FinalAnswer } from './FinalAnswers';
 import { parseGoalRuntime } from '../goal/GoalProtocol';
 import type { GoalActivity } from '../goal/GoalProtocol';
 export interface BackgroundScope { sessionId: string; rootId: string; anchorId: string; waitingReplyId?: string }
+export interface BackgroundReport {messageId:string;sessionId:string;title:string;text:string;outcome:string}
 export interface BackgroundRound extends BackgroundScope {
+    completionNotice?: 'missing_summary';
+    reports?: BackgroundReport[];
     ownershipRevision?: 2;
     observedAt: number; version: string; phase: 'working' | 'summarizing' | 'complete' | 'failed';
     replyId: string; parentId: string; text: string; createdAt: number; completedAt?: number; replySealed?: boolean;
@@ -27,6 +30,8 @@ export function parseBackgroundRound(value: unknown): BackgroundRound {
         r.completedAt!==undefined&&(!Number.isFinite(r.completedAt)||r.completedAt<=0)||
         ['complete','failed'].includes(r.phase)&&r.completedAt===undefined)throw Error('Invalid background round');
     if(r.ownershipRevision!==undefined&&r.ownershipRevision!==2)throw Error('Invalid ownership revision');
+    if(r.completionNotice!==undefined&&(r.completionNotice!=='missing_summary'||r.phase!=='complete'||r.children.length))throw Error('Invalid background completion notice');
+    if(r.reports!==undefined&&(!Array.isArray(r.reports)||r.reports.length>128||r.reports.some(p=>!p||!nativeId(p.messageId,'msg_')||!r.orderedIds.includes(p.messageId)||!r.childIds.includes(p.sessionId)||typeof p.title!=='string'||typeof p.text!=='string'||!['completed','failed','cancelled','succeeded','interrupted'].includes(p.outcome))))throw Error('Invalid background report');
     if(r.replyPhase!==undefined&&!['commentary','final_answer'].includes(r.replyPhase))throw Error('Invalid reply phase');
     if(r.finalAnswers!==undefined){
         if(!Array.isArray(r.finalAnswers)||r.finalAnswers.length>4096)throw Error('Invalid final answers');

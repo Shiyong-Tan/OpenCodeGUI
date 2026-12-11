@@ -1,4 +1,5 @@
 import { renderSubagentCards } from './subagent-cards';
+import { appendBackgroundReports } from './background-reports';
 import { supervisorRoundLabel } from '../supervisor/round-label';
 type Message = any;
 type SessionState = any;
@@ -449,6 +450,7 @@ export function renderMessageElement(
         
         const subagentCards = renderSubagentCards(host, message);
         if (subagentCards) content.appendChild(subagentCards);
+        appendBackgroundReports(content,message.meta?.backgroundReports,(body,text)=>host.renderMarkdownInto(body,text));
 
         host.appendMessageImages(div, message);
 

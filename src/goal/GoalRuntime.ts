@@ -73,6 +73,8 @@ export async function readSessionRuntime(backend: V2Backend, scope: string, goal
     }
     // A stale previous outcome is not current completion; the fresh active set owns visibility.
     const latest = await backend.controls.active();
+    if(Object.keys(latest).length>128)throw Error('Goal observation active bound');
+    for(const id of Object.keys(latest))if(id!==scope&&!ids.includes(id)&&await owned(id))throw Error('Goal observation changed during sampling');
     const visible = rows.filter(row => latest[row.sessionId] === 'running');
     return { goalId, observedAt: Date.now(), available: true, parentRunning: latest[scope] === 'running',
         parent, children: visible.filter(row => row.sessionId !== scope) };

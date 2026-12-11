@@ -1,4 +1,4 @@
-import { settledPromptRecord, legacyPromptSettlement, ownedSettlementRecord } from './changes/PromptSettlementReceipt';
+import { settledPromptRecord, legacyPromptSettlement, ownedSettlementRecord, backgroundSettlementVersion } from './changes/PromptSettlementReceipt';
 import { applyBackgroundRootRepair } from './background/BackgroundRootRepair';
 import { readForegroundHandoff } from './background/ForegroundHandoff';
 import type { NativePromptFileList } from './background/NativePromptChanges';
@@ -338,7 +338,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const raw = typeof title === 'string' ? title.trim() : '';
         if (!raw) return '';
         return raw
-            .replace(/\s*[（(]\s*@[^()]*[)）]\s*$/i, '')
+            .replace(/\s*[Ã¯Â¼Ë†(]\s*@[^()]*[)Ã¯Â¼â€°]\s*$/i, '')
             .trim();
     }
 
@@ -687,9 +687,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             const background=await this.readBackgroundScopes([scope],new Map([[scope.anchorId,scope.rootId]]));
             const round=background.find(r=>r.anchorId===scope.anchorId);
             const complete=round?round.phase==='complete'||round.phase==='failed':await this.client.isNativePromptFinal(scope);
-            if(!complete||round?.finalAnswers&&round.finalAnswers.length>1||round?.replyId!==undefined&&round.replyId!==scope.anchorId||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope,!complete);
-            const awaitingDelivery=!!round&&(round.replyId!==scope.anchorId||(round.finalAnswers?.length||0)>1);
-            this.postPromptTaskStatus(scope,round?.phase==='failed'?'attention':complete&&!awaitingDelivery?'complete':round?'running':'attention',complete&&!awaitingDelivery);
+            if(!complete||round?.completionNotice||round?.finalAnswers&&round.finalAnswers.length>1||round?.replyId!==undefined&&round.replyId!==scope.anchorId||identity.commitResult?.reason==='background-prompt-changes-deferred')await this.backgroundRounds.track(scope,!complete);
+            const awaitingDelivery=!!round&&(!!round.completionNotice||round.replyId!==scope.anchorId||(round.finalAnswers?.length||0)>1);
+            this.postPromptTaskStatus(scope,round?.completionNotice||round?.phase==='failed'?'attention':complete&&!awaitingDelivery?'complete':round?'running':'attention',complete&&!awaitingDelivery);
         }
         catch(error) {await this.backgroundRounds.track(scope);this.postPromptTaskStatus(scope,'attention');this.uiDebugChannel.appendLine(`EXT: background.track.persist.failed | sessionId=${identity.sessionId} | error=${String(error)}`);}
     }
@@ -727,8 +727,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     private async reuseBackgroundSettlement(scope:BackgroundScope&{replyId?:string}):Promise<boolean>{
         const recordId=`system:changeList:prompt:${scope.rootId}`,replyId=scope.replyId||scope.anchorId;
         const saved=(await this.readChangeLists(scope.sessionId)).find(r=>r.id===recordId);
-        if(settledPromptRecord(saved,scope,replyId))return true;
-        if(ownedSettlementRecord(saved,scope)&&!saved.settledReplyId&&saved.commitHead&&saved.settlementPending!==true&&
+        const version=backgroundSettlementVersion((await this.readSnapshot(scope.sessionId))?.obj,scope,replyId);
+        if(settledPromptRecord(saved,scope,replyId,version))return true;
+        if(!version&&ownedSettlementRecord(saved,scope)&&!saved.settledReplyId&&saved.commitHead&&saved.settlementPending!==true&&
             legacyPromptSettlement(saved,scope,replyId,await this.readPersistedSessionMap(scope.sessionId))){
             await this.upsertChangeList(scope.sessionId,{...saved,settledReplyId:replyId},{preserveAuthoritativeFiles:true});
             return true;
@@ -750,6 +751,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             const repo=result.commitHead?await this.resolveInternalRepo(scope.sessionId):null;
             const statsByPath=repo&&result.commitBase&&result.commitHead?await this.getInternalDiffStats(repo,result.commitBase,result.commitHead):{};
             const record:ChangeListRecord={id:`system:changeList:prompt:${scope.rootId}`,files:result.files,sharedFiles:result.shared,unverifiedFiles:result.unverified||[],fileEvidenceVersion:2,settlementPending:result.settlementPending===true,settledReplyId:result.settlementPending?undefined:replyId,promptOwned:true,
+                settledRoundVersion:result.settlementPending?undefined:backgroundSettlementVersion((await this.readSnapshot(scope.sessionId))?.obj,scope,replyId),
                 commitHead:result.commitHead||'',commitBase:result.commitBase||'',statsByPath,anchorMessageId:scope.anchorId,
                 rootUserMessageId:scope.rootId,userMessageId:scope.rootId,assistantMessageId:scope.anchorId,createdAt:Date.now()};
             const previous=(await this.readChangeLists(scope.sessionId)).find(r=>r.id===record.id);
@@ -4799,6 +4801,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const serviceRecords = (process.platform === 'win32' || process.platform === 'linux') && this._context.globalStorageUri?.fsPath && this._context.secrets
             ? new OpenCodeServiceRecordStore(vscode.Uri.joinPath(this._context.globalStorageUri, 'service-owner').fsPath, this._context.secrets) : undefined;
         this.client = new OpenCodeClient({ supervisorDevelopment, normalSupervisorStore, serviceRecords });
+        this.client.setPromptReviewGuard(async scope=>{
+            if(this.sendInFlightBySession.has(scope.sessionId)&&[this.client.getCurrentTurnUserMsgId(scope.sessionId),this.client.getAppendRootUserMsgId(scope.sessionId)].includes(scope.rootId))return true;
+            if(!scope.anchorId)return false;
+            return visibleBackgroundAnchor((await this.readSnapshot(scope.sessionId))?.obj,{...scope,anchorId:scope.anchorId});
+        });
         if (this.client.isSupervisorExperiment() || this.client.hasSupervisorSupport?.()) {
             this.supervisorPanel = new SupervisorPanelController({
                 selection: () => ({ sessionId: this.currentSessionId, epoch: this.sessionSelectionEpoch }),
@@ -4909,6 +4916,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             publish: async round => {
                 let accepted = false, unread = false, retry = false;
                 await this.getSnapshotStore().updateAtomic(round.sessionId, snapshot => {
+                    if(this.client.isBackgroundObservationCurrent?.(round)===false){retry=true;return snapshot;}
                     const before = snapshot as {sessionData?:{messages?:Array<{id?:string}>}};
                     unread = !!round.completedAt && round.replyId !== round.anchorId && !before?.sessionData?.messages?.some(m => m.id === round.replyId);
                     const next = applyBackgroundRound(snapshot, round) as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}};
@@ -4920,7 +4928,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 return accepted ? unread ? 'unread' : true : retry ? 'retry' : false;
             },
             notify: round => {
-                void this._view?.webview.postMessage({type:'promptTaskStatus',sessionId:round.sessionId,rootId:round.rootId,anchorId:round.anchorId,phase:round.phase==='complete'?'complete':'attention',terminal:true});
+                void this._view?.webview.postMessage({type:'promptTaskStatus',sessionId:round.sessionId,rootId:round.rootId,anchorId:round.anchorId,phase:round.phase==='complete'&&!round.completionNotice?'complete':'attention',terminal:true});
             },
         });
         this.turnFinalizationCoordinator = new TurnFinalizationCoordinator({
@@ -4986,12 +4994,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                         const persisted=(snapshot as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}})?.sessionData?.meta?.backgroundRounds?.find(round=>
                             round.sessionId===scope.sessionId&&round.rootId===scope.rootId&&round.anchorId===scope.anchorId&&['complete','failed'].includes(round.phase));
                         if(persisted&&await this.reuseBackgroundSettlement(persisted)){
-                            this.postPromptTaskStatus(scope,persisted.phase==='failed'?'attention':'complete',true);continue;
+                            this.postPromptTaskStatus(scope,persisted.completionNotice||persisted.phase==='failed'?'attention':'complete',true);continue;
                         }
                         const rounds=this.client.supportsIndependentBackgroundTasks?await this.readBackgroundScopes([scope]):[];
                         const round=rounds.find(r=>r.anchorId===scope.anchorId);
                         const complete=round?round.phase==='complete'||round.phase==='failed':this.client.supportsIndependentBackgroundTasks?await this.client.isNativePromptFinal(scope):true;
-                        this.postPromptTaskStatus(scope,round?round.phase==='failed'?'attention':complete?'complete':'running':complete?'complete':'attention',complete);
+                        this.postPromptTaskStatus(scope,round?round.completionNotice||round.phase==='failed'?'attention':complete?'complete':'running':complete?'complete':'attention',complete);
                         if(this.client.supportsIndependentBackgroundTasks)await this.backgroundRounds.track(scope,!complete);
                     }catch{this.postPromptTaskStatus(scope,'attention');}
                 }
@@ -6036,7 +6044,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
     /**
      * Check if the current turn for a session is synthetic (hidden-control or stop-continuation).
-     * Returns true only when suppression criteria are met — callers tag assistantMessageMeta
+     * Returns true only when suppression criteria are met Ã¢â‚¬â€ callers tag assistantMessageMeta
      * postMessage events with isSyntheticTurn: true so the webview can skip display.
      * Uses provenance (parent user msg ID linkage), NOT text matching.
      */
@@ -7292,7 +7300,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             this.uiDebugChannel.appendLine(`[EXT][APPEND_FOLLOWUP_TMP_RETAIN] sessionId=${sessionId} generation=${successor?.generation ?? 'null'}`);
             return;
         }
-        // The host only clears the session pointer after Client has proven canonical A→B ownership.
+        // The host only clears the session pointer after Client has proven canonical AÃ¢â€ â€™B ownership.
         this.pendingAssistantTmpKeyBySession.delete(sessionId);
         this.uiDebugChannel.appendLine(`[EXT][APPEND_FOLLOWUP_TMP_CLEAR] sessionId=${sessionId} predecessorAssistantMsgId=${successor.predecessorAssistantMsgId} generation=${successor.generation}`);
     }
@@ -7491,7 +7499,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                         <span>Sessions</span>
                         <div class="session-panel-actions">
                             <button class="icon-btn" id="refresh-sessions" title="Refresh">
-                                ↺
+                                Ã¢â€ Âº
                             </button>
                             <button class="icon-btn" id="close-sessions" title="Close">
                                 <svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.75.75 0 1 1 1.06 1.06L9.06 8l3.22 3.22a.75.75 0 1 1-1.06 1.06L8 9.06l-3.22 3.22a.75.75 0 0 1-1.06-1.06L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06z"/></svg>
@@ -7523,7 +7531,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
                     <div class="toolbar">
                         <div class="left-tools">
-                            <button class="icon-btn" id="attachment-btn" title="Add attachment" aria-label="Add attachment">＋</button>
+                            <button class="icon-btn" id="attachment-btn" title="Add attachment" aria-label="Add attachment">Ã¯Â¼â€¹</button>
                             <div class="select-wrapper mode-wrapper">
                                 <select id="mode-select" title="Mode"></select>
                             </div>

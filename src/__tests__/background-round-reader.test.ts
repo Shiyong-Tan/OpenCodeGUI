@@ -405,3 +405,36 @@ test.each(['error','mismatched-request'])('file evidence cannot treat %s child r
  await reader.read(f.backend,[scope]);
  expect(reader.changeProof(scope.sessionId)?.children[0].ambiguous).toBe(true);
 });
+
+test('ignored delivered reports close with an explicit missing-summary receipt only after fresh native idle and an empty inbox',async()=>{
+ const f=fixture(),reader=new BackgroundRoundReader();
+ (f.backend.sessions as any).inbox=jest.fn(async()=>[]);
+ f.push(f.record('msg_report','synthetic',{text:'<!-- oc-ui:reply-to=msg_A -->\nChild result and evidence',metadata:{source:'subagent',childID:'ses_childA',state:'completed'}}),f.record('msg_report_idle','idle',{outcome:'succeeded'}));
+ f.active({});
+ const closed=(await reader.read(f.backend,[scope]))[0];
+ expect(closed).toMatchObject({phase:'complete',completionNotice:'missing_summary',replyId:'msg_anchorA',reports:[{messageId:'msg_report',sessionId:'ses_childA',text:'Child result and evidence'}]});
+ expect(reader.pendingScope('ses_parent','msg_A')).toBeUndefined();
+ expect((await new BackgroundRoundReader().read(f.backend,[scope]))[0]).toMatchObject({phase:'complete',completionNotice:'missing_summary'});
+ (f.backend.sessions as any).inbox.mockResolvedValue([{id:'msg_pending'}]);
+ expect((await new BackgroundRoundReader().read(f.backend,[scope]))[0].phase).not.toBe('complete');
+});
+
+test.each(['parent-running','child-running','no-idle','unknown-inbox','queued-append'])('missing-summary recovery cannot manufacture completion: %s',async kind=>{
+ const f=fixture();(f.backend.sessions as any).inbox=async()=>[];
+ f.push(f.report('msg_report','ses_childA'));
+ if(kind!=='no-idle')f.push(f.record('msg_after_report','idle',{outcome:'succeeded'}));
+ f.active(kind==='parent-running'?{ses_parent:'running'}:kind==='child-running'?{ses_childA:'running'}:{});
+ if(kind==='unknown-inbox')(f.backend.sessions as any).inbox=async()=>{throw Error('unavailable');};
+ const appends=kind==='queued-append'?new Map([['msg_waiting_append','msg_A']]):new Map<string,string>();
+ const result=await new BackgroundRoundReader().read(f.backend,[scope],new Map(),appends);
+ expect(result[0].phase).not.toBe('complete');expect(result[0].completionNotice).toBeUndefined();
+});
+
+test('ignored original reports also close dependent progress requests with the same explicit notice',async()=>{
+ const f=fixture();(f.backend.sessions as any).inbox=async()=>[];
+ const followup=f.assistant('msg_follow','Progress check','ses_childA');(followup.tools[0].native.state as any).input={sessionID:'ses_childA'};
+ f.push(f.record('msg_B','user'),followup,f.assistant('msg_anchorB','Progress requested'),f.record('msg_idleB','idle',{outcome:'succeeded'}));
+ f.push(f.report('msg_report','ses_childA'),f.record('msg_no_summary','idle',{outcome:'succeeded'}));f.active({});
+ const rounds=await new BackgroundRoundReader().read(f.backend,[scope,{...scope,rootId:'msg_B',anchorId:'msg_anchorB'}]);
+ expect(rounds).toHaveLength(2);expect(rounds.map(r=>[r.phase,r.completionNotice])).toEqual([['complete','missing_summary'],['complete','missing_summary']]);
+});

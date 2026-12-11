@@ -190,3 +190,65 @@ available. Old unverified receipts without the current evidence version are
 rechecked. File reads remain outside the admission/mutation gate, so stalled
 child reads cannot delay chat, append or baseline admission. Git write protection,
 service-generation checks, stale-proof rejection and user-index isolation remain.
+
+## Missing main-agent summaries and bounded status reviews
+
+A delivered terminal child report does not itself become a main-agent final.
+When every invocation is resolved, no owned descendant is active, the parent has
+an explicit native idle after delivery and its current inbox is empty, an absent
+main summary can close waiting with `completionNotice: missing_summary`.
+The original native body remains immutable; presentation explicitly says the main
+agent did not summarize, with lazy expandable child evidence. The bookmark uses
+attention rather than success. Unknown delivery, active work, queued append,
+ambiguous invocation ownership or unavailable reads do not manufacture completion.
+Dependent follow-up bubbles inherit the missing-summary notice and evidence.
+
+`PromptWatchdog` owns local liveness by `(sessionId, rootId)`. Five minutes without
+changed reply/tool/child evidence triggers a read-only status review, at most twice
+per root. Repeated polling of the same version is not progress. Native SSE activity
+and changed background receipts reset the timer. Permission/forms, an existing
+queued review and fresh healthy Supervisor process evidence suppress review.
+No model is called during ordinary polling. Reviewing never redispatches or
+restarts work and does not bypass permissions.
+
+`PromptReview` uses two deterministic operation IDs and persisted native metadata
+to enforce that limit across reload. The private review input retains the original
+task ID, remains hidden from user history, and is joined by both history and live
+ownership readers. It steers only its current foreground task; reviews of background
+tasks queue instead. Visibility, original admission context, service binding and
+eligibility are rechecked at admission. Missing original task metadata cannot be
+safely reviewed automatically. Native Goal control inputs retain their native path.
+A provider stuck inside an unresponsive call may not consume even a steered input;
+this feature does not terminate that call or promise a fabricated final.
+
+Foreground append now records root ownership before admission, as background append
+already did. Definite rejection removes the receipt; uncertain admission retains it
+and is not automatically retried. The workspace admission revision invalidates an
+in-flight background observation and its delayed atomic snapshot publication. A
+concurrent append therefore cannot be sealed by an older completion observation.
+File reads stay outside admission; only actual Git mutation takes its gate.
+
+File uncertainty combines all children of a root instead of overwriting older
+ranges. Existing rollback fences are unioned when attaching another commit alias.
+Current native active sampling rejects newly discovered owned descendants rather
+than returning a completion view that omits them.
+
+Regression checks cover missing/ignored reports, active parents/children, inbox
+uncertainty, queued append, reload, private-review routing, review deduplication,
+stale publication, multiple uncertain child intervals and real selective Git
+Undo/Restore. Rendering's raw ceiling is 85 KiB and continuation's is 77 KiB;
+existing gzip ceilings remain unchanged for the lazy evidence UI and validation.
+Real isolated Luna validation observed three provider responses: initial reply and
+two hidden reviews, all retaining the original root; a third review was rejected.
+Private evidence: `.lab/marker-probe/watchdog-live-results.json`.
+
+Missing-summary completion may retain the old assistant anchor ID. Its successful
+file receipt therefore also records `settledRoundVersion`; an older zero-file
+receipt for that same anchor cannot suppress collection of newly completed child
+changes. Once that exact round is settled, reload reuses it normally.
+
+Internal review inputs are notification boundaries, rather than new public user
+prompts. When registered task contexts cross, eligible reply declarations select
+the owner; a review cannot steal another task's continuation. Bounded history
+reads continue until the original review root is present. Explicit cancelled append
+receipts are excluded from pending-input ownership after reload.

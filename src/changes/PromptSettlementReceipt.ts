@@ -7,8 +7,12 @@ export function ownedSettlementRecord(record:ChangeListRecord|undefined,scope:Ba
         (record.rootUserMessageId||record.userMessageId)===scope.rootId&&record.anchorMessageId===scope.anchorId;
 }
 /** Explicit successful publication, including empty/read-only results, is durable. */
-export function settledPromptRecord(record:ChangeListRecord|undefined,scope:BackgroundScope,replyId:string):boolean {
-    return ownedSettlementRecord(record,scope)&&record.settlementPending!==true&&record.settledReplyId===replyId&&(!record.unverifiedFiles?.length||record.fileEvidenceVersion===2);
+export function settledPromptRecord(record:ChangeListRecord|undefined,scope:BackgroundScope,replyId:string,requiredVersion?:string):boolean {
+    return ownedSettlementRecord(record,scope)&&record.settlementPending!==true&&record.settledReplyId===replyId&&(!requiredVersion||record.settledRoundVersion===requiredVersion)&&(!record.unverifiedFiles?.length||record.fileEvidenceVersion===2);
+}
+export function backgroundSettlementVersion(snapshot:unknown,scope:BackgroundScope,replyId:string):string|undefined{
+    const rounds=(snapshot as {sessionData?:{meta?:{backgroundRounds?:Array<BackgroundScope&{replyId:string;completionNotice?:string;version:string}>}}})?.sessionData?.meta?.backgroundRounds;
+    return rounds?.find(r=>r.sessionId===scope.sessionId&&r.rootId===scope.rootId&&r.anchorId===scope.anchorId&&r.replyId===replyId&&r.completionNotice==='missing_summary')?.version;
 }
 /** Old versions need persisted Git proof; a file list or commit name alone is insufficient. */
 export function legacyPromptSettlement(record:ChangeListRecord|undefined,scope:BackgroundScope,replyId:string,map:SessionMap|null):boolean {

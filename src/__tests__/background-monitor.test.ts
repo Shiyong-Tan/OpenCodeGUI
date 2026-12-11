@@ -160,3 +160,10 @@ test('a slow observation in session A does not block publication in independent 
   expect(f.host.publish).toHaveBeenCalledWith(expect.objectContaining({sessionId:'ses_B',phase:'complete'}));
  }finally{release();await work;f.monitor.dispose();}
 });
+
+test('report-only completion is published once and its file settlement does not keep the bubble pending',async()=>{
+ const f=fixture();await f.monitor.track(scope);
+ const missing={...round('complete'),replyId:scope.anchorId,parentId:scope.rootId,completionNotice:'missing_summary' as const,reports:[{messageId:'msg_result',sessionId:'ses_child',title:'Report',text:'Actual report',outcome:'completed'}]};
+ f.host.read.mockResolvedValue([missing]);await f.monitor.tick();
+ expect(f.host.publish).toHaveBeenCalledWith(missing);expect(f.monitor.hasSession(scope.sessionId)).toBe(false);expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);f.monitor.dispose();
+});

@@ -1,4 +1,5 @@
 import type { BackendMessage, BackendTool } from '../transport/protocol/BackendContract';
+import { reviewTask } from './PromptWatchdog';
 
 export function completedLegacyChild(tool:BackendTool):string|undefined{
     const state=tool.native?.state as Record<string,unknown>|undefined;
@@ -34,7 +35,13 @@ export function retainsBackgroundInvocation(tool:BackendTool,previous:{rootId?:s
 /** A native continuation's source may precede the earliest requested user turn. */
 export function backgroundPrefixProven(records:readonly BackendMessage[], fromIndex=0):boolean {
     const known=new Set<string>();
+    const users=new Set<string>();
     for(const [index,record] of records.entries()){
+        if(record.kind==='user'){
+            const review=reviewTask(record.id,record.sessionId,record.native.metadata);
+            if(index>=fromIndex&&review&&!users.has(review.taskId))return false;
+            users.add(record.id);
+        }
         const meta=record.native.metadata as Record<string,unknown>|undefined;
         if(record.kind==='synthetic'&&meta?.source==='subagent'&&typeof meta.childID==='string'&&
             ['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta.state)))known.add(meta.childID);

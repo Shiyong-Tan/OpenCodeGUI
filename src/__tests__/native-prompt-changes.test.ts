@@ -34,3 +34,10 @@ test('an uncertain historical child does not suppress an independent proven prom
  const result=await readPromptFileClaims(backend,'ses_parent',{records:[row],owners:new Map([['msg_current','msg_current']]),children:[{rootId:'msg_old',childId:'ses_old',ambiguous:true}]},p=>p);
  expect(result.find(r=>r.rootId==='msg_current')).toEqual({rootId:'msg_current',files:['current.py','overlap.py'],shared:[]});
 });
+
+test('all uncertain child ranges are retained when one root has several children',async()=>{
+ const user=message({id:'msg_B',type:'user',time:{created:100}},'ses_parent');
+ const backend={transport:{connection:{directory:'D:/workspace'}},controls:{changedFiles:async()=>['shared.py']},sessions:{getSession:async()=>({parentId:'ses_parent',location:{directory:'D:/workspace'}}),messages:async(id:string)=>({items:[message({id:'msg_'+id,type:'user',time:{created:id==='ses_overlap'?110:1}},id),message({id:'msg_end_'+id,type:'idle',time:{created:id==='ses_overlap'?200:50},outcome:'succeeded'},id)]})}} as unknown as V2Backend;
+ const claims=await readPromptFileClaims(backend,'ses_parent',{records:[user],owners:new Map([['msg_B','msg_B']]),children:[{rootId:'msg_A',childId:'ses_overlap',ambiguous:true},{rootId:'msg_A',childId:'ses_old',ambiguous:true}]},p=>p);
+ expect(claims.find(c=>c.rootId==='msg_B')?.shared).toEqual(['shared.py']);
+});

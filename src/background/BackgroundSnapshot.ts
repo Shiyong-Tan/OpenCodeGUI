@@ -30,7 +30,7 @@ export function backgroundAppendRoots(snapshot:unknown):ReadonlyMap<string,strin
         const items=root.meta?.appendedPrompts;if(!Array.isArray(items))continue;
         for(const item of items){
             const id=item?.appendUserMsgId||item?.inboxId;
-            if(typeof id!=='string'||!/^msg_[\w-]+$/.test(id)||id===root.id||['failed','rejected'].includes(item.status))continue;
+            if(typeof id!=='string'||!/^msg_[\w-]+$/.test(id)||id===root.id||['failed','rejected','cancelled','canceled'].includes(item.status))continue;
             if(roots.has(id)&&roots.get(id)!==root.id)conflicts.add(id);else roots.set(id,root.id!);
         }
     }

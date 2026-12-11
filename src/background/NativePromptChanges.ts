@@ -82,7 +82,7 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
             if(report&&at&&calls.some(call=>call.rootId===report.taskId)&&proof.taskIds?.has(report.taskId)&&report.sessionId===sessionId)reports.push({report,messageId:row.id,at});
         }
         await preview();
-        if(!owners){for(const call of calls){pending.add(call.rootId);unknownRanges.set(call.rootId,nativeFileTurns(records));}continue;}
+        if(!owners){for(const root of new Set(calls.map(c=>c.rootId))){pending.add(root);unknownRanges.set(root,[...(unknownRanges.get(root)||[]),...nativeFileTurns(records)]);}continue;}
         for(const turn of nativeFileTurns(records)){
             const roots=new Set(turn.users.map(user=>owners.get(user.id)).filter((root):root is string=>!!root));
             if(!roots.size)continue;

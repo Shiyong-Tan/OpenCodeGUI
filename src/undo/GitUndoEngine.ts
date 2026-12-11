@@ -549,7 +549,7 @@ export class GitUndoEngine {
         // Persist an ambiguity fence before any commit, including shared-only/no-delta results.
         await this.lockManager.withRepoLock(repo,this.logger,async()=>{
             const map=await this.mapStore.loadSessionMap(sessionId,repo.repoId);
-            if(shared.length){const blockedUndo={...map.blockedUndo,...Object.fromEntries(messageIds.map(id=>[id,shared]))};await this.mapStore.saveSessionMap(sessionId,{...map,blockedUndo});}
+            if(shared.length){const blockedUndo={...map.blockedUndo,...Object.fromEntries(messageIds.map(id=>[id,unique([...(map.blockedUndo?.[id]||[]),...shared])]))};await this.mapStore.saveSessionMap(sessionId,{...map,blockedUndo});}
         });
         const result=changes.length?await this.commitFileChanges(sessionId,rootId,undefined,anchorId,changes):{touchedFiles:[]};
         if(changes.length&&!result.commitHash)throw Error('Prompt changes were not committed');

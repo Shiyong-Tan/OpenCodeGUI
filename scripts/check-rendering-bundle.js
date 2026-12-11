@@ -13,8 +13,8 @@ const text = source.toString('utf8');
 const gzipBytes = zlib.gzipSync(source, { level: 9 }).byteLength;
 // Includes the lazy, session-scoped previous-answer fold renderer.
 // Includes the bounded Undo exclusion confirmation and scoped file warning.
-// Shared private metadata filtering adds ~0.6 KiB beyond the previous raw ceiling.
-const limits = { minified: 84 * 1024, gzip: 28 * 1024 };
+// Includes shared private metadata filtering and lazy terminal child-report evidence.
+const limits = { minified: 85 * 1024, gzip: 28 * 1024 };
 const forbidden = [
   [/\beval\s*\(/, 'eval'],
   [/\bnew\s+Function\b/, 'new Function'],

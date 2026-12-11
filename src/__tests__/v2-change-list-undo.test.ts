@@ -93,6 +93,8 @@ test('out-of-order background commits support selective Undo/Restore without tou
     expect(await fs.promises.readFile(path.join(root,'.git','index'))).toEqual(userIndex);
     await engine.commitPromptChanges('ses_order','msg_shared','msg_sharedReply',[],['a.txt']);
     expect(await engine.undoFromMessage('ses_order','msg_shared',['msg_shared'],true)).toMatchObject({applied:false,reason:'shared-prompt-file-ownership'});
+    await engine.commitPromptChanges('ses_order','msg_shared','msg_sharedReply',[],['b.txt']);
+    expect((await engine.undoFromMessage('ses_order','msg_sharedReply',['msg_sharedReply'],true)).conflicts.map(c=>c.path).sort()).toEqual(['a.txt','b.txt']);
     await engine.mergePromptFileConflicts('ses_order','msg_shared',[{rootId:'msg_shared',shared:['a.txt']},{rootId:'msg_peer',shared:['a.txt']}]);
     const reloaded=new GitUndoEngine(root,()=>undefined);(reloaded as any).capabilities={gitAvailable:true};
     const persistedShared=await reloaded.mergePromptFileConflicts('ses_order','msg_peer',[]);expect(persistedShared).toEqual(['a.txt']);

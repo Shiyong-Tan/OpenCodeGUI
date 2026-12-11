@@ -56,3 +56,12 @@ test('an old unverified no-commit receipt is rechecked rather than accepted as s
  expect(f.records[0]).toMatchObject({settlementPending:true,fileEvidenceVersion:2});
  expect(f.records[0].settledReplyId).toBeUndefined();
 });
+
+test('a missing-summary result rechecks child files even when it reuses the earlier anchor reply ID',async()=>{
+ const f=fixture(),scope={...f.scope,replyId:'msg_anchor'};
+ const snapshot=await f.p.readSnapshot();snapshot.obj.sessionData.meta={backgroundRounds:[{...scope,completionNotice:'missing_summary',version:'e'.repeat(64)}]};f.p.readSnapshot.mockResolvedValue(snapshot);
+ f.records.push({id:'system:changeList:prompt:msg_root',rootUserMessageId:'msg_root',anchorMessageId:'msg_anchor',promptOwned:true,files:[],settledReplyId:'msg_anchor',settlementPending:false});
+ f.p.client={settleNativePromptChanges:jest.fn(async()=>({files:['child.py'],shared:[]}))};
+ expect(await f.p.settleBackgroundPromptChanges(scope)).toBe(true);expect(f.p.client.settleNativePromptChanges).toHaveBeenCalledTimes(1);expect(f.records[0]).toMatchObject({files:['child.py'],settledRoundVersion:'e'.repeat(64)});
+ expect(await f.p.settleBackgroundPromptChanges(scope)).toBe(true);expect(f.p.client.settleNativePromptChanges).toHaveBeenCalledTimes(1);
+});

@@ -157,3 +157,13 @@ test('a persisted root repair updates only its own idle session, without changin
  expect(projectBackgroundMessage(f.s,f.s.messagesById.get('msg_anchorA')!).text).toBe('A findings');
  expect(projectBackgroundMessage(f.s,f.s.messagesById.get('msg_newAnchor')!).text).toBe('New findings');
 });
+
+test('missing-summary completion stops animation, retains child evidence and survives reload without replacing canonical text',()=>{
+ const f=fixture(),anchor=f.s.messagesById.get('msg_anchorA')!;
+ const missing:BackgroundRound={...working,phase:'complete',completionNotice:'missing_summary',children:[],completedAt:350,reports:[{messageId:'msg_reportA',sessionId:'ses_childA',title:'PPT task',text:'Actual child report',outcome:'completed'}],orderedIds:[...working.orderedIds,'msg_reportA']};
+ expect(acceptBackgroundRound('ses_A',f.s,missing,f.write)).toBe(true);
+ const shown=projectBackgroundMessage(f.s,anchor);expect(shown).toMatchObject({text:'Subtasks finished. The main agent did not provide a final summary.',meta:{isThinking:false,backgroundReports:[{text:'Actual child report'}]}});
+ expect(anchor.text).toBe('Working in background');
+ const restored=fixture();hydrateBackgroundRounds('ses_A',restored.s,JSON.parse(JSON.stringify(f.s.backgroundRounds)));
+ expect(projectBackgroundMessage(restored.s,restored.s.messagesById.get('msg_anchorA')!)).toMatchObject({meta:{isThinking:false,backgroundReports:[{text:'Actual child report'}]}});
+});

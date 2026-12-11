@@ -24,6 +24,7 @@ export type ChangeListRecord = {
     settlementPending?: boolean;
     fileEvidenceVersion?: number;
     settledReplyId?: string;
+    settledRoundVersion?: string;
     promptOwned?: boolean;
 };
 

@@ -137,3 +137,8 @@ test('segment backing fences and an explicit foreign parent block both working a
   {...snapshot(),sessionData:{...snapshot().sessionData,messages:snapshot().sessionData.messages.map(m=>m.id===round.anchorId?{...m,meta:{parentID:'msg_B'}}:m)}}
  ])expect(applyBackgroundRound(variant,round)).toBe(variant);
 });
+
+test('explicit cancelled append receipts do not keep an absent input queued after reload',()=>{
+ const doc={sessionData:{messages:[{id:'msg_A',role:'user',meta:{appendedPrompts:[{appendUserMsgId:'msg_cancelled',status:'cancelled'},{appendUserMsgId:'msg_canceled',status:'canceled'},{appendUserMsgId:'msg_active',status:'queued'}]}}]}};
+ expect([...backgroundAppendRoots(JSON.parse(JSON.stringify(doc)))]).toEqual([['msg_active','msg_A']]);
+});

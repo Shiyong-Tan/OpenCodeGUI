@@ -4,6 +4,7 @@ import { nativeInputRoots } from '../transport/protocol/V2InputOwnership';
 import { continuesToolFrame } from '../transport/protocol/NativeFrameBoundary';
 import { backgroundChild, retainsBackgroundInvocation } from '../background/BackgroundInvocation';
 import { taskFromInput, replyTaskId, fileReport, type FileReport } from './ReplyMetadata';
+import { reviewTask } from '../background/PromptWatchdog';
 export interface AssociationDecision { rootId: string; source: 'marker' | 'dispatch-marker' }
 import type { NativeReceipt } from '../supervisor/native-supervision-protocol';
 import { KeyedSerialQueue } from '../runtime/KeyedSerialQueue';
@@ -74,12 +75,14 @@ export class NativeMessageAssociations {
         const children = new Map<string, Child>();
         const dispatches = new Map<string, Child & { childId: string }>();
         const positions = new Map(records.map((r, i) => [r.id, i]));
-        const rootOf = (id: string) => { const root = appends.get(id); return root && positions.has(root) && positions.get(root)! < positions.get(id)! ? root : id; };
+        const inputs=new Map(appends);
+        for(const r of records)if(r.kind==='user'){const task=reviewTask(r.id,sessionId,r.native.metadata);if(task&&records.some(p=>p.kind==='user'&&p.id===task.taskId))inputs.set(r.id,task.taskId);}
+        const rootOf = (id: string) => { const root = inputs.get(id); return root && positions.has(root) && positions.get(root)! < positions.get(id)! ? root : id; };
         let owner: string | undefined, trusted = true, previous: BackendMessage | undefined;
         let conflict: Set<string> | undefined;
         const enterNotification = (next: string | undefined, confirmed: boolean) => {
             const pendingOwner = owner && [...children.values()].some(value => value.pending && value.root === owner);
-            if (conflict || owner && next && owner !== next && (continuesToolFrame(previous) || pendingOwner)) {
+            if (conflict || owner && next && owner !== next && (continuesToolFrame(previous) || pendingOwner || taskIds.has(owner)&&taskIds.has(next))) {
                 conflict ??= new Set<string>();
                 if (owner) conflict.add(owner);
                 if (next) conflict.add(next);
@@ -90,6 +93,8 @@ export class NativeMessageAssociations {
         };
         for (const record of records) {
             if (record.kind === 'user') {
+                const review=reviewTask(record.id,sessionId,record.native.metadata);
+                if(review&&taskIds.has(review.taskId)&&rootOf(record.id)===review.taskId){roots.set(record.id,review.taskId);enterNotification(review.taskId,true);continue;}
                 owner = rootOf(record.id); trusted = true; conflict = undefined; previous = undefined;
                 const context = taskFromInput(typeof record.native.text === 'string' ? record.native.text : '', record.native.metadata);
                 if (context?.sessionId === sessionId && context.taskId === owner) taskIds.add(owner);

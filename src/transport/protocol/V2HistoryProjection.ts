@@ -1,4 +1,5 @@
 import { stripReplyMetadata, publicProtocolValue } from '../../association/ReplyMetadata';
+import { reviewTask } from '../../background/PromptWatchdog';
 import type { BackendMessage, BackendRecord, BackendSession } from './BackendContract';
 import { array, object, text } from './V2Codec';
 import { nativeInputRoots } from './V2InputOwnership';
@@ -21,6 +22,8 @@ export function projectHistory(sessionId: string, transcript: readonly BackendMe
     let parentId: string | undefined, lastAssistant: UiHistoryMessage | undefined, afterIdle = false;
     for (const message of transcript) {
         const raw = message.native;
+        const review=message.kind==='user'?reviewTask(message.id,sessionId,raw.metadata):undefined;
+        if(review){parentId=review.taskId;lastAssistant=undefined;afterIdle=false;controls.push(message);continue;}
         const goalSynthetic = message.kind === 'synthetic' && objectOrEmpty(raw.metadata).source === 'goal';
         if (message.kind === 'user' || goalSynthetic && (typeof raw.description === 'string' || afterIdle)) {
             parentId = message.id; lastAssistant = undefined; afterIdle = false;

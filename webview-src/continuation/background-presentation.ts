@@ -79,9 +79,11 @@ export function projectBackgroundMessage(session:Session,message:Message):Messag
     }
     const pending=round.phase!=='complete'&&round.phase!=='failed';
     const presentation=finalAnswerPresentation(round);
-    const displayText=presentation.text||message.text;
+    const missing=round.completionNotice==='missing_summary';
+    const displayText=missing?'Subtasks finished. The main agent did not provide a final summary.':presentation.text||message.text;
     return {...message,text:displayText,meta:{...message.meta,formalAnswerDisplay:!!round.finalAnswers?.length,isThinking:pending,
-        currentSegment:displayText||'',textSegments:[],previousAnswers:presentation.previousAnswers,
+        currentSegment:displayText||'',textSegments:[],previousAnswers:missing?round.finalAnswers||[]:presentation.previousAnswers,
+        backgroundReports:missing?round.reports:undefined,
         statusText:pending?(round.children.length?'Background tasks running':'Waiting for background results'):'',
         processingCompletedAt:round.completedAt,timeCompleted:round.completedAt,
         subagents:round.children.map(row=>({agentSessionId:row.sessionId,parentSessionId:round.sessionId,title:row.title,mode:row.agent,

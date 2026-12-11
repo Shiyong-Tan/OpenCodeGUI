@@ -76,3 +76,16 @@ test('a slow reused-child file transcript cannot hold admission for another prom
  finally{gate.resolve();await settlement;}
  expect(f.commit).not.toHaveBeenCalled();
 });
+
+test.each(['accepted','rejected','ambiguous'])('foreground append records its original root before native delivery: %s',async outcome=>{
+ const f=fixture(),pending={clientMessageId:'local_B',serverMsgId:undefined as string|undefined};
+ f.client.canAppendToCurrentTurn=()=>true;
+ f.client.appendTurnStateBySession.set('ses_B',{rootUserMsgId:'msg_B',pending:[pending],appendUserMsgIds:new Set()});
+ f.admit.mockImplementation(async(_session?:string,payload?:any)=>{
+  expect(f.client.nativeAppendRootsBySession.get('ses_B')?.get(payload.id)).toBe('msg_B');
+  if(outcome!=='accepted')throw new (require('../transport/protocol/BackendContract').BackendOperationError)(outcome==='rejected'?'rejected':'ambiguous','fixture');
+ });
+ const work=f.client.appendPrompt('ses_B','Follow up',{clientMessageId:'local_B',rootUserMsgId:'msg_B'});
+ if(outcome==='accepted')await work;else await expect(work).rejects.toMatchObject({reason:outcome});
+ expect(f.client.nativeAppendRootsBySession.get('ses_B')?.has(pending.serverMsgId!)).toBe(outcome!=='rejected');
+});
