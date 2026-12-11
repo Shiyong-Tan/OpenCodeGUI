@@ -32,6 +32,13 @@ ambiguity, private task declarations, abstention and file-proof exclusions.
 
 ## Publication precedes settlement
 
+Append buttons, composer submission and keyboard submission share the canonical
+append snapshot controller's eligibility for the exact session and root. A verified
+pending background round remains appendable after foreground finality, including
+while another prompt owns the foreground. Foreground-only flags must not override
+that decision in the composer; a submission already sending for the same root still
+blocks duplicate sends.
+
 The two independently retried paths are:
 
 ```text

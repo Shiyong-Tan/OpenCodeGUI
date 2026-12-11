@@ -11,3 +11,21 @@ test('the production append composer stays open through parent final and exits o
  context.maybeExitAppendInputModeAfterTurnEnd('ses_A','chatDone');expect(exit).not.toHaveBeenCalled();
  round.phase='complete';context.maybeExitAppendInputModeAfterTurnEnd('ses_A','background-round');expect(exit).toHaveBeenCalledWith({restoreDraft:false,discardAppendDraft:false,keepCurrentInput:true});
 });
+
+test.each([false,true])('the actual send button submits background A append while foreground busy=%s',busy=>{
+ const root={id:'msg_A',role:'user',meta:{appendedPrompts:[]}},round={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_answerA',phase:'working'};
+ const session:any={messagesById:new Map([['msg_A',root]]),timeline:['msg_A','msg_answerA','msg_B'],backgroundRounds:[round],backendTurnInFlight:busy,turnFullyFinalized:!busy,finalAssistantLock:{assistantMsgId:'msg_answerB'},appendRootUserKey:'msg_B',appendComposerDrafts:new Map()};
+ const post=jest.fn(),exit=jest.fn(),controller=createAppendSnapshotController({getSession:()=>session,resolveMessageKey:(_s,id)=>String(id),postMessage:post});
+ const button={disabled:true,title:'',dataset:{},innerHTML:'',classList:{toggle:jest.fn(),remove:jest.fn()},setAttribute:jest.fn(),removeAttribute:jest.fn(),click:jest.fn()};
+ const context=vm.createContext({appendInputMode:{sessionId:'ses_A',rootUserKey:'msg_A'},activeSessionId:'ses_A',getSessionState:()=>session,appendSnapshotController:controller,
+ sendBtn:button,sendButtonSendIconHtml:'SEND',sendButtonStopIconHtml:'STOP',isActiveSessionBusy:()=>busy,getGoalSendBlock:()=>'',window:{__oc:{renderFromState:jest.fn()}},
+ input:{value:'Additional A requirement'},exitAppendInputMode:exit,setSendBlockedNotice:jest.fn(),SEND_BLOCK_NOTICE:'pending',vscode:{postMessage:post},messageCounter:0,
+ upsertAppendItem:(r:any,item:any)=>controller.upsertItem(r,item),syncAppendSnapshotMetadata:jest.fn(),scrollToBottom:jest.fn()});
+ for(const marker of ['function canAppendToMessage(','function hasBlockingAppendSubmission(','function canSendAppendFromInput(','function canEndActiveGoal(','function syncSendButtonBusyVisual(','function updateSendGate(','function submitAppendMessage(','    function handlePrimarySendClick('])vm.runInContext(extractCurrentMainFunction(marker),context);
+ context.updateSendGate();expect(button.disabled).toBe(false);expect(button.innerHTML).toBe('SEND');
+ button.click.mockImplementation(()=>context.handlePrimarySendClick());
+ vm.runInContext('this.keyboardSend = '+extractCurrentMainFunction('        onSend: () => {').replace('onSend:',''),context);
+ context.keyboardSend();expect(post).toHaveBeenCalledWith(expect.objectContaining({type:'appendMessage',sessionId:'ses_A',rootUserKey:'msg_A',value:'Additional A requirement'}));expect(exit).toHaveBeenCalledTimes(1);
+ context.updateSendGate();expect(button.disabled).toBe(true);context.handlePrimarySendClick();expect(post).toHaveBeenCalledTimes(1);
+ (root.meta.appendedPrompts as any[]).length=0;round.phase='complete';context.updateSendGate();expect(button.disabled).toBe(true);context.handlePrimarySendClick();expect(post).toHaveBeenCalledTimes(1);
+});

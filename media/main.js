@@ -2422,14 +2422,7 @@ function canSendAppendFromInput() {
     if (!session) return false;
     const root = session.messagesById?.get?.(appendInputMode.rootUserKey);
     if (!root || root.role !== 'user') return false;
-    if (session.backendTurnInFlight !== true) return false;
-    if (session.turnFullyFinalized === true) return false;
-    if (session.canceledActiveTurn === true) return false;
-    if (session.finalAssistantLock?.assistantMsgId) return false;
-    if (!session.appendRootUserKey || root.id !== session.appendRootUserKey) return false;
-    const appendItems = Array.isArray(root.meta?.appendedPrompts) ? root.meta.appendedPrompts : [];
-    if (appendItems.some((item) => item && item.status === 'sending')) return false;
-    return true;
+    return canAppendToMessage(session, root) && !hasBlockingAppendSubmission(root);
 }
 
 function updateSendGate() {
