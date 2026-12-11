@@ -330,3 +330,11 @@ exclusion dialog use preventScroll, so Chromium cannot reveal those controls by
 horizontally scrolling the chat viewport and clipping every message's left edge.
 Dialog focus trapping stays local; explicit Undo/Restore navigation keeps its
 existing behavior. No periodic scroll reset or global overflow clipping is added.
+
+A pending marker is scoped to its message range, not evidence of present native
+activity. For prompt-owned selective Undo, unrelated old/orphan markers do not
+block an independently bound checkpoint; selecting the unresolved range remains
+blocked. Legacy non-prompt checkpoints retain the global fence. The native client
+checks actual workspace activity, refuses unknown service state and serializes Undo
+against new GUI admissions. Existing file-conflict and missing-checkpoint fences
+remain intact. No orphan history or Git map is deleted to make Undo succeed.

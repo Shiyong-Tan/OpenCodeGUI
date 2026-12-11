@@ -151,3 +151,18 @@ test('terminal fence conversion rechecks native completion and cannot race a new
   expect(f.client.gitUndo.markPromptCheckpointUnavailable).toHaveBeenCalledTimes(state==='complete'?1:0);
  }
 });
+
+test('native Undo idleness uses actual workspace activity and serializes against new prompt admission',async()=>{
+ for(const state of ['idle','same-workspace','other-workspace','uncertain','new-input']){
+  const f=fixture(),mutation=jest.fn(async()=>({applied:true}));
+  f.active.mockImplementation(async():Promise<Record<string,string>>=>{
+   if(state==='uncertain')throw Error('offline');
+   if(state==='new-input')await f.client.getWorkspaceMutationGate().admit(async()=>{});
+   return ['same-workspace','other-workspace'].includes(state)?{ses_active:'running'}:{};
+  });
+  if(state==='other-workspace')f.backend.sessions.getSession.mockResolvedValue({location:{directory:'D:/other'}});
+  if(state==='idle'||state==='other-workspace')expect(await f.client.withIdleUndoWorkspace(mutation)).toEqual({applied:true});
+  else await expect(f.client.withIdleUndoWorkspace(mutation)).rejects.toThrow();
+  expect(mutation).toHaveBeenCalledTimes(state==='idle'||state==='other-workspace'?1:0);
+ }
+});

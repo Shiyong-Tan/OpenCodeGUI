@@ -4919,6 +4919,26 @@ export class OpenCodeClient {
         return [];
     }
 
+    /** Persisted historical fences are not a liveness signal for other prompt ranges. */
+    private async withIdleUndoWorkspace<T>(work:()=>Promise<T>):Promise<T>{
+        const binding=this.protocolBinding;if(!binding?.native)return work();
+        const backend=binding.native,gate=this.getWorkspaceMutationGate(),revision=gate.revision;
+        const key=(value:string)=>{const p=value.replace(/\\/g,'/').replace(/\/+$/,'');return /^[a-z]:/i.test(p)?p.toLowerCase():p;};
+        const active=Object.keys(await backend.controls.active());if(active.length>128)throw Error('Workspace activity cannot be verified. Undo was not applied.');
+        for(const id of active){
+            const row=await backend.sessions.getSession(id),directory=row.location.directory;
+            if(typeof directory!=='string')throw Error('Workspace activity cannot be verified. Undo was not applied.');
+            if(key(directory)===key(backend.transport.connection.directory))throw Error('OpenCode is still running a task in this workspace. Undo was not applied.');
+        }
+        if(binding!==this.protocolBinding||!binding.isCurrent())throw Error('OpenCode connection changed. Undo was not applied.');
+        const result=await gate.commit(revision,async()=>{
+            if(binding!==this.protocolBinding||!binding.isCurrent())throw Error('OpenCode connection changed. Undo was not applied.');
+            return work();
+        });
+        if(result===undefined)throw Error('A new prompt was admitted. Undo was not applied.');
+        return result;
+    }
+
     public async undoFromMessage(startMessageId: string, options: { sessionId: string; force?: boolean; excludedMessageIds?: string[]; visibleMessageIds?: string[]; forwardMessageIdsFromAnchor?: string[] }): Promise<{ conflicts: ConflictDetail[]; touchedFiles: string[]; applied: boolean; reason?: string }> {
         const force = options?.force === true;
         const excludedMessageIds = new Set(
@@ -5022,7 +5042,7 @@ export class OpenCodeClient {
         // OpenCodeClient.outputChannel.appendLine(`[UNDO] messageIdsInRange=${messageIds.length}`);
 
         if (this.gitUndoAvailable && this.gitUndo) {
-            const result = await this.gitUndo.undoFromMessage(sessionId, startMessageId, messageIds, force);
+            const result = await this.withIdleUndoWorkspace(()=>this.gitUndo!.undoFromMessage(sessionId, startMessageId, messageIds, force));
             if (result.conflicts.length) {
                 const conflicts = result.conflicts.map((conflict) => ({
                     path: conflict.path,

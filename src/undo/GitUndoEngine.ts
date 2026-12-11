@@ -1114,7 +1114,7 @@ export class GitUndoEngine {
         return this.lockManager.withRepoLock(repo, this.logger, async () => {
             this.logger(`undo.start | sessionId=${sessionId} startMsgId=${startMsgId}`);
             const map = await this.mapStore.loadSessionMap(sessionId, repo.repoId);
-            if(map.pendingPromptChanges?.length)return {conflicts:[],touchedFiles:[],applied:false,reason:'background-prompt-changes-pending'};
+            if([startMsgId,...messageIds].some(id=>map.pendingPromptChanges?.includes(id)))return {conflicts:[],touchedFiles:[],applied:false,reason:'background-prompt-changes-pending'};
             if([startMsgId,...messageIds].some(id=>map.uncheckpointedPromptChanges?.includes(id)))return {conflicts:[],touchedFiles:[],applied:false,reason:'prompt-checkpoint-unavailable'};
             const shared=unique([startMsgId,...messageIds].flatMap(id=>map.blockedUndo?.[id]||[]));
             if(shared.length)return {conflicts:shared.map(path=>({path})),touchedFiles:[],applied:false,reason:'shared-prompt-file-ownership'};
@@ -1166,6 +1166,7 @@ export class GitUndoEngine {
             const orderedCommits = this.getOrderedCommitsForMessages(map, messageIds, startCommit);
             const firstCommit = orderedCommits[0] || startCommit;
             const promptOwned=map.entries.some(e=>e.promptOwned&&orderedCommits.includes(e.commitHash));
+            if(!promptOwned&&map.pendingPromptChanges?.length)return {conflicts:[],touchedFiles:[],applied:false,reason:'background-prompt-changes-pending'};
             if(promptOwned&&firstCommit!==startCommit)targetCommit=await this.getCommitParent(repo,firstCommit)||EMPTY_TREE_HASH;
             const touchedUnion = this.getTouchedUnionForCommits(map, orderedCommits);
             const fileSet = await this.computeFileSet(repo, targetCommit, firstCommit, touchedUnion);

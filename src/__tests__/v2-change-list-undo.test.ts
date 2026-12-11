@@ -360,7 +360,7 @@ test('terminal checkpoint failure stops blocking independent prompts while remai
  await engine.markPromptChangesPending('ses_terminal','msg_A','msg_anchorA');
  await fs.promises.writeFile(path.join(root,'a.txt'),'a1');await fs.promises.writeFile(path.join(root,'b.txt'),'b1');
  await engine.commitPromptChanges('ses_terminal','msg_B','msg_anchorB',[{type:'update',path:'b.txt'}],[]);
- expect(await engine.undoFromMessage('ses_terminal','msg_B',['msg_B'])).toMatchObject({reason:'background-prompt-changes-pending'});
+ expect(await engine.undoFromMessage('ses_terminal','msg_A',['msg_A'])).toMatchObject({reason:'background-prompt-changes-pending'});
  await engine.markPromptCheckpointUnavailable('ses_terminal','msg_A','msg_anchorA',['a.txt'],['msg_finalA']);
  const reloaded=new GitUndoEngine(root,()=>undefined);(reloaded as any).capabilities={gitAvailable:true};
  expect(await reloaded.hasPendingPromptChanges('ses_terminal','msg_A')).toBe(false);
@@ -369,4 +369,21 @@ test('terminal checkpoint failure stops blocking independent prompts while remai
  expect((await reloaded.undoFromMessage('ses_terminal','msg_B',['msg_B','msg_anchorB'])).applied).toBe(true);
  expect(await fs.promises.readFile(path.join(root,'a.txt'),'utf8')).toBe('a1');
  expect(await fs.promises.readFile(path.join(root,'b.txt'),'utf8')).toBe('b0');
+});
+
+test('orphaned pending records outside a prompt-owned Undo range cannot globally block its checkpoint',async()=>{
+ const parent=path.join(process.cwd(),'.lab','prompt-ownership');await fs.promises.mkdir(parent,{recursive:true});
+ const root=await fs.promises.mkdtemp(path.join(parent,'orphan-pending-'));
+ const file=path.join(root,'current.txt');await fs.promises.writeFile(file,'original');
+ cp.execFileSync('git',['init','--quiet'],{cwd:root,windowsHide:true});
+ const engine=new GitUndoEngine(root,()=>undefined);(engine as any).capabilities={gitAvailable:true};
+ expect((await engine.ensureBaselineReady('ses_orphan','initial')).ok).toBe(true);
+ await engine.markPromptChangesPending('ses_orphan','msg_old','msg_oldAnchor');
+ await fs.promises.writeFile(file,'updated');
+ await engine.commitPromptChanges('ses_orphan','msg_current','msg_currentAnchor',[{type:'update',path:'current.txt'}],[]);
+ const reloaded=new GitUndoEngine(root,()=>undefined);(reloaded as any).capabilities={gitAvailable:true};
+ expect((await reloaded.undoFromMessage('ses_orphan','msg_current',['msg_current','msg_currentAnchor'])).applied).toBe(true);
+ expect(await fs.promises.readFile(file,'utf8')).toBe('original');
+ expect(await reloaded.hasPendingPromptChanges('ses_orphan','msg_old')).toBe(true);
+ expect(await reloaded.undoFromMessage('ses_orphan','msg_old',['msg_old'],true)).toMatchObject({applied:false,reason:'background-prompt-changes-pending'});
 });
