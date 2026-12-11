@@ -2304,6 +2304,25 @@ describe('Wave 3 extracted runtime coordinator', () => {
     expect((context as any).chatWindowState.failedSessionId).toBe('');
   });
 
+  test('structural compensation owns the following measurement without moving a stationary reader twice',()=>{
+    let now=1000,shift=75;
+    const container={scrollTop:500,contains:()=>true};
+    const root={dataset:{renderUnitKey:'anchor'}};
+    const fine={isConnected:true,closest:()=>root,getBoundingClientRect:()=>({top:700+shift-container.scrollTop})};
+    const context=executeFunctions(['function restoreChatWindowStructuralAnchor(','function restoreChatWindowMeasurementAnchor('],{
+      chatWindowState:{anchorKey:'anchor',visualAnchorKey:'anchor',visualAnchorElement:fine,visualAnchorTop:200},
+      chatContainer:container,autoScrollPinnedToBottom:false,isDirectChatScrollInputActive:()=>false,
+      vscode:{postMessage:()=>{}},requestAnimationFrame:(fn:()=>void)=>fn(),Date:{now:()=>now},Number,Math,
+    });
+    expect(context.restoreChatWindowStructuralAnchor()).toBe(true);
+    expect(container.scrollTop).toBe(575);
+    expect(context.restoreChatWindowMeasurementAnchor()).toBe(false);
+    shift=100;expect(context.restoreChatWindowMeasurementAnchor()).toBe(true);
+    expect(container.scrollTop).toBe(600);
+    now=2000;shift=125;expect(context.restoreChatWindowMeasurementAnchor()).toBe(false);
+    expect(container.scrollTop).toBe(600);
+  });
+
   test('spacers retain top/keyed/bottom ordering and expected offsets', () => {
     const operations: string[] = [];
     const keyedRoot = { id: 'keyed' };
@@ -2709,7 +2728,7 @@ describe('A2.4D journaled keyed and structural transaction', () => {
       const compatibilityAlias = wave3TestSource.slice(ownerStart, ownerEnd);
       const migrationStart = wave3TestSource.lastIndexOf('type RealTransactionHarnessOptions =');
       const migrationSlice = wave3TestSource.slice(migrationStart, ownerEnd);
-      expect((wave3TestSource.match(/executeFunctions\s*\(/g) || [])).toHaveLength(24);
+      expect((wave3TestSource.match(/executeFunctions\s*\(/g) || [])).toHaveLength(25);
       for (const duplicatedOwner of [
         'const markers = [',
         'const makeNode = (key',

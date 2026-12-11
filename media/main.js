@@ -11102,6 +11102,7 @@ function shouldHideDcpUiMessage(message) {
         }
         if (!Number.isFinite(delta) || Math.abs(delta) < 0.5) return false;
         chatWindowState.programmaticScroll = true;
+        chatWindowState.measurementViewportOwnerUntil = Date.now() + 160;
         chatContainer.scrollTop += delta;
         if (typeof recordChatWindowViewportDiagnostic === 'function') {
             recordChatWindowViewportDiagnostic('structural-anchor-applied', {
@@ -11121,7 +11122,8 @@ function shouldHideDcpUiMessage(message) {
     }
 
     function restoreChatWindowMeasurementAnchor() {
-        if (autoScrollPinnedToBottom || !isDirectChatScrollInputActive()) return false;
+        if (autoScrollPinnedToBottom || (!isDirectChatScrollInputActive()
+            && Date.now() >= Number(chatWindowState.measurementViewportOwnerUntil || 0))) return false;
         const fineAnchor = chatWindowState.visualAnchorElement;
         if (!fineAnchor?.isConnected || !chatContainer.contains(fineAnchor)) return false;
         const fineRoot = fineAnchor.closest('[data-render-unit-key]');
@@ -11374,7 +11376,8 @@ function shouldHideDcpUiMessage(message) {
                 initialOwnerMode: 'deferred-transaction',
                 suppressMeasurementScrollAdjustment() {
                     return isDirectChatScrollInputActive()
-                        || Date.now() < Number(chatWindowState.upwardScrollIntentUntil || 0);
+                        || Date.now() < Number(chatWindowState.upwardScrollIntentUntil || 0)
+                        || Date.now() < Number(chatWindowState.measurementViewportOwnerUntil || 0);
                 },
                 onRangeChange(snapshot) {
                     if (!published) return;

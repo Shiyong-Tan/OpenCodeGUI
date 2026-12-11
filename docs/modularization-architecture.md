@@ -1,5 +1,7 @@
 # OpenCode GUI modularization architecture
 
+Live virtual-owner handoffs retain previous geometry as provisional estimates across presentation revisions and explicit invalidation. Fresh measurements remain revision-scoped; stale persisted measurements are still rejected. Structural anchor compensation briefly owns measurement scrolling, so ResizeObserver cannot apply the same height delta twice. Fine DOM anchoring handles real changes within that bounded ownership interval.
+
 Task bookmarks share the Side question split layout variable `--sq-width`: while split view is active, their right edge follows the main chat boundary. This is a CSS projection only; opening or resizing the panel does not change task ownership or visibility state.
 
 Chat viewport follow intent remains owned by `autoScrollPinnedToBottom`. Sending a new prompt or explicitly jumping to the bottom enables following. Upward wheel input cancels queued alignment immediately; passive layout events cannot re-enable following after that input expires. Direct navigation back to the bottom can resume it. Tool status patches use ordinary follow-aware scrolling.

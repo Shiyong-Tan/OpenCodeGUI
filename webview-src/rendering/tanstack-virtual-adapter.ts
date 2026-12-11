@@ -138,6 +138,7 @@ interface AdapterStateSeed {
   readonly scrollOffset?: number;
   readonly rangePolicy: ResolvedRangePolicy;
   readonly measured: Map<string, { revision: string; size: number }>;
+  readonly layoutEstimates?: ReadonlyMap<string, number>;
   readonly elements: Map<string, Element>;
   readonly pendingMeasurementKeys: Set<string>;
   readonly retainedWindow?: { readonly startKey: string; readonly endKey: string };
@@ -544,6 +545,14 @@ function createSingleAdapter(
         .map((entry) => [entry.key, { revision: entry.revision, size: entry.size }] as const),
     );
   const measured = new Map<string, { revision: string; size: number }>(initialMeasurements);
+  // A live owner handoff keeps its last geometry as an estimate, not a fresh
+  // measurement. Resetting it to the generic height creates a second scroll delta.
+  const layoutEstimates = new Map<string, number>(control.seed?.layoutEstimates);
+  for (const [key, cached] of measured) {
+    const index = keys.indexOf(key);
+    if (index >= 0 && (control.seed || cached.revision === (revisions[index] || ''))) layoutEstimates.set(key, cached.size);
+  }
+  for (const key of layoutEstimates.keys()) if (!keys.includes(key)) layoutEstimates.delete(key);
   const pendingMeasurementKeys = new Set<string>(control.seed?.pendingMeasurementKeys);
   const requestFrame = current.requestAnimationFrame || ((callback) => window.requestAnimationFrame(callback));
   const cancelFrame = current.cancelAnimationFrame || ((handle) => window.cancelAnimationFrame(handle));
@@ -587,7 +596,7 @@ function createSingleAdapter(
     const key = keys[index];
     const cached = key ? measured.get(key) : undefined;
     if (cached && cached.revision === (revisions[index] || '')) return cached.size;
-    return estimateRenderUnitSize(kinds[index] || 'unknown');
+    return layoutEstimates.get(key) ?? estimateRenderUnitSize(kinds[index] || 'unknown');
   };
   const extractRange = (range: { startIndex: number; endIndex: number; overscan: number; count: number }) => {
     if (range.count <= 0) return [];
@@ -728,6 +737,7 @@ function createSingleAdapter(
       if (cached?.revision === revision && cached.size === size) continue;
       changedKeys.push(key);
       measured.set(key, { revision, size });
+      layoutEstimates.set(key, size);
       virtualizer.resizeItem?.(index, size);
     }
     if (!changedKeys.length) return;
@@ -779,10 +789,12 @@ function createSingleAdapter(
         const index = indexForKey(key);
         if (index < 0 || previousRevision.get(key) !== (revisions[index] || '')) {
           measured.delete(key);
-          if (index >= 0) virtualizer.resizeItem?.(index, estimateRenderUnitSize(kinds[index] || 'unknown'));
+          if (index < 0) layoutEstimates.delete(key);
+          else layoutEstimates.set(key, cached.size);
         }
         else measured.set(key, cached);
       }
+      for (const key of layoutEstimates.keys()) if (indexForKey(key) < 0) layoutEstimates.delete(key);
       virtualizer.setOptions?.(coreOptions());
       virtualizer._willUpdate?.();
       publishRange();
@@ -834,6 +846,9 @@ function createSingleAdapter(
     },
     migrateKey(oldKey, newKey) {
       keys = keys.map((key) => key === oldKey ? newKey : key);
+      const estimate = layoutEstimates.get(oldKey);
+      layoutEstimates.delete(oldKey);
+      if (estimate !== undefined) layoutEstimates.set(newKey, estimate);
       const cached = measured.get(oldKey);
       measured.delete(oldKey);
       if (cached) measured.set(newKey, cached);
@@ -893,6 +908,7 @@ function createSingleAdapter(
         scrollOffset,
         rangePolicy,
         measured: new Map(measured),
+        layoutEstimates: new Map(layoutEstimates),
         elements: new Map(elementByKey),
         pendingMeasurementKeys: new Set(pendingMeasurementKeys),
         retainedWindow: retainedWindow ? { ...retainedWindow } : undefined,

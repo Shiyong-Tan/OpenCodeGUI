@@ -1426,6 +1426,26 @@ describe('Wave 3 TanStack adapter contract', () => {
     expect(range.items.find((item) => item.key === 'key-1')?.size).toBe(160);
   });
 
+  test('a live revision handoff retains measured geometry until the new DOM is measured, including invalidation and abort',()=>{
+    const h=createHarness(4,'active',[{key:'key-1',revision:'r1',size:356.5}]);
+    const element={dataset:{index:'1'},getBoundingClientRect:()=>({height:341.5})} as unknown as Element;
+    h.adapter.observeElement('key-1',element);
+    const update={keys:h.keys,kinds:h.keys.map(()=> 'assistant'),presentationRevisions:h.keys.map(()=> 'r2'),keepMountedKeys:[]};
+    const aborted=h.adapter.beginTransaction(update)!;
+    expect(aborted.prepareCommit()).toBe(true);
+    expect(aborted.getRange().items.find(i=>i.key==='key-1')?.size).toBe(356.5);
+    aborted.abort();
+    expect(h.adapter.getRange().items.find(i=>i.key==='key-1')?.size).toBe(356.5);
+    h.adapter.invalidateMeasurement('key-1');
+    const next=h.adapter.beginTransaction(update)!;
+    expect(next.prepareCommit()).toBe(true);
+    expect(next.getRange().items.find(i=>i.key==='key-1')?.size).toBe(356.5);
+    expect(next.commit()).toBe(true);expect(next.finalizeCommit()).toBe(true);
+    FakeResizeObserver.instances.at(-1)!.emit(element);
+    while(h.raf.length)h.raf.shift()!(0);
+    expect(h.adapter.getRange().items.find(i=>i.key==='key-1')?.size).toBe(341.5);
+  });
+
   test('updates count/keys without recreation, keeps extraction contiguous, and scrolls by key', () => {
     const { adapter, keys, constructions } = createHarness();
     adapter.getRange();
