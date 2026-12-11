@@ -75,3 +75,26 @@ export function childFileInputs(records:readonly BackendMessage[],calls:readonly
     }
     return owners;
 }
+
+/** An uncertain later admission cannot erase receipts proven before that input arrived.
+ * Only a contiguous one-to-one prefix is accepted; the unmatched suffix stays unknown.
+ */
+export function childFileInputPrefix(records: readonly BackendMessage[], calls: readonly ChildFileInvocation[]):
+    { owners: Map<string,string>; cutoff: number } | undefined {
+    const users = records.filter(row => row.kind === 'user');
+    if (users.length > 4096 || calls.length > 4096) return;
+    let prefix: { owners: Map<string,string>; cutoff: number } | undefined;
+    // Prefix recovery requires a native creation receipt and finite admission windows.
+    if (!calls[0]?.fresh) return;
+    for (let count = 1; count <= Math.min(users.length, calls.length); count++) {
+        const call = calls[count - 1];
+        if (!Number.isFinite(call.startedAt) || !Number.isFinite(call.completedAt)) break;
+        if (users[count - 1].createdAt < call.startedAt! || users[count - 1].createdAt > call.completedAt!) break;
+        const cutoff = users[count]?.createdAt ?? Infinity;
+        if (cutoff <= users[count - 1].createdAt) break;
+        const owners = childFileInputs(users.slice(0, count), calls.slice(0, count));
+        if (!owners) break;
+        prefix = { owners, cutoff };
+    }
+    return prefix;
+}

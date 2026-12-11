@@ -166,3 +166,15 @@ test('native Undo idleness uses actual workspace activity and serializes against
   expect(mutation).toHaveBeenCalledTimes(state==='idle'||state==='other-workspace'?1:0);
  }
 });
+
+test.each(['idle','same-workspace','new-input'])('Restore uses the native workspace activity/admission guard: %s',async(state)=>{
+ for(const route of ['message','all','force']){
+  const f=fixture(),restore=jest.fn(async()=>({applied:true,conflicts:[],touchedFiles:['report.md']}));
+  f.client.gitUndoAvailable=true;Object.assign(f.client.gitUndo,{restoreToMessage:restore,restoreAll:restore,forceRestore:restore});
+  f.client.setRevertedSegment('ses_parent',{isActive:true,discarded:false,restoreCommit:'head',undoTargetCommit:'base',fileSet:['report.md']});
+  f.active.mockImplementation(async():Promise<Record<string,string>>=>{if(state==='new-input')await f.client.getWorkspaceMutationGate().admit(async()=>{});return state==='same-workspace'?{ses_parent:'running'}:{};});
+  const result=()=>route==='message'?f.client.restoreFromMessage('msg_A','msg_finalA',{sessionId:'ses_parent',messageIds:['msg_A','msg_finalA']}):f.client.restoreAll({sessionId:'ses_parent',force:route==='force'});
+  if(state==='idle')expect(await result()).toMatchObject({applied:true});else await expect(result()).rejects.toThrow(/Restore was not applied/);
+  expect(restore).toHaveBeenCalledTimes(state==='idle'?1:0);
+ }
+});

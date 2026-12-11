@@ -36,10 +36,11 @@ test('missing times, extra/direct child inputs, incomplete origins and overlappi
     expect(childFileInputs(records,calls.map(c=>({...c,fresh:false})))).toBeUndefined();
     expect(childFileInputs(records,calls.map(c=>({...c,startedAt:0,completedAt:200})))).toBeUndefined();
 });
-test('failed or incomplete admission evidence remains pending without importing all child history',async()=>{
+test('unmatched later inputs keep their suffix pending without discarding proven earlier mutations',async()=>{
     const b=backend([...records,row('msg_external','user',200)]);
     const result=await readPromptFileClaims(b.value,'ses_parent',{records:[],owners:new Map(),children:calls},p=>p);
-    expect(result).toEqual(['msg_A','msg_B'].map(rootId=>({rootId,files:[],shared:[],evidencePending:true})));
+    expect(result.find(c=>c.rootId==='msg_A')).toMatchObject({files:['old.py','shared.py'],evidencePending:true});
+    expect(result.find(c=>c.rootId==='msg_B')).toMatchObject({files:['new.py','shared.py'],evidencePending:true});
     expect(b.changedFiles).not.toHaveBeenCalled();
 });
 test('a fresh single-input child needs no inferred timestamps; a reused one does',()=>{
@@ -97,4 +98,15 @@ test('failed, foreign or mismatched native follow-ups cannot supply declaration 
     expect(declaredChildFileTask(tool,'ses_other','msg_B','ses_child')).toBeUndefined();
     expect(declaredChildFileTask(tool,'ses_parent','msg_A','ses_child')).toBeUndefined();
     expect(declaredChildFileTask(tool,'ses_parent','msg_B','ses_other')).toBeUndefined();
+});
+
+test.each(['read-only','same-file','different-file','crossing'])('proven mutation prefix survives an unverified follow-up: %s',async(kind)=>{
+ const patch=(id:string,file:string,start:number,end:number)=>message({id,type:'assistant',time:{created:start,completed:end},content:[{type:'tool',id:'call_'+id,name:'patch',state:{status:'completed',metadata:{files:[{filePath:file,type:'add'}]}}}]},'ses_child');
+ const prefix=[records[0],records[1],records[2],patch('msg_patch','report.md',106,kind==='crossing'?151:149),row('msg_unknown','user',150),row('msg_idleEnd','idle',180)];
+ const b=backend([]);b.messages.mockResolvedValue({items:kind==='same-file'||kind==='different-file'?[...prefix.slice(0,-1),patch('msg_later',kind==='same-file'?'report.md':'other.md',155,160),prefix.at(-1)!]:prefix});
+ const result=await readPromptFileClaims(b.value,'ses_parent',{records:[],owners:new Map(),children:[...calls,{childId:'ses_child',rootId:'msg_B',ambiguous:true,fresh:false,startedAt:145,completedAt:146}]},p=>p);
+ const own=result.find(c=>c.rootId==='msg_B')!;
+ if(kind==='crossing')expect(own.files).toEqual([]);
+ else {expect(own.files).toEqual(['report.md']);expect(own.shared).toEqual(kind==='same-file'?['report.md']:[]);}
+ expect(own.evidencePending).toBe(true);
 });

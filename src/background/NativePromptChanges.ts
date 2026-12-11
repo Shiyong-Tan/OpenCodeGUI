@@ -1,7 +1,7 @@
 import { mutationPaths } from './FileMutationEvidence';
 import { fileReport, type FileReport } from '../association/ReplyMetadata';
 import type { BackendMessage } from '../transport/protocol/BackendContract';
-import { childFileInputs, nativeFileTurns, readChildFileRecords, type ChildFileInvocation } from './NativeChildFileRanges';
+import { childFileInputPrefix, childFileInputs, nativeFileTurns, readChildFileRecords, type ChildFileInvocation } from './NativeChildFileRanges';
 import type { V2Backend } from '../transport/protocol/V2Backend';
 
 export interface PromptChangeProof {
@@ -62,22 +62,33 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
     for(const [id,calls] of children){
         const child=await backend.sessions.getSession(id);
         if(child.parentId!==sessionId||!directoryKey(child.location.directory)||directoryKey(child.location.directory)!==directoryKey(backend.transport.connection.directory))throw Error('Child change ancestry mismatch');
-        const records=await readChildFileRecords(backend,id),owners=childFileInputs(records,calls);
+        const records=await readChildFileRecords(backend,id),completeOwners=childFileInputs(records,calls);
+        const prefix=completeOwners?undefined:childFileInputPrefix(records,calls);
+        const owners=completeOwners||prefix?.owners,cutoff=prefix?.cutoff??Infinity;
         for(const row of records)if(row.kind==='assistant'){
             const text=Array.isArray(row.native.content)?row.native.content.filter(p=>p.type==='text').map(p=>p.text).join('\n\n'):'';
             const report=fileReport(text),at=(row.native.time as {completed?:number}|undefined)?.completed;
             if(report&&at&&calls.some(call=>call.rootId===report.taskId)&&proof.taskIds?.has(report.taskId)&&report.sessionId===sessionId)reports.push({report,messageId:row.id,at});
         }
-        if(!owners)for(const root of new Set(calls.map(c=>c.rootId)))pending.add(root);
+        if(!completeOwners)for(const root of new Set(calls.map(c=>c.rootId)))pending.add(root);
         for(const turn of nativeFileTurns(records)){
-            const roots=new Set(turn.users.map(user=>owners?.get(user.id)).filter((root):root is string=>!!root));
             const steps=records.filter(r=>r.kind==='assistant'&&r.createdAt>=turn.start&&r.createdAt<=turn.end);
-            const paths=steps.flatMap(row=>row.tools.flatMap(mutationPaths));
-            if(roots.size===1){addRange([...roots][0],paths,turn.start,turn.end);}
-            else for(const file of normalize(paths)){
-                const key=pathKey(file),ranges=unknownFiles.get(key)||[];
-                for(const root of new Set(calls.map(c=>c.rootId)))ranges.push({root,start:turn.start,end:turn.end});
-                unknownFiles.set(key,ranges);
+            const provenUsers=turn.users.filter(user=>user.createdAt<cutoff);
+            const roots=new Set(provenUsers.map(user=>owners?.get(user.id)).filter((root):root is string=>!!root));
+            const provenSteps=steps.filter(row=>{
+                const end=(row.native.time as {completed?:number}|undefined)?.completed;
+                return row.createdAt<cutoff&&(cutoff===Infinity||typeof end==='number'&&end<cutoff);
+            });
+            const trusted=roots.size===1&&provenUsers.length>0&&provenUsers.every(user=>owners?.has(user.id));
+            if(trusted)addRange([...roots][0],provenSteps.flatMap(row=>row.tools.flatMap(mutationPaths)),turn.start,Math.min(turn.end,cutoff));
+            // Unknown suffix writes (including a mutation spanning its first input)
+            // fence the affected paths; unrelated proven earlier files remain usable.
+            for(const row of trusted?steps.filter(row=>!provenSteps.includes(row)):steps){
+                const end=(row.native.time as {completed?:number}|undefined)?.completed??Infinity;
+                for(const file of normalize(row.tools.flatMap(mutationPaths))){
+                    const key=pathKey(file),ranges=unknownFiles.get(key)||[];
+                    ranges.push({root:'',start:row.createdAt,end});unknownFiles.set(key,ranges);
+                }
             }
         }
     }
@@ -93,7 +104,7 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
         for(const file of files){
             const own=intervals.get(rootId)?.get(pathKey(file))||[];
             if(!own.length)continue; // Report-only candidates have no native ordering proof.
-            let uncertain=(unknownFiles.get(pathKey(file))||[]).some(span=>span.root!==rootId&&own.some(a=>overlaps(a,span)));
+            let uncertain=(unknownFiles.get(pathKey(file))||[]).some(span=>span.root!==rootId&&own.some(a=>span.end>=a.start));
             for(const [other,byFile] of intervals){
                 if(other===rootId)continue;const spans=byFile.get(pathKey(file))||[];if(!spans.length)continue;
                 if(own.some(a=>spans.some(b=>overlaps(a,b))))uncertain=true;

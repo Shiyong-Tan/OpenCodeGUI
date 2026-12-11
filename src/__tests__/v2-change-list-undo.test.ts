@@ -387,3 +387,28 @@ test('orphaned pending records outside a prompt-owned Undo range cannot globally
  expect(await reloaded.hasPendingPromptChanges('ses_orphan','msg_old')).toBe(true);
  expect(await reloaded.undoFromMessage('ses_orphan','msg_old',['msg_old'],true)).toMatchObject({applied:false,reason:'background-prompt-changes-pending'});
 });
+
+ test('orphan pending and unknown records cannot block any prompt-scoped Restore path after reload',async()=>{
+ const parent=path.join(process.cwd(),'.lab','prompt-ownership');await fs.promises.mkdir(parent,{recursive:true});
+ const root=await fs.promises.mkdtemp(path.join(parent,'restore-orphan-'));
+ const file=path.join(root,'report.md');
+ await fs.promises.writeFile(path.join(root,'seed.txt'),'baseline');
+ cp.execFileSync('git',['init','--quiet'],{cwd:root,windowsHide:true});
+ cp.execFileSync('git',['add','--','seed.txt'],{cwd:root,windowsHide:true});
+ const make=()=>{const e=new GitUndoEngine(root,()=>undefined);(e as any).capabilities={gitAvailable:true};return e;};
+ let engine=make();expect((await engine.ensureBaselineReady('ses_restore','initial')).ok).toBe(true);
+ await engine.markPromptChangesPending('ses_restore','msg_old','msg_oldAnchor');
+ await engine.markPromptCheckpointUnavailable('ses_restore','msg_unknown','msg_unknownAnchor',[]);
+ await fs.promises.writeFile(file,'report bytes');
+ await engine.commitPromptChanges('ses_restore','msg_current','msg_currentAnchor',[{type:'create',path:'report.md'}],[]);
+ for(const route of ['message','all','force']){
+  const undo=await engine.undoFromMessage('ses_restore','msg_current',['msg_current','msg_currentAnchor']);expect(undo.applied).toBe(true);expect(fs.existsSync(file)).toBe(false);
+  engine=make();
+  const restore=route==='message'?await engine.restoreToMessage('ses_restore','msg_currentAnchor',['msg_current','msg_currentAnchor']):
+   route==='all'?await engine.restoreAll('ses_restore',undo.restoreCommit!,undo.fileSet!,undo.undoTargetCommit!,undo.startCommits):await engine.forceRestore('ses_restore',undo.restoreCommit!,undo.fileSet!,undo.startCommits);
+  expect(restore).toMatchObject({applied:true,conflicts:[]});expect(await fs.promises.readFile(file,'utf8')).toBe('report bytes');
+ }
+ const lastUndo=await engine.undoFromMessage('ses_restore','msg_current',['msg_current','msg_currentAnchor']);
+ await engine.markPromptChangesPending('ses_restore','msg_current','msg_currentAnchor');
+ expect((await engine.forceRestore('ses_restore',lastUndo.restoreCommit!,['report.md'])).applied).toBe(false);
+ });

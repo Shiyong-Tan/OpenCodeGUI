@@ -1007,7 +1007,7 @@ export class GitUndoEngine {
         return { conflicts, touchedFiles };
     }
 
-    public async forceRestore(sessionId: string, restoreCommit: string, fileSet: string[]): Promise<RestoreResult> {
+    public async forceRestore(sessionId: string, restoreCommit: string, fileSet: string[], ownershipCommits?: string[]): Promise<RestoreResult> {
         if (!this.isEnabled()) {
             return { conflicts: [], touchedFiles: [], applied: false };
         }
@@ -1018,7 +1018,7 @@ export class GitUndoEngine {
                 return { conflicts: [], touchedFiles: [], applied: true };
             }
             const map=await this.mapStore.loadSessionMap(sessionId,repo.repoId);
-            const ownershipConflicts=this.promptRestoreConflicts(map,fileSet);if(ownershipConflicts.length)return {conflicts:ownershipConflicts,touchedFiles:[],applied:false};
+            const ownershipConflicts=this.promptRestoreConflicts(map,fileSet,ownershipCommits?.length?ownershipCommits:[restoreCommit]);if(ownershipConflicts.length)return {conflicts:ownershipConflicts,touchedFiles:[],applied:false};
             const applied = await this.applyCheckoutToCommit(repo, restoreCommit, fileSet);
             this.logger(`forceRestore.apply | sessionId=${sessionId} deleted=${applied.deleted.length} checkedOut=${applied.checkedOut.length}`);
             const promptOwned=map.entries.some(e=>e.promptOwned&&e.touchedFiles.some(f=>fileSet.includes(f)));
@@ -1209,13 +1209,21 @@ export class GitUndoEngine {
         if(await run(['diff','--cached','--name-only']))await run(['commit','-m','opencode: prompt workspace checkpoint']);
         return run(['rev-parse','HEAD']);
     }
-    private promptRestoreConflicts(map:SessionMap,files:string[]):ConflictInfo[]{
-        const shared=new Set(Object.values(map.blockedUndo||{}).flat());
-        const unknown=map.uncheckpointedPromptChanges?.some(id=>!map.blockedUndo?.[id]?.length);
-        return files.filter(f=>map.pendingPromptChanges?.length||unknown||shared.has(f)).map(path=>({path,diffText:'Prompt file ownership is pending or shared; independent restore is unavailable.'}));
+    private promptRestoreConflicts(map: SessionMap, files: string[], commits: string[]): ConflictInfo[] {
+        const ownedEntries = map.entries.filter(e => e.promptOwned && commits.includes(e.commitHash));
+        const scoped = commits.length > 0 && commits.every(commit => ownedEntries.some(e => e.commitHash === commit)) &&
+            files.every(file => ownedEntries.some(e => e.touchedFiles.includes(file)));
+        const belongs = (id: string) => commits.includes(map.msgToCommit[id]) ||
+            map.entries.some(e => commits.includes(e.commitHash) && (e.turnKey === id || e.assistantMsgId === id));
+        const pending = map.pendingPromptChanges?.some(id => !scoped || belongs(id));
+        const unknown = map.uncheckpointedPromptChanges?.some(id => (!scoped || belongs(id)) && !map.blockedUndo?.[id]?.length);
+        const shared = new Set(Object.values(map.blockedUndo || {}).flat());
+        return files.filter(file => pending || unknown || shared.has(file)).map(path => ({
+            path, diffText: 'Prompt file ownership is pending or shared; independent restore is unavailable.'
+        }));
     }
 
-    public async restoreAll(sessionId: string, restoreCommit: string, fileSet: string[], undoTargetCommit: string): Promise<RestoreResult> {
+    public async restoreAll(sessionId: string, restoreCommit: string, fileSet: string[], undoTargetCommit: string, ownershipCommits?: string[]): Promise<RestoreResult> {
         if (!this.isEnabled()) {
             return { conflicts: [], touchedFiles: [], applied: false };
         }
@@ -1226,7 +1234,7 @@ export class GitUndoEngine {
                 return { conflicts: [], touchedFiles: [], applied: true };
             }
             const map=await this.mapStore.loadSessionMap(sessionId,repo.repoId);
-            const ownershipConflicts=this.promptRestoreConflicts(map,fileSet);if(ownershipConflicts.length)return {conflicts:ownershipConflicts,touchedFiles:[],applied:false};
+            const ownershipConflicts=this.promptRestoreConflicts(map,fileSet,ownershipCommits?.length?ownershipCommits:[restoreCommit]);if(ownershipConflicts.length)return {conflicts:ownershipConflicts,touchedFiles:[],applied:false};
             const conflicts = await this.ensureWorkspaceMatchesCommit(repo, undoTargetCommit, fileSet);
             this.logger(`precheck | commit=${undoTargetCommit} fileSet=${fileSet.length} conflicts=${conflicts.length}`);
             if (conflicts.length) {
@@ -1326,7 +1334,7 @@ export class GitUndoEngine {
                 }
             }
             fileSet = unique(fileSet);
-            const ownershipConflicts=this.promptRestoreConflicts(map,fileSet);if(ownershipConflicts.length)return {conflicts:ownershipConflicts,touchedFiles:[],applied:false};
+            const ownershipConflicts=this.promptRestoreConflicts(map,fileSet,effectiveOrderedCommits);if(ownershipConflicts.length)return {conflicts:ownershipConflicts,touchedFiles:[],applied:false};
             this.logger(`restore.trace.files | sessionId=${sessionId} chosenRestoreCommit=${restoreCommit} fileSet=${fileSet.join(',')}`);
             this.logger(`fileSet.beforeApply | size=${fileSet.length}`);
             if (!fileSet.length) {

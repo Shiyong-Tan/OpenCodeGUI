@@ -338,3 +338,15 @@ blocked. Legacy non-prompt checkpoints retain the global fence. The native clien
 checks actual workspace activity, refuses unknown service state and serializes Undo
 against new GUI admissions. Existing file-conflict and missing-checkpoint fences
 remain intact. No orphan history or Git map is deleted to make Undo succeed.
+
+Restore uses the same native workspace-idle and admission gate as Undo. Prompt-owned
+restore ranges consult pending/unknown fences for their bound messages; unrelated
+orphan markers are not workspace liveness evidence. Actual shared-path exclusions
+and file-content conflict checks still apply, including on forced restoration.
+
+Child file proof retains a contiguous, one-to-one admission prefix if a later
+follow-up cannot be verified. Only completed mutations strictly before the first
+unmatched child input keep that prefix provenance. Mutations crossing the boundary
+or following it remain unknown and fence affected earlier paths; read-only suffixes
+cannot erase an already proven mutation. No text similarity or latest-prompt fallback
+is used, and the original child admission matcher remains strict.

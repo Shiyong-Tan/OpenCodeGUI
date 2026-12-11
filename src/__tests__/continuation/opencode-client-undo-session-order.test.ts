@@ -61,7 +61,7 @@ describe('OpenCodeClient undo session-scoped message order', () => {
         client.setRevertedSegment('ses_A', { isActive: true, discarded: false, restoreCommit: 'restore',
             undoTargetCommit: 'target', fileSet: ['file.ts'] });
         await client.restoreAll({ sessionId: 'ses_A', force: true });
-        expect(client.gitUndo.forceRestore).toHaveBeenCalledWith('ses_A', 'restore', ['file.ts']);
+        expect(client.gitUndo.forceRestore).toHaveBeenCalledWith('ses_A', 'restore', ['file.ts'], undefined);
         expect(client.gitUndo.restoreAll).not.toHaveBeenCalled();
     });
 

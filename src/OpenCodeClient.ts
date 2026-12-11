@@ -4920,22 +4920,22 @@ export class OpenCodeClient {
     }
 
     /** Persisted historical fences are not a liveness signal for other prompt ranges. */
-    private async withIdleUndoWorkspace<T>(work:()=>Promise<T>):Promise<T>{
+    private async withIdleUndoWorkspace<T>(work:()=>Promise<T>, operation = 'Undo'):Promise<T>{
         const binding=this.protocolBinding;if(!binding?.native)return work();
         const backend=binding.native,gate=this.getWorkspaceMutationGate(),revision=gate.revision;
         const key=(value:string)=>{const p=value.replace(/\\/g,'/').replace(/\/+$/,'');return /^[a-z]:/i.test(p)?p.toLowerCase():p;};
-        const active=Object.keys(await backend.controls.active());if(active.length>128)throw Error('Workspace activity cannot be verified. Undo was not applied.');
+        const active=Object.keys(await backend.controls.active());if(active.length>128)throw Error(`Workspace activity cannot be verified. ${operation} was not applied.`);
         for(const id of active){
             const row=await backend.sessions.getSession(id),directory=row.location.directory;
-            if(typeof directory!=='string')throw Error('Workspace activity cannot be verified. Undo was not applied.');
-            if(key(directory)===key(backend.transport.connection.directory))throw Error('OpenCode is still running a task in this workspace. Undo was not applied.');
+            if(typeof directory!=='string')throw Error(`Workspace activity cannot be verified. ${operation} was not applied.`);
+            if(key(directory)===key(backend.transport.connection.directory))throw Error(`OpenCode is still running a task in this workspace. ${operation} was not applied.`);
         }
-        if(binding!==this.protocolBinding||!binding.isCurrent())throw Error('OpenCode connection changed. Undo was not applied.');
+        if(binding!==this.protocolBinding||!binding.isCurrent())throw Error(`OpenCode connection changed. ${operation} was not applied.`);
         const result=await gate.commit(revision,async()=>{
-            if(binding!==this.protocolBinding||!binding.isCurrent())throw Error('OpenCode connection changed. Undo was not applied.');
+            if(binding!==this.protocolBinding||!binding.isCurrent())throw Error(`OpenCode connection changed. ${operation} was not applied.`);
             return work();
         });
-        if(result===undefined)throw Error('A new prompt was admitted. Undo was not applied.');
+        if(result===undefined)throw Error(`A new prompt was admitted. ${operation} was not applied.`);
         return result;
     }
 
@@ -5125,14 +5125,16 @@ export class OpenCodeClient {
                 segment.fileSet.length > 0;
             if (canUseSegmentDirect) {
                 const normalizedFileSet = segment.fileSet!.filter((p) => typeof p === 'string' && p.length > 0);
-                const result = options?.force === true
-                    ? await this.gitUndo.forceRestore(sessionId, segment.restoreCommit!, normalizedFileSet)
-                    : await this.gitUndo.restoreAll(
+                const gitUndo = this.gitUndo;
+                const ownershipCommits = segment.startCommits?.length ? segment.startCommits : segment.startCommit ? [segment.startCommit] : undefined;
+                const result = await this.withIdleUndoWorkspace(() => options?.force === true
+                    ? gitUndo.forceRestore(sessionId, segment.restoreCommit!, normalizedFileSet, ownershipCommits)
+                    : gitUndo.restoreAll(
                         sessionId,
                         segment.restoreCommit!,
                         normalizedFileSet,
-                        segment.undoTargetCommit!
-                    );
+                        segment.undoTargetCommit!, ownershipCommits
+                    ), 'Restore');
                 if (result.conflicts.length) {
                     const conflicts = result.conflicts.map((conflict) => ({
                         path: conflict.path,
@@ -5151,7 +5153,8 @@ export class OpenCodeClient {
             const messageIds = Array.isArray(segment.messageIds)
                 ? segment.messageIds.filter((id) => typeof id === 'string' && id.startsWith('msg_'))
                 : [];
-            const result = await this.gitUndo.restoreToMessage(sessionId, endMsgId, messageIds, options?.force === true);
+            const gitUndo = this.gitUndo;
+            const result = await this.withIdleUndoWorkspace(() => gitUndo.restoreToMessage(sessionId, endMsgId, messageIds, options?.force === true), 'Restore');
             if (result.conflicts.length) {
                 const conflicts = result.conflicts.map((conflict) => ({
                     path: conflict.path,
@@ -5192,7 +5195,8 @@ export class OpenCodeClient {
             ? options.messageIds.filter((id) => typeof id === 'string' && id.startsWith('msg_'))
             : [];
         const filteredMessageIds = messageIds.filter((id) => !excludedMessageIds.has(id));
-        const result = await this.gitUndo.restoreToMessage(sessionId, targetMsgId, filteredMessageIds, options?.force === true);
+        const gitUndo = this.gitUndo;
+        const result = await this.withIdleUndoWorkspace(() => gitUndo.restoreToMessage(sessionId, targetMsgId, filteredMessageIds, options?.force === true), 'Restore');
         if (result.conflicts.length) {
             const conflicts = result.conflicts.map((conflict) => ({
                 path: conflict.path,
@@ -5618,7 +5622,7 @@ export class OpenCodeClient {
                 const exclusive=claim.files.filter(f=>!excluded.includes(f));
                 const changes=await this.buildValidatedAuthoritativeChangeSpecs(scope.sessionId,scope.rootId,exclusive);
                 const committed=await gitUndo.commitPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,excluded,replyId?[replyId]:[]);
-                this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | nativeShared=${nativeShared} | commit=${committed.commitHash||'none'}`);
+                this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | nativeShared=${nativeShared} | unverified=${claim.unverified?.length||0} | exclusive=${exclusive.length} | evidencePending=${claim.evidencePending===true} | commit=${committed.commitHash||'none'}`);
                 return {files:claim.files,shared:claim.shared,...(claim.unverified?{unverified:claim.unverified}:{}),commitHead:committed.commitHash,commitBase:committed.baseCommit};
             })||{...claim,settlementPending:true};
             }catch(error){
