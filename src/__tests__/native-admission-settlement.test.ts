@@ -68,11 +68,15 @@ test('an append rechecks eligibility after a real Git write rather than binding 
 });
 
 
-test('reused-child transcripts are not part of report checkpoint preparation',async()=>{
- const f=fixture(),backend=f.client.protocolBinding.native;
- backend.sessions.messages=jest.fn(async()=>{throw Error('must not read child');});
- expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({commitHead:'head_A'});
- expect(backend.sessions.messages).not.toHaveBeenCalled();
+test('reading a child file report cannot hold admission for another prompt',async()=>{
+ const f=fixture(),gate=deferred(),entered=deferred(),backend=f.client.protocolBinding.native;
+ f.client.backgroundReader.changeProof=()=>({...f.proof,children:[{childId:'ses_child',rootId:'msg_A',ambiguous:true}]});
+ backend.sessions.getSession=async()=>({id:'ses_child',parentId:'ses_A',location:{directory:'D:/workspace'}});
+ backend.sessions.messages=async()=>{entered.resolve();await gate.promise;return {items:[message({id:'msg_childReport',type:'assistant',time:{created:120,completed:130},content:[{type:'text',text:'<!-- oc-ui:reply-to=msg_A -->\nChild done\n<!-- oc-ui:files='+JSON.stringify({version:1,sessionId:'ses_A',taskId:'msg_A',added:['child.py'],modified:[],deleted:[]})+' -->'}]},'ses_child')]};};
+ const settlement=f.client.settleNativePromptChanges(f.scope,'msg_finalA');await entered.promise;
+ try{expect(await bounded(f.client.chat('another prompt',{sessionId:'ses_B'}))).not.toBe('blocked');}
+ finally{gate.resolve();await settlement;}
+ expect(f.admit).toHaveBeenCalledTimes(1);expect(f.commit).toHaveBeenCalledTimes(1);
 });
 
 test.each(['accepted','rejected','ambiguous'])('foreground append records its original root before native delivery: %s',async outcome=>{

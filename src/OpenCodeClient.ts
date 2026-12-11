@@ -1,4 +1,4 @@
-import { reportedTaskFiles } from './changes/ReportedTaskFiles';
+import { collectReportedTaskFiles } from './changes/ReportedTaskFiles';
 import { filterWorkspaceGitFiles } from './changes/GitIgnoreFilter';
 import { WorkspaceMutationGate } from './runtime/WorkspaceMutationGate';
 import { BackendOperationError } from './transport/protocol/BackendContract';
@@ -5563,7 +5563,8 @@ export class OpenCodeClient {
         }
         if(binding!==this.protocolBinding||!binding.isCurrent())return;
         if(!owns(proof))throw Error('Prompt change ownership proof unavailable');
-        const report=reportedTaskFiles(proof!,scope.sessionId,scope.rootId,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
+        const collected=await collectReportedTaskFiles(binding.native,proof!,scope.sessionId,scope.rootId,paths=>normalizeTouchedFiles(this.workspaceRoot,paths),()=>binding===this.protocolBinding&&binding.isCurrent());
+        const report=collected.files;
         // A missing report is unknown, not permission to scan another task or the workspace.
         if(report===undefined){
             this.logUiDebug(`EXT: background.changes.missing-report | sessionId=${scope.sessionId} | rootId=${scope.rootId}`);
@@ -5572,6 +5573,10 @@ export class OpenCodeClient {
         const files=await filterWorkspaceGitFiles(this.workspaceRoot,report)??
             (this.gitUndo?await this.gitUndo.filterPromptFiles(scope.sessionId,scope.rootId,report):report);
         if(binding!==this.protocolBinding||!binding.isCurrent())return;
+        if(!collected.complete){
+            this.logUiDebug(`EXT: background.changes.incomplete-reports | sessionId=${scope.sessionId} | rootId=${scope.rootId}`);
+            return {files,shared:[],settlementPending:true};
+        }
         if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return {files,shared:[],settlementPending:files.length>0};
         const gitUndo=this.gitUndo;
         try{
@@ -5580,7 +5585,7 @@ export class OpenCodeClient {
                 if(binding!==this.protocolBinding||!binding.isCurrent())return;
                 const changes=await this.buildValidatedAuthoritativeChangeSpecs(scope.sessionId,scope.rootId,files);
                 const committed=await gitUndo.commitReportedPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,replyId?[replyId]:[]);
-                this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | source=main-report | files=${committed.touchedFiles.length} | commit=${committed.commitHash||'none'}`);
+                this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | source=task-reports | files=${committed.touchedFiles.length} | commit=${committed.commitHash||'none'}`);
                 return {files:committed.touchedFiles,shared:[],commitHead:committed.commitHash,commitBase:committed.baseCommit};
             });
         }catch(error){

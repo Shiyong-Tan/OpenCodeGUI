@@ -17,7 +17,7 @@ V2 Changed files cards are collected and published once per actual terminal repl
 A durable version-3 collection receipt prevents timer/reload rescans, including on
 failure or unavailable Git checkpoints. V1 retains its existing emitter. See the
 asynchronous prompt architecture for report/tool provenance and Git ignore filtering.
-The latest scoped main file report owns the displayed paths; native rollback
+The union of scoped main and child file reports owns the displayed paths; native rollback
 proof does not control their visibility or color. Unsafe file exclusions remain
 internal and are explained by Undo confirmation.
 
@@ -114,9 +114,9 @@ dispatch can establish a new prompt owner. A saved final whose ownership is unpr
 is deferred, never described as an execution without an answer and never used to
 abort a different foreground turn.
 
-Native file lists and checkpoints use the registered main report, normalized and
-Git-ignore filtered. No child history traversal or independent per-file ownership
-proof gates a new checkpoint. New reported checkpoints use chronological Undo and
+Native file lists and checkpoints use the GUI union of same-task main and child
+file reports, normalized and Git-ignore filtered. Child reads collect declarations
+only; no mutation-tool or independent per-file ownership proof gates a checkpoint. New reported checkpoints use chronological Undo and
 saved-state Restore; legacy map fences are read only for legacy entries. See the
 asynchronous prompt architecture for admission and collection boundaries.
 

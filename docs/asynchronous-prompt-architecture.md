@@ -46,7 +46,7 @@ at that terminal boundary and never publishes intermediate previews.
 ```text
 native final proof -> atomic snapshot acceptance -> Webview result projection
                   -> atomic collection admission (scope + terminal reply ID)
-                  -> read the registered main file report once
+                  -> collect same-task main and child file reports once
                   -> Git ignore filter -> one safe commit attempt -> one file card
 ```
 
@@ -61,23 +61,31 @@ remain; the UI does not promise an automatic later checkpoint. A crash after dur
 admission cannot silently start a second scan. Final response delivery retries remain
 independent and never call this collector again.
 
-The latest registered same-session/task main file report defines both the displayed
-list and commit scope. The injected task rule requires every agent to return its
-own and descendant file changes. The main agent must merge all reports, retain the
-original task ID across Append/steer/follow-ups, reconcile net file status and emit
-an explicit empty report for no changes. Confirmed writes from failed/cancelled
-children are included; missing child coverage must be disclosed rather than guessed.
-Paths are normalized to the workspace, Git-ignore filtered,
-and checked once for actual changes. There is no child transcript walk, tool-call
-ownership proof, shared-file overlap analysis or global changed-file fallback.
-An explicit empty report creates a no-change checkpoint so message-only Undo cannot
-borrow an earlier task's commit; a missing report stays unavailable, never guessed.
+The GUI unions all valid file reports carrying the registered original session/task
+ID, from every main reply and child report. A later empty report never erases earlier
+paths. Each agent reports only its own work; the main agent is not required to keep
+a combined descendant file list. Append, steering and follow-ups preserve the same
+original task ID. Empty per-agent reports are explicit rather than omitted.
+
+Collection reads only report text in confirmed child sessions, once at final. Reused
+sessions are filtered by the private task ID; explicitly scoped nested dispatches
+include grandchildren, and terminal Supervisor dispatch receipts are also recognized.
+Child directory/ancestry, paging identity and read bounds are checked, but there is
+no mutation-tool analysis, execution-range inference or shared-file ownership proof.
+Descending child reads stop before the original task's creation, avoiding older
+unrelated history. A read failure retains known files but does not claim a complete
+checkpoint. These reads run outside the prompt-admission gate and use no model calls.
+
+The union is normalized to workspace paths, Git-ignore filtered and checked once
+for actual changes. Git determines final create/update/delete state, so duplicate
+or intermediate declarations do not require model-side reconciliation. Explicit
+empty reports create a no-change checkpoint; no valid report stays unavailable.
 
 The report's immutable task identity may use the accepted cached parent proof.
 Only a missing root/reply binding requires a parent read (for example after reload).
 Checkpoint preparation does not wait for other tasks to finish. Repository writes
-serialize briefly with prompt admission; another prompt does not invalidate an
-already accepted report or block on earlier history scans.
+serialize briefly with prompt admission; another prompt does not invalidate the
+already accepted task report scope or block on earlier history scans.
 
 GitUndoEngine stages only those changed paths, commits and binds root/anchor/final
 IDs plus the actual parent commit in one repository transaction. The same map write

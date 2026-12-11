@@ -1,6 +1,6 @@
 # Private reply task metadata
 
-Current file checkpoint contract: registered main reports define the paths to commit.
+Current file checkpoint contract: same-task main and child reports define the paths to commit.
 File-only proof exclusions described below are retained solely for legacy map
 compatibility; new tasks use reported sequential checkpoints. Message association
 still follows the identity rules below. See [asynchronous prompt architecture](asynchronous-prompt-architecture.md).

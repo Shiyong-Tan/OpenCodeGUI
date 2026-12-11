@@ -6,9 +6,9 @@ import {message} from '../transport/protocol/V2Codec';
 function fixture(){
  const client=new OpenCodeClient() as any,scope={sessionId:'ses_parent',rootId:'msg_A',anchorId:'msg_anchorA'};
  const records=['msg_A','msg_anchorA','msg_finalA'].map(id=>message({id,type:id==='msg_A'?'user':'assistant',time:{created:100},content:[]},scope.sessionId));
- const proof={records,owners:new Map(records.map(r=>[r.id,'msg_A'])),children:[{childId:'ses_reused',rootId:'msg_A',ambiguous:true}],taskIds:new Set(['msg_A']),reports:[{messageId:'msg_finalA',at:140,report:{version:1,sessionId:scope.sessionId,taskId:scope.rootId,added:['a.py'],modified:[],deleted:[]}}]};
+ const proof={records,owners:new Map(records.map(r=>[r.id,'msg_A'])),children:[],taskIds:new Set(['msg_A']),reports:[{messageId:'msg_finalA',at:140,report:{version:1,sessionId:scope.sessionId,taskId:scope.rootId,added:['a.py'],modified:[],deleted:[]}}]};
  const active=jest.fn(async():Promise<Record<string,string>>=>({}));
- const backend={transport:{connection:{directory:'D:/workspace'}},controls:{active,changedFiles:jest.fn()},sessions:{getSession:jest.fn(async()=>({location:{directory:'D:/workspace'}})),messages:jest.fn(async()=>{throw Error('Child history must not be read')})}};
+ const backend={transport:{connection:{directory:'D:/workspace'}},controls:{active,changedFiles:jest.fn()},sessions:{getSession:jest.fn(async()=>({location:{directory:'D:/workspace'}})),messages:jest.fn<Promise<{items:ReturnType<typeof message>[] }>,unknown[]>(async()=>{throw Error('Unexpected child read')})}};
  client.workspaceRoot='D:/workspace';client.protocolBinding={native:backend,isCurrent:()=>true};client.readBackgroundRounds=jest.fn(async()=>[]);
  client.backgroundReader.changeProof=jest.fn(()=>proof);client.gitUndoAvailable=true;client.isSessionUndoEnabled=()=>true;
  client.buildValidatedAuthoritativeChangeSpecs=jest.fn(async(_s:string,_r:string,files:string[])=>files.map(path=>({type:'update',path})));
@@ -16,7 +16,7 @@ function fixture(){
  client.gitUndo={commitReportedPromptChanges:commit,hasPendingPromptChanges:async()=>false,filterPromptFiles:async(_s:string,_r:string,files:string[])=>files};
  return {client,backend,scope,commit,active,proof};
 }
-test('main report commits and binds directly despite uncertain child reuse or other live prompts',async()=>{
+test('task reports commit without waiting for other live prompts',async()=>{
  const f=fixture();f.active.mockResolvedValue({ses_other:'running'});f.client.turnStateBySession.set('ses_other',{pendingUserLocalKey:'msg_B'});
  expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({files:['a.py'],shared:[],commitHead:'head-A',commitBase:'base-A'});
  expect(f.commit).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[{type:'update',path:'a.py'}],['msg_finalA']);
@@ -93,4 +93,18 @@ test.each(['idle','same-workspace','new-input'])('Restore uses the native worksp
   if(state==='idle')expect(await result()).toMatchObject({applied:true});else await expect(result()).rejects.toThrow(/Restore was not applied/);
   expect(restore).toHaveBeenCalledTimes(state==='idle'?1:0);
  }
+});
+
+test('child-only reports bind without any final main file summary, even for a reused child',async()=>{
+ const f=fixture();f.proof.reports=[];Object.assign(f.proof,{children:[{childId:'ses_reused',rootId:'msg_A',ambiguous:true}]});
+ f.backend.sessions.getSession.mockResolvedValue({id:'ses_reused',parentId:'ses_parent',location:{directory:'D:/workspace'}} as any);
+ const text='<!-- oc-ui:reply-to=msg_A -->\nChild result\n<!-- oc-ui:files='+JSON.stringify({version:1,sessionId:'ses_parent',taskId:'msg_A',added:['child.py'],modified:[],deleted:[]})+' -->';
+ f.backend.sessions.messages.mockImplementation(async()=>({items:[message({id:'msg_childFinal',type:'assistant',time:{created:120,completed:130},content:[{type:'text',text}]},'ses_reused')]}));
+ expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({files:['child.py'],commitHead:'head-A'});
+ expect(f.commit).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[{type:'update',path:'child.py'}],['msg_finalA']);
+});
+
+test('a child report read failure preserves known files but cannot bind an incomplete checkpoint',async()=>{
+ const f=fixture();Object.assign(f.proof,{children:[{childId:'ses_unreadable',rootId:'msg_A',ambiguous:false}]});f.backend.sessions.getSession.mockRejectedValue(Error('offline'));
+ expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({files:['a.py'],settlementPending:true});expect(f.commit).not.toHaveBeenCalled();
 });
