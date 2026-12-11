@@ -23,6 +23,8 @@ export type ChangeListRecord = {
     unverifiedFiles?: string[];
     settlementPending?: boolean;
     fileEvidenceVersion?: number;
+    collectedReplyId?: string;
+    collectionState?: 'collecting' | 'complete' | 'failed';
     settledReplyId?: string;
     settledRoundVersion?: string;
     promptOwned?: boolean;

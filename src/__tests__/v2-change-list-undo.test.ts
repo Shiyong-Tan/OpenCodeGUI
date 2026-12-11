@@ -42,9 +42,10 @@ test('a sequential reused-child file is independently reversible only with a pri
     await engine.commitPromptChanges('ses_reused','msg_A','msg_anchorA',[{type:'update',path:'viewer.py'}],[]);
     const start=Date.now()+1000;
     const row=(id:string,type:string,created:number)=>nativeMessage({id,type,time:{created},...(type==='idle'?{outcome:'succeeded'}:{})},'ses_child');
+    const mutation=(id:string,at:number)=>nativeMessage({id,type:'assistant',time:{created:at,completed:at+1},content:[{type:'tool',id:'call_'+id,name:'write',state:{status:'completed',input:{filePath:'viewer.py'}}}]},'ses_child');
     const backend={transport:{connection:{directory:root}},controls:{changedFiles:async()=>['viewer.py']},sessions:{
         getSession:async()=>({parentId:'ses_reused',location:{directory:root}}),
-        messages:async()=>({items:[row('msg_inputA','user',start-500),row('msg_idleA','idle',start-400),row('msg_inputB','user',start+1),row('msg_idleB','idle',start+100)]}),
+        messages:async()=>({items:[row('msg_inputA','user',start-500),mutation('msg_writeA',start-490),row('msg_idleA','idle',start-400),row('msg_inputB','user',start+1),mutation('msg_writeB',start+10),row('msg_idleB','idle',start+100)]}),
     }} as unknown as V2Backend;
     const claims=await readPromptFileClaims(backend,'ses_reused',{records:[],owners:new Map(),children:[
         {childId:'ses_child',rootId:'msg_A',fresh:true,ambiguous:false,startedAt:start-501,completedAt:start-499},

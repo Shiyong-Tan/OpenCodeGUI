@@ -106,13 +106,18 @@ export class BackgroundRoundMonitor {
             const job=(async()=>{
                 try{
                     const round=rounds.get(key),checkpoint={...entry.scope,...entry.settlement};
-                    const done=round?(!this.host.settle||await this.host.settle(round)):
-                        this.host.settleScope?await this.host.settleScope(checkpoint):(!this.host.settle||await this.host.settle(checkpoint));
+                    if(round)await this.host.settle?.(round);
+                    else if(this.host.settleScope)await this.host.settleScope(checkpoint);
+                    else await this.host.settle?.(checkpoint);
                     if(this.disposed)return;
-                    if(done&&this.entries.get(key)===entry){this.entries.delete(key);this.blocked.delete(key);}
+                    if(this.entries.get(key)===entry){this.entries.delete(key);this.blocked.delete(key);}
                     this.errors.delete('settlement:'+key);
                     await this.persist();
-                }catch(error){this.entryFailure(key,sessionId,'settlement',error);}
+                }catch(error){
+                    this.entryFailure(key,sessionId,'settlement',error);
+                    if(this.entries.get(key)===entry)this.entries.delete(key);
+                    await this.persist();
+                }
             })();
             this.settlements.set(key,job);jobs.push(job);
             void job.finally(()=>{if(this.settlements.get(key)===job)this.settlements.delete(key);}).catch(()=>undefined);

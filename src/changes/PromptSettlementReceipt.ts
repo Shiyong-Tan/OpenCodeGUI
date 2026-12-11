@@ -6,6 +6,11 @@ export function ownedSettlementRecord(record:ChangeListRecord|undefined,scope:Ba
     return !!record&&record.promptOwned===true&&record.id===`system:changeList:prompt:${scope.rootId}`&&
         (record.rootUserMessageId||record.userMessageId)===scope.rootId&&record.anchorMessageId===scope.anchorId;
 }
+/** Collection is at most once per terminal native reply, independent of Git readiness. */
+export function collectedPromptRecord(record:ChangeListRecord|undefined,scope:BackgroundScope,replyId:string):boolean {
+    return ownedSettlementRecord(record,scope)&&record.fileEvidenceVersion===3&&record.collectedReplyId===replyId&&
+        ['collecting','complete','failed'].includes(record.collectionState||'');
+}
 /** Explicit successful publication, including empty/read-only results, is durable. */
 export function settledPromptRecord(record:ChangeListRecord|undefined,scope:BackgroundScope,replyId:string,requiredVersion?:string):boolean {
     return ownedSettlementRecord(record,scope)&&record.settlementPending!==true&&record.settledReplyId===replyId&&(!requiredVersion||record.settledRoundVersion===requiredVersion)&&(!record.unverifiedFiles?.length||record.fileEvidenceVersion===2);

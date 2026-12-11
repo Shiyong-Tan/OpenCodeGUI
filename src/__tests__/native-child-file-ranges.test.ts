@@ -11,7 +11,8 @@ const calls:ChildFileInvocation[]=[
 const records=[row('msg_childA','user',15),row('msg_idleA','idle',40),row('msg_childB','user',105),row('msg_idleB','idle',140)];
 function backend(rows=records){
     const changedFiles=jest.fn(async(_id:string,from:string)=>from==='msg_childA'?['shared.py','old.py']:['shared.py','new.py']);
-    const messages=jest.fn(async(_id:string,_input?:unknown)=>({items:rows}));
+    const mutations=rows.flatMap(r=>r.kind==='user'?[r,message({id:r.id+'_write',type:'assistant',time:{created:r.createdAt+1,completed:r.createdAt+2},content:(r.id==='msg_childA'?['shared.py','old.py']:['shared.py','new.py']).map((file,i)=>({type:'tool',id:'call_'+i,name:'write',state:{status:'completed',input:{filePath:file}}}))},r.sessionId)]:[r]);
+    const messages=jest.fn(async(_id:string,_input?:unknown)=>({items:mutations}));
     return {changedFiles,messages,value:{transport:{connection:{directory:'D:/workspace'}},controls:{changedFiles},sessions:{messages,getSession:async()=>({parentId:'ses_parent',location:{directory:'D:/workspace'}})}} as unknown as V2Backend};
 }
 test('a reused child with two completed turns yields separate files, and sequential edits to one path are not a conflict',async()=>{
@@ -25,7 +26,7 @@ test('a reused child with two completed turns yields separate files, and sequent
 test('follow-ups in the same native busy period retain shared files instead of granting either prompt exclusive Undo',async()=>{
     const b=backend([records[0],records[2],records[3]]);
     const result=await readPromptFileClaims(b.value,'ses_parent',{records:[],owners:new Map(),children:calls},p=>p);
-    expect(result).toEqual(['msg_A','msg_B'].map(rootId=>({rootId,files:['old.py','shared.py'],shared:['old.py','shared.py']})));
+    expect(result).toEqual(['msg_A','msg_B'].map(rootId=>({rootId,files:[],shared:[]})));
     expect(b.changedFiles).toHaveBeenCalledTimes(1);
 });
 test('missing times, extra/direct child inputs, incomplete origins and overlapping call windows never guess an input owner',()=>{
@@ -59,7 +60,8 @@ test('child paging shrinks oversized pages and rejects repeated message/cursor i
 });
 test('overlapping root turns still fence shared paths, including Windows case variants',async()=>{
     const b=backend();b.changedFiles.mockImplementation(async(_id,from)=>[from==='msg_A'?'Shared.py':'shared.py']);
-    const parent=[row('msg_A','user',10,'ses_parent'),row('msg_B','user',20,'ses_parent'),row('msg_idle','idle',30,'ses_parent')];
-    const result=await readPromptFileClaims(b.value,'ses_parent',{records:parent,owners:new Map([['msg_A','msg_A'],['msg_B','msg_B']]),children:[]},p=>p);
+    const tool=(id:string,file:string,start:number,end:number)=>message({id,type:'assistant',time:{created:start,completed:end},content:[{type:'tool',id:'call_'+id,name:'write',state:{status:'completed',input:{filePath:file}}}]},'ses_parent');
+    const parent=[row('msg_A','user',10,'ses_parent'),tool('msg_writeA','Shared.py',11,29),row('msg_B','user',20,'ses_parent'),tool('msg_writeB','shared.py',21,28),row('msg_idle','idle',30,'ses_parent')];
+    const result=await readPromptFileClaims(b.value,'ses_parent',{records:parent,owners:new Map([['msg_A','msg_A'],['msg_writeA','msg_A'],['msg_B','msg_B'],['msg_writeB','msg_B']]),children:[]},p=>p);
     if(process.platform==='win32')expect(result.map(c=>c.shared)).toEqual([['Shared.py'],['shared.py']]);
 });

@@ -104,3 +104,11 @@ test('prompt-owned anchors bypass legacy continuation reparenting while legacy c
  const h=createHarness();h.controller.handleDiffFileList('ses_A',{promptOwned:true,changeListId:'explicit',anchorMessageId:'tmp:assistant',files:['a.ts']},'chat');
  expect(h.calls.placed).toEqual([['explicit','tmp:assistant','diffFileList']]);
 });
+
+test('a completed empty prompt-owned receipt clears a stale foreign file without discarding Undo segments',()=>{
+ const h=createHarness(),identity={promptOwned:true,changeListId:'fixed',anchorMessageId:'msg_A',rootUserMessageId:'msg_userA'};
+ h.controller.handleDiffFileList('ses_A',{...identity,files:['build_latex.py'],sharedFiles:['build_latex.py']},'chat');
+ expect(h.controller.handleDiffFileList('ses_A',{...identity,files:[],sharedFiles:[]},'chat')).toBe(true);
+ expect(h.session.messagesById.get('fixed').meta).toMatchObject({files:[],sharedFiles:[],rootUserMessageId:'msg_userA'});
+ expect(h.calls.discarded).toEqual([]);
+});

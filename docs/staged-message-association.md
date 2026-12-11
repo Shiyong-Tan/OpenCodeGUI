@@ -36,7 +36,9 @@ private metadata; internal tool ancestry caches retain their original data.
 File reports are bounded and validated as relative workspace paths. Reports alone
 cannot add files to a commit: a candidate must intersect actual native snapshot or
 change-range evidence within the task's time window. Candidates may populate the
-existing Changed files card before Git settlement. Unverified attribution remains
+Changed files card once the prompt has actually completed. Workspace snapshot/diff
+names never create a candidate on their own. Completed mutation-tool paths provide
+independent evidence; report-only candidates remain unverified for automatic Undo. Unverified attribution remains
 excluded from automatic Undo. Child reports preserve the original parent task ID;
 reused or uncertain child inputs never become native ownership proof through a
 model declaration. Native file ranges, repository locks and workspace settlement

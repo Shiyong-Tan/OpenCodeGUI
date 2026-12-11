@@ -1,5 +1,6 @@
 import { BackendOperationError, type BackendMessage } from '../transport/protocol/BackendContract';
 import type { V2Backend } from '../transport/protocol/V2Backend';
+import { compactMutation } from './FileMutationEvidence';
 
 export interface ChildFileInvocation {
     childId:string; rootId:string; ambiguous:boolean;
@@ -35,7 +36,7 @@ export async function readChildFileRecords(backend:V2Backend,id:string):Promise<
             // Retain only bounded report/snapshot evidence, never the child's tool payloads.
             else if(row.kind==='assistant'){
                 const content=Array.isArray(row.native.content)?row.native.content.filter(p=>p.type==='text'&&typeof p.text==='string').map(p=>({type:'text',text:p.text})):[];
-                rows.push({...row,tools:[],native:{content,snapshot:row.native.snapshot,time:row.native.time}});
+                rows.push({...row,tools:row.tools.flatMap(tool=>{const evidence=compactMutation(tool);return evidence?[evidence]:[];}),native:{content,snapshot:row.native.snapshot,time:row.native.time}});
             }
         }
         if(!page.next)return rows;

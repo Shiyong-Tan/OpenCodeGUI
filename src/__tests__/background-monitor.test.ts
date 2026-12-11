@@ -77,7 +77,7 @@ test('an old file-settlement HTTP 400 cannot block newer finals, and failures ar
     const settle=jest.fn(async(r:BackgroundRound)=>{order.push('settle:'+r.rootId);if(r.rootId===scope.rootId)throw Error('HTTP 400: to is not a user message');return true;});
     Object.assign(f.host,{settle});await f.monitor.track(scope);await f.monitor.track(other);f.host.read.mockResolvedValue([a,b]);
     await f.monitor.tick();expect(order.slice(0,2)).toEqual(['publish:msg_root','publish:msg_B']);
-    expect(f.host.notify).toHaveBeenCalledTimes(2);expect(f.host.save.mock.calls.at(-1)![0]).toMatchObject([{scope}]);
+    expect(f.host.notify).toHaveBeenCalledTimes(2);expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);
     f.host.read.mockResolvedValue([a]);await f.monitor.tick();expect(f.host.notify).toHaveBeenCalledTimes(2);
     expect(f.host.log.mock.calls.filter(([s])=>s.includes('stage=settlement'))).toHaveLength(1);f.monitor.dispose();
 });
@@ -97,19 +97,19 @@ test('a follow-up-only bubble stops waiting without duplicating the original tas
     expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);f.monitor.dispose();
 });
 
-test('completed text publishes immediately while file settlement waits and survives reload',async()=>{
+test('completed text publishes immediately and a pending Git result does not schedule another file scan',async()=>{
     const f=fixture();const settle=jest.fn(async()=>false);Object.assign(f.host,{settle});
     await f.monitor.track(scope);f.host.read.mockResolvedValue([round('complete')]);await f.monitor.tick();
     expect(f.host.publish).toHaveBeenCalledTimes(1);expect(f.host.notify).toHaveBeenCalledTimes(1);
     const stored=f.host.save.mock.calls.at(-1)![0];f.monitor.dispose();
     const g=fixture(stored);Object.assign(g.host,{settle:jest.fn(async()=>true)});g.host.read.mockResolvedValue([round('complete')]);
-    await g.monitor.tick();expect(g.host.notify).not.toHaveBeenCalled();expect(g.host.save.mock.calls.at(-1)![0]).toEqual([]);g.monitor.dispose();
+    await g.monitor.tick();expect(g.host.notify).not.toHaveBeenCalled();expect(g.host.save).not.toHaveBeenCalled();g.monitor.dispose();
 });
 
-test('a foreground-only prompt deferred by another task retains its file checkpoint without becoming a background bubble',async()=>{
+test('a foreground-only prompt collects once without becoming a background bubble',async()=>{
     const f=fixture();const settleScope=jest.fn(async()=>false);Object.assign(f.host,{settleScope});
     await f.monitor.track(scope,false);f.host.read.mockResolvedValue([]);await f.monitor.tick();
-    expect(f.host.publish).not.toHaveBeenCalled();expect(f.monitor.hasSession(scope.sessionId)).toBe(true);
+    expect(f.host.publish).not.toHaveBeenCalled();expect(f.monitor.hasSession(scope.sessionId)).toBe(false);
     settleScope.mockResolvedValue(true);await f.monitor.tick();expect(f.monitor.hasSession(scope.sessionId)).toBe(false);f.monitor.dispose();
 });
 
@@ -120,13 +120,13 @@ test('an unproven pending round is retained across empty observations instead of
  f.host.read.mockResolvedValue([round()]);await f.monitor.tick();expect(f.host.publish).toHaveBeenCalled();f.monitor.dispose();
 });
 
-test('published terminal receipt is a separate durable settlement checkpoint when later reads are missing',async()=>{
+test('completed collection is retired even when Git is unavailable and later native reads are missing',async()=>{
  const f=fixture(),settle=jest.fn(async()=>false);Object.assign(f.host,{settle});
  await f.monitor.track(scope);f.host.read.mockResolvedValue([round('complete')]);await f.monitor.tick();
  const saved=f.host.save.mock.calls.at(-1)![0];f.monitor.dispose();
  const g=fixture(saved),settleAfterReload=jest.fn(async()=>true);Object.assign(g.host,{settle:settleAfterReload});
  g.host.read.mockResolvedValue([]);await g.monitor.tick();
- expect(settleAfterReload).toHaveBeenCalledWith({...scope,replyId:'msg_result'});
+ expect(settleAfterReload).not.toHaveBeenCalled();
  expect(g.host.notify).not.toHaveBeenCalled();expect(g.monitor.hasSession(scope.sessionId)).toBe(false);g.monitor.dispose();
 });
 

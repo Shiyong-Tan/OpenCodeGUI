@@ -13,9 +13,8 @@ function fixture(owned:boolean){
 test('reported names are checked against actual changes, not merely existence or model assertions',async()=>{
  const f=fixture(true),preview=jest.fn(async()=>{});
  const claims=await readPromptFileClaims(f.backend,'ses_parent',f.proof,p=>p,preview);
- expect(claims).toEqual([{rootId:'msg_A',files:['a.py'],shared:[]}]);
- expect(preview).toHaveBeenCalledWith([{rootId:'msg_A',files:['a.py'],shared:[],unverified:[],settlementPending:true}]);
- expect(preview.mock.invocationCallOrder[0]).toBeLessThan(f.changedFiles.mock.invocationCallOrder[0]);
+ expect(claims).toEqual([{rootId:'msg_A',files:['a.py'],shared:[],unverified:['a.py']}]);
+ expect(preview).not.toHaveBeenCalled();
 });
 test('a model-declared owner can surface an observed file but never turns it into native ownership proof',async()=>{
  const f=fixture(false);
@@ -39,4 +38,13 @@ test('a reused or uncertain child may report paths for display while rollback re
  const backend={transport:{connection:{directory:'D:/project'}},controls:{changedFiles:async()=>[]},sessions:{getSession:async()=>({parentId:'ses_parent',location:{directory:'D:/project'}}),messages:async()=>({items:child})}} as unknown as V2Backend;
  const proof:PromptChangeProof={records:[parent],owners:new Map([['msg_A','msg_A']]),children:[{rootId:'msg_A',childId:'ses_child',ambiguous:true}],taskIds:new Set(['msg_A'])};
  expect(await readPromptFileClaims(backend,'ses_parent',proof,p=>p)).toEqual([{rootId:'msg_A',files:['child.py'],shared:[],unverified:['child.py'],evidencePending:true}]);
+});
+
+test('literature reports cannot acquire a typesetting file merely present in the shared workspace diff',async()=>{
+ const f=fixture(false),files=['review.md','source_matrix.csv','search_log.md'];
+ f.proof={...f.proof,reports:[{report:{...report,added:files},messageId:'msg_step',at:140}],records:[f.proof.records[0],
+  message({id:'msg_step',type:'assistant',time:{created:120,completed:130},content:[],snapshot:{files:['build_latex.py',...files]}},'ses_parent')]};
+ f.changedFiles.mockResolvedValue(['build_latex.py',...files]);
+ const result=await readPromptFileClaims(f.backend,'ses_parent',f.proof,p=>p);
+ expect(result).toEqual([{rootId:'msg_A',files:[...files].sort(),shared:[],unverified:[...files].sort()}]);
 });

@@ -1,3 +1,4 @@
+import { mutationPaths } from './FileMutationEvidence';
 import { fileReport, type FileReport } from '../association/ReplyMetadata';
 import type { BackendMessage } from '../transport/protocol/BackendContract';
 import { childFileInputs, nativeFileTurns, readChildFileRecords, type ChildFileInvocation } from './NativeChildFileRanges';
@@ -16,7 +17,7 @@ export interface PromptFileClaim extends NativePromptFileList { rootId:string; p
 const directoryKey=(value:unknown)=>{if(typeof value!=='string')return '';const key=value.replace(/\\/g,'/').replace(/\/+$/,'');return /^[a-z]:/i.test(key)?key.toLowerCase():key;};
 /** File provenance uses native ranges and original invocation ownership, never the visible turn. */
 export async function readPromptFileClaims(backend:V2Backend,sessionId:string,proof:PromptChangeProof,
-    normalize:(paths:string[])=>string[],publishPreview?:(claims:PromptFileClaim[])=>Promise<void>):Promise<PromptFileClaim[]> {
+    normalize:(paths:string[])=>string[],_legacyPreview?:(claims:PromptFileClaim[])=>Promise<void>):Promise<PromptFileClaim[]> {
     const claims=new Map<string,Set<string>>();
     const add=(root:string,paths:string[])=>{
         let set=claims.get(root);if(!set){set=new Set();claims.set(root,set);}
@@ -26,7 +27,7 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
     const pathKey=(file:string)=>process.platform==='win32'?file.toLowerCase():file;
     const intervals=new Map<string,Map<string,Array<{start:number;end:number}>>>();
     let rangeFiles=0;
-    const pending=new Set<string>(),unknownRanges=new Map<string,Array<{start:number;end:number}>>();
+    const pending=new Set<string>(),unknownFiles=new Map<string,Array<{root:string;start:number;end:number}>>();
     const addRange=(root:string,paths:string[],start:number,end:number)=>{
         const files=normalize(paths);if((rangeFiles+=files.length)>50000)throw Error('Prompt file evidence bound exceeded');add(root,files);
         const byFile=intervals.get(root)||new Map<string,Array<{start:number;end:number}>>();intervals.set(root,byFile);
@@ -49,24 +50,25 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
         }
         return result;
     };
-    const preview=async()=>{if(publishPreview){const rows=[...hints()].filter(([,files])=>files.size).map(([rootId,files])=>({rootId,files:[...files].sort(),shared:[],unverified:[...files].filter(f=>!claims.get(rootId)?.has(f)),settlementPending:true}));if(rows.length)await publishPreview(rows);}};
-    // Resumed synthetic work can follow the original user's idle boundary.
-    // Its own persisted step file record remains scoped by native ancestry.
-    for(const row of proof.records)if(row.kind==='assistant'){
-        const root=proof.owners.get(row.id),snapshot=row.native.snapshot as {files?:unknown}|undefined;
-        if(root&&Array.isArray(snapshot?.files)){
-            const end=(row.native.time as {completed?:unknown}|undefined)?.completed;
-            addRange(root,snapshot.files.filter((p):p is string=>typeof p==='string'),row.createdAt,typeof end==='number'&&Number.isFinite(end)&&end>=row.createdAt?end:Infinity);
-        }
+    // Snapshot/diff files only verify that a reported path changed. They never
+    // establish which prompt changed it in a shared workspace.
+    for(const row of proof.records){
+        const root=proof.owners.get(row.id);
+        if(row.kind==='user'&&root)add(root,[]);
+        const declared=proof.declaredOwners?.get(row.id);
+        if(row.kind!=='assistant'||!root&&(!declared||!proof.taskIds?.has(declared)))continue;
+        const end=(row.native.time as {completed?:number}|undefined)?.completed;
+        const files=row.tools.flatMap(mutationPaths);
+        if(root)addRange(root,files,row.createdAt,end??Infinity);else add(declared!,files);
+        observe(files,row.createdAt,end??row.createdAt);
     }
     snapshotFiles(proof.records);
-    await preview();
     const parentTurns=nativeFileTurns(proof.records);
     let rangeCount=0;
     for(const turn of parentTurns)for(const user of turn.users){
         const root=proof.owners.get(user.id);if(!root)continue;
         if(++rangeCount>256)throw Error('Prompt change range bound exceeded');
-        const files=await backend.controls.changedFiles(sessionId,user.id);observe(files,turn.start,turn.end);addRange(root,files,turn.start,turn.end);
+        const files=await backend.controls.changedFiles(sessionId,user.id);observe(files,turn.start,turn.end);
     }
     const children=new Map<string,ChildFileInvocation[]>();
     for(const call of proof.children){const calls=children.get(call.childId)||[];calls.push(call);children.set(call.childId,calls);add(call.rootId,[]);}
@@ -81,18 +83,28 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
             const report=fileReport(text),at=(row.native.time as {completed?:number}|undefined)?.completed;
             if(report&&at&&calls.some(call=>call.rootId===report.taskId)&&proof.taskIds?.has(report.taskId)&&report.sessionId===sessionId)reports.push({report,messageId:row.id,at});
         }
-        await preview();
-        if(!owners){for(const root of new Set(calls.map(c=>c.rootId))){pending.add(root);unknownRanges.set(root,[...(unknownRanges.get(root)||[]),...nativeFileTurns(records)]);}continue;}
+        if(!owners)for(const root of new Set(calls.map(c=>c.rootId)))pending.add(root);
         for(const turn of nativeFileTurns(records)){
-            const roots=new Set(turn.users.map(user=>owners.get(user.id)).filter((root):root is string=>!!root));
-            if(!roots.size)continue;
-            const files=await backend.controls.changedFiles(id,turn.users[0].id);observe(files,turn.start,turn.end);
-            for(const root of roots)addRange(root,files,turn.start,turn.end);
+            const roots=new Set(turn.users.map(user=>owners?.get(user.id)).filter((root):root is string=>!!root));
+            const steps=records.filter(r=>r.kind==='assistant'&&r.createdAt>=turn.start&&r.createdAt<=turn.end);
+            const paths=steps.flatMap(row=>row.tools.flatMap(mutationPaths));
+            observe(paths,turn.start,turn.end);
+            if(owners){
+                const files=await backend.controls.changedFiles(id,turn.users[0].id);observe(files,turn.start,turn.end);
+            }
+            if(roots.size===1){addRange([...roots][0],paths,turn.start,turn.end);}
+            else for(const file of normalize(paths)){
+                const key=pathKey(file),ranges=unknownFiles.get(key)||[];
+                for(const root of new Set(calls.map(c=>c.rootId)))ranges.push({root,start:turn.start,end:turn.end});
+                unknownFiles.set(key,ranges);
+            }
         }
     }
+    for(const [root,paths] of hints())add(root,[...paths]);
     const unverified=new Map<string,string[]>();
-    for(const [root,paths] of hints()){
-        const missing=[...paths].filter(file=>!claims.get(root)?.has(file));if(missing.length){unverified.set(root,missing);add(root,missing);}
+    for(const [root,files] of claims){
+        const missing=[...files].filter(file=>!intervals.get(root)?.has(pathKey(file)));
+        if(missing.length)unverified.set(root,missing);
     }
     const overlaps=(a:{start:number;end:number},b:{start:number;end:number})=>a.start<=b.end&&b.start<=a.end;
     return [...claims].map(([rootId,files])=>{
@@ -100,7 +112,7 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
         for(const file of files){
             const own=intervals.get(rootId)?.get(pathKey(file))||[];
             if(!own.length)continue; // Report-only candidates have no native ordering proof.
-            let uncertain=[...unknownRanges].some(([other,spans])=>other!==rootId&&own.some(a=>spans.some(b=>overlaps(a,b))));
+            let uncertain=(unknownFiles.get(pathKey(file))||[]).some(span=>span.root!==rootId&&own.some(a=>overlaps(a,span)));
             for(const [other,byFile] of intervals){
                 if(other===rootId)continue;const spans=byFile.get(pathKey(file))||[];if(!spans.length)continue;
                 if(own.some(a=>spans.some(b=>overlaps(a,b))))uncertain=true;

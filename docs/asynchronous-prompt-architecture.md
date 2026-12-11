@@ -39,39 +39,45 @@ while another prompt owns the foreground. Foreground-only flags must not overrid
 that decision in the composer; a submission already sending for the same root still
 blocks duplicate sends.
 
-The two independently retried paths are:
+V2 file lists have one collection owner, `settleBackgroundPromptChanges`, for
+both synchronous and background prompts. The legacy V1 emitter is bypassed for V2.
+Progress monitoring continues until native completion; file collection starts only
+at that terminal boundary and never publishes intermediate previews.
 
 ```text
-native observation -> prompt/suffix proof -> atomic snapshot acceptance
-                   -> Webview projection -> optional completion notice
-                   -> durable settlement checkpoint
-
-settlement checkpoint -> native file ownership proof -> read-only file card
-                      -> quiet workspace + repository lock -> commit/map
-                      -> atomic file-card update -> retire checkpoint
+native final proof -> atomic snapshot acceptance -> Webview result projection
+                  -> atomic collection admission (scope + terminal reply ID)
+                  -> collect reported paths and owned mutation-tool paths once
+                  -> Git ignore filter -> one safe commit attempt -> one file card
 ```
 
-A settlement checkpoint is stored only after snapshot acceptance. It stores the
-original tuple and reply ID, not a second copy of the response body. Reload may
-resume file settlement without rediscovering or republishing the final response.
-File proof is refreshed on every settlement attempt, including after reload, and checks the root, anchor and
-reply against that same original root. Missing evidence defers file settlement;
-it cannot borrow the current foreground prompt or make a published result pending.
+A version-3 collection receipt (`collecting`, `complete` or `failed`) is persisted
+before collection starts. Reload and duplicate discovery reuse it, including empty,
+failed or Git-unavailable results. A genuinely newer terminal reply gets its own
+receipt. Old version-2 cards are rebuilt once because their workspace-wide paths
+are not task ownership proof. Hidden/reverted roots cannot admit collection.
+There is no timer retry of collection or Git settlement after this attempt. If the
+workspace is busy or Git fails, the file list stays frozen and existing Undo fences
+remain; the UI does not promise an automatic later checkpoint. A crash after durable
+admission cannot silently start a second scan. Final response delivery retries remain
+independent and never call this collector again.
 
-Delivery workers serialize per session. Settlement workers serialize per scope;
-Git operations additionally retain the existing workspace/repository serialization.
-A slow file query or commit cannot hold the delivery mailbox for the next prompt.
-Separate sessions can observe and publish concurrently. All ready replies in one
-delivery pass publish before that pass starts settlement. Failure and retry state
-is isolated by scope and stage; warnings are coalesced.
+Snapshot/diff names validate that a reported path changed, but cannot create a
+prompt-owned candidate. Candidates originate in registered task reports or explicit
+completed write/edit/patch records. Native mutation evidence establishes exclusive
+file ranges; declared ownership stays unverified. An unknown child only affects
+paths with actual matching mutation evidence, never every file in its time window.
+The user's real Git index and ignore rules filter the complete candidate set before
+publication and commit; tracked ignored/deleted files retain normal Git semantics.
+Internal-repository filtering is the fallback for workspaces without their own Git.
 
 `BackgroundProjectionDelivery` separately delivers already-persisted terminal
 receipts to the Webview. An acknowledgment must match session, root, anchor, reply
 and version. Lost/rejected projections receive at most three sends, 1.5 seconds
 apart, without native reads, model calls or blocking foreground admission. Failure
 logs the rejection reason and raises attention. Reload/discovery can replay the
-durable receipt independently of file settlement. A later verified summary can
-replace an older missing-summary settlement checkpoint; stale settlement completion
+durable reply receipt independently of the frozen file card. A later verified summary can
+replace an older missing-summary checkpoint; stale settlement completion
 cannot retire that replacement.
 
 ## Monotonic acceptance
@@ -269,10 +275,11 @@ Real isolated Luna validation observed three provider responses: initial reply a
 two hidden reviews, all retaining the original root; a third review was rejected.
 Private evidence: `.lab/marker-probe/watchdog-live-results.json`.
 
-Missing-summary completion may retain the old assistant anchor ID. Its successful
-file receipt therefore also records `settledRoundVersion`; an older zero-file
-receipt for that same anchor cannot suppress collection of newly completed child
-changes. Once that exact round is settled, reload reuses it normally.
+Missing-summary completion may retain the old assistant anchor ID. Collection starts
+only after that prompt reaches its terminal boundary, including missing-summary
+completion. The v3 receipt records the terminal reply ID and collection state;
+reload never retries a completed or failed collection merely because Git was busy.
+`settledRoundVersion` remains diagnostic metadata rather than a recurring trigger.
 
 Internal review inputs are notification boundaries, rather than new public user
 prompts. When registered task contexts cross, eligible reply declarations select

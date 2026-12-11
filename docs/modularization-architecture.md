@@ -13,6 +13,11 @@ serialize under their own session owners. Both native caches share stable-prefix
 proof, and snapshot/Webview acceptance shares immutable prompt identity and native
 reply ordering. Failed repository lock admission releases its waiting mailbox.
 
+V2 Changed files cards are collected and published once per actual terminal reply.
+A durable version-3 collection receipt prevents timer/reload rescans, including on
+failure or unavailable Git checkpoints. V1 retains its existing emitter. See the
+asynchronous prompt architecture for report/tool provenance and Git ignore filtering.
+
 Native notification ownership and execution ownership are distinct. A verified child
 report keeps its original dispatch root, but when inserted between a confirmed
 `tool-calls` frame and its continuation it cannot replace that frame's admitted

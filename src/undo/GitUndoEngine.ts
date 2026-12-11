@@ -772,6 +772,14 @@ export class GitUndoEngine {
         }
     }
 
+    public async filterPromptFiles(sessionId:string,rootId:string,paths:string[]):Promise<string[]>{
+        const files=normalizeTouchedFiles(this.workspaceRoot,paths);if(!files.length)return [];
+        const repo=await this.repoManager.resolveRepo(sessionId,rootId);
+        const result=await runGit(repo,['check-ignore','-z','--stdin'],{input:files.join('\0')+'\0'});
+        if(result.code!==0&&result.code!==1)throw Error('Prompt Git ignore query failed');
+        const ignored=new Set(result.stdout.split('\0').filter(Boolean));
+        return files.filter(file=>!ignored.has(file));
+    }
     private async filterSafeAddPaths(repo: GitRepoRef, paths: string[]): Promise<string[]> {
         const out: string[] = [];
         for (const filePath of paths) {

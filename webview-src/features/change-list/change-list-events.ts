@@ -17,7 +17,7 @@ export function createChangeListEventController(options: {
     const files = Array.isArray(message?.files)
       ? message.files.filter((item: unknown): item is string => typeof item === 'string' && item.length > 0)
       : [];
-    if (!files.length) return false;
+    if (!files.length&&message.promptOwned!==true) return false;
     const commitHead = typeof message.commitHead === 'string' ? message.commitHead : '';
     const commitBase = typeof message.commitBase === 'string' ? message.commitBase : '';
     const changeListId = typeof message.changeListId === 'string' && message.changeListId.length > 0

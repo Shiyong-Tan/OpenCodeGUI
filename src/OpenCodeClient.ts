@@ -1,3 +1,4 @@
+import { filterWorkspaceGitFiles } from './changes/GitIgnoreFilter';
 import { WorkspaceMutationGate } from './runtime/WorkspaceMutationGate';
 import { BackendOperationError } from './transport/protocol/BackendContract';
 import { BackgroundEventRouter } from './background/BackgroundEventRouter';
@@ -5499,7 +5500,7 @@ export class OpenCodeClient {
     public async deferNativePromptChanges(sessionId:string,rootId:string,anchorId:string):Promise<void>{
         if(this.gitUndoAvailable&&this.gitUndo&&this.isSessionUndoEnabled(sessionId))await this.gitUndo.markPromptChangesPending(sessionId,rootId,anchorId);
     }
-    public settleNativePromptChanges(scope:BackgroundScope,replyId?:string,publishFiles?:(files:NativePromptFileList)=>Promise<boolean>):Promise<NativePromptFileList|undefined>{
+    public settleNativePromptChanges(scope:BackgroundScope,replyId?:string,_legacyPublish?:(files:NativePromptFileList)=>Promise<boolean>):Promise<NativePromptFileList|undefined>{
         const binding=this.protocolBinding;
         const work=this.nativeSettlementPreparation.catch(()=>undefined).then(async()=>{
             if(!binding?.native||binding!==this.protocolBinding||!binding.isCurrent())return;
@@ -5527,18 +5528,27 @@ export class OpenCodeClient {
             const proof=this.backgroundReader.changeProof(scope.sessionId);
             if(!owns(proof))throw Error('Prompt change ownership proof unavailable');
             if(binding!==this.protocolBinding||!binding.isCurrent())return;
-            const claims=await readPromptFileClaims(backend,scope.sessionId,proof!,paths=>normalizeTouchedFiles(this.workspaceRoot,paths),publishFiles?async previews=>{const preview=previews.find(c=>c.rootId===scope.rootId);if(preview){await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);if(!await publishFiles(preview))throw Error('File preview scope no longer visible');}}:undefined);
+            const claims=await readPromptFileClaims(backend,scope.sessionId,proof!,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
+            const paths=[...new Set(claims.flatMap(c=>c.files))];
+            const filtered=await filterWorkspaceGitFiles(this.workspaceRoot,paths)??
+                (this.gitUndo?await this.gitUndo.filterPromptFiles(scope.sessionId,scope.rootId,paths):paths);
+            const allowed=new Set(filtered);
+            for(const row of claims){
+                row.files=row.files.filter(f=>allowed.has(f));row.shared=row.shared.filter(f=>allowed.has(f));
+                if(row.unverified)row.unverified=row.unverified.filter(f=>allowed.has(f));
+                if(row.supersededFiles)row.supersededFiles=row.supersededFiles.filter(f=>allowed.has(f));
+                if(row.predecessors)row.predecessors=Object.fromEntries(Object.entries(row.predecessors).filter(([file])=>allowed.has(file)));
+            }
             const claim=claims.find(c=>c.rootId===scope.rootId);
             if(!claim||binding!==this.protocolBinding||!binding.isCurrent())return;
-            if(publishFiles){await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);if(!await publishFiles({...claim,settlementPending:true}))return;}
-            if(claim.evidencePending||!initiallyQuiet){
-                if(!publishFiles)await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
+            if(!initiallyQuiet){
+                await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
                 return {...claim,settlementPending:true};
             }
             if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return {...claim};
-            if(!await quiet())return;
+            if(!await quiet())return {...claim,settlementPending:true};
             const gitUndo=this.gitUndo;
-            return gate.commit(revision,async()=>{
+            try { return await gate.commit(revision,async()=>{
                 if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.has(scope.sessionId))return;
                 const nativeShared=claim.shared.length;
                 const shared=await gitUndo.mergePromptFileConflicts(scope.sessionId,scope.rootId,claims);
@@ -5549,7 +5559,12 @@ export class OpenCodeClient {
                 const committed=await gitUndo.commitPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,excluded,replyId?[replyId]:[]);
                 this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | nativeShared=${nativeShared} | commit=${committed.commitHash||'none'}`);
                 return {files:claim.files,shared:claim.shared,...(claim.unverified?{unverified:claim.unverified}:{}),commitHead:committed.commitHash,commitBase:committed.baseCommit};
-            });
+            })||{...claim,settlementPending:true};
+            }catch(error){
+                this.logUiDebug(`EXT: background.commit.unavailable | sessionId=${scope.sessionId} | rootId=${scope.rootId} | error=${String(error)}`);
+                await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
+                return {...claim,settlementPending:true};
+            }
         });
         this.nativeSettlementPreparation=work;return work;
     }

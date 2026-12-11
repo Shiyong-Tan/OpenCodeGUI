@@ -1,3 +1,4 @@
+jest.mock('../changes/GitIgnoreFilter',()=>({filterWorkspaceGitFiles:async(_root:string,files:string[])=>files}));
 jest.mock('vscode',()=>({workspace:{getConfiguration:()=>({get:(_k:string,d:unknown)=>d})},window:{createOutputChannel:()=>({appendLine:()=>{},dispose:()=>{}})}}),{virtual:true});
 import { OpenCodeClient } from '../OpenCodeClient';
 import { message } from '../transport/protocol/V2Codec';
@@ -5,7 +6,7 @@ import { message } from '../transport/protocol/V2Codec';
 function fixture(){
     const client=new OpenCodeClient() as any,root='D:/workspace';client.workspaceRoot=root;
     const scope={sessionId:'ses_parent',rootId:'msg_A',anchorId:'msg_anchorA'};
-    const record=(id:string,type:string)=>message({id,type,time:{created:100},content:[]},scope.sessionId);
+    const record=(id:string,type:string)=>message({id,type,time:{created:100},content:id==='msg_anchorA'?[{type:'tool',id:'call_write',name:'write',state:{status:'completed',input:{filePath:'a.py'}}}]:[]},scope.sessionId);
     const active=jest.fn(async():Promise<Record<string,string>>=>({}));
     const backend={transport:{connection:{directory:root}},controls:{active,changedFiles:jest.fn(async()=>['a.py'])},sessions:{getSession:jest.fn(async()=>({location:{directory:root}}))}};
     client.protocolBinding={native:backend,isCurrent:()=>true};
@@ -14,7 +15,7 @@ function fixture(){
     client.gitUndoAvailable=true;client.isSessionUndoEnabled=()=>true;
     client.buildValidatedAuthoritativeChangeSpecs=jest.fn(async(_s:string,_r:string,files:string[])=>files.map(path=>({type:'update',path})));
     const commitPromptChanges=jest.fn(async()=>({commitHash:'head-A',baseCommit:'base-A',touchedFiles:['a.py']}));
-    client.gitUndo={markPromptChangesPending:jest.fn(async()=>{}),commitPromptChanges,hasPendingPromptChanges:async()=>false,mergePromptFileConflicts:jest.fn(async()=>[])};
+    client.gitUndo={markPromptChangesPending:jest.fn(async()=>{}),commitPromptChanges,hasPendingPromptChanges:async()=>false,filterPromptFiles:async(_s:string,_r:string,files:string[])=>files,mergePromptFileConflicts:jest.fn(async()=>[])};
     return {client,backend,scope,commitPromptChanges,active};
 }
 
@@ -29,7 +30,7 @@ test('a background result commits to explicit A identities without borrowing or 
 test('any writer in the workspace defers snapshots, and a new writer after provenance reads prevents commit',async()=>{
     for(const calls of [0,1]){
         const f=fixture();f.active.mockImplementation(async():Promise<Record<string,string>>=>f.active.mock.calls.length>calls?{ses_writer:'running'}:{});
-        const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');if(calls===0)expect(result).toMatchObject({files:['a.py'],shared:[],settlementPending:true});else expect(result).toBeUndefined();expect(f.commitPromptChanges).not.toHaveBeenCalled();
+        const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');if(calls===0)expect(result).toMatchObject({files:['a.py'],shared:[],settlementPending:true});else expect(result).toMatchObject({files:['a.py'],settlementPending:true});expect(f.commitPromptChanges).not.toHaveBeenCalled();
     }
 });
 
@@ -49,14 +50,10 @@ test('overlap fences survive the other prompt leaving the monitor before this pr
     expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[],['a.py'],['msg_finalA']);
 });
 
-test('a read-only file preview is published before Git settlement and survives a commit failure',async()=>{
- const f=fixture(),preview=jest.fn(async()=>{expect(f.client.gitUndo.markPromptChangesPending).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA');return true;});f.commitPromptChanges.mockRejectedValue(Error('git unavailable'));
- await expect(f.client.settleNativePromptChanges(f.scope,'msg_finalA',preview)).rejects.toThrow('git unavailable');
- expect(preview).toHaveBeenCalledWith(expect.objectContaining({files:['a.py'],shared:[],settlementPending:true}));
- expect(preview.mock.invocationCallOrder[0]).toBeLessThan(f.commitPromptChanges.mock.invocationCallOrder[0]);
-});
-test('retiring a message during file discovery prevents later Git settlement',async()=>{
- const f=fixture();expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA',async()=>false)).toBeUndefined();expect(f.commitPromptChanges).not.toHaveBeenCalled();
+test('Git failure freezes the collected list without publishing intermediate previews',async()=>{
+ const f=fixture(),preview=jest.fn(async()=>true);f.commitPromptChanges.mockRejectedValue(Error('git unavailable'));
+ expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA',preview)).toMatchObject({files:['a.py'],shared:[],settlementPending:true});
+ expect(preview).not.toHaveBeenCalled();
 });
 
 test('unverified reused-child files never reach the exclusive commit specifications',async()=>{
@@ -64,8 +61,8 @@ test('unverified reused-child files never reach the exclusive commit specificati
  f.client.backgroundReader.changeProof=()=>({records:[row],owners:new Map([['msg_A','msg_A'],['msg_anchorA','msg_A'],['msg_finalA','msg_A']]),children:[{childId:'ses_reused',rootId:'msg_A',ambiguous:true}]});
  f.backend.sessions.getSession.mockResolvedValue({parentId:'ses_parent',location:{directory:'D:/workspace'}} as any);
  (f.backend.sessions as any).messages=async(id:string)=>({items:[message({id:'msg_child',type:'user',time:{created:100}},id)]});
- const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');expect(result).toMatchObject({files:['a.py'],evidencePending:true,shared:[],settlementPending:true});
- expect(f.commitPromptChanges).not.toHaveBeenCalled();
+ const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');expect(result).toMatchObject({files:[],shared:[]});
+ expect(f.client.buildValidatedAuthoritativeChangeSpecs).toHaveBeenCalledWith('ses_parent','msg_A',[]);
 });
 
 test('settlement after reload re-proves the original prompt without requiring another final publication',async()=>{
@@ -99,7 +96,8 @@ test('a declared reply can bind its UI alias while model-only file claims remain
 });
 
 test('declared display anchors do not prevent native file evidence from settling, and foreign anchors still fail',async()=>{
- const f=fixture(),proof=f.client.backgroundReader.changeProof();proof.owners.delete('msg_anchorA');
+ const f=fixture(),proof=f.client.backgroundReader.changeProof();
+ proof.records.push({...proof.records.find((r:any)=>r.id==='msg_anchorA'),id:'msg_nativeWrite'});proof.owners.set('msg_nativeWrite','msg_A');proof.owners.delete('msg_anchorA');
  f.client.backgroundReader.changeProof=()=>({...proof,taskIds:new Set(['msg_A']),declaredOwners:new Map([['msg_anchorA','msg_A']])});
  expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({files:['a.py'],shared:[],commitHead:'head-A'});
  expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[{type:'update',path:'a.py'}],[],['msg_finalA']);
