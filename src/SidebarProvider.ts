@@ -338,7 +338,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const raw = typeof title === 'string' ? title.trim() : '';
         if (!raw) return '';
         return raw
-            .replace(/\s*[Ã¯Â¼Ë†(]\s*@[^()]*[)Ã¯Â¼â€°]\s*$/i, '')
+            .replace(/\s*[\uFF08(]\s*@[^()]*[)\uFF09]\s*$/i, '')
             .trim();
     }
 
@@ -6044,7 +6044,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
     /**
      * Check if the current turn for a session is synthetic (hidden-control or stop-continuation).
-     * Returns true only when suppression criteria are met Ã¢â‚¬â€ callers tag assistantMessageMeta
+     * Returns true only when suppression criteria are met - callers tag assistantMessageMeta
      * postMessage events with isSyntheticTurn: true so the webview can skip display.
      * Uses provenance (parent user msg ID linkage), NOT text matching.
      */
@@ -7300,7 +7300,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             this.uiDebugChannel.appendLine(`[EXT][APPEND_FOLLOWUP_TMP_RETAIN] sessionId=${sessionId} generation=${successor?.generation ?? 'null'}`);
             return;
         }
-        // The host only clears the session pointer after Client has proven canonical AÃ¢â€ â€™B ownership.
+        // The host only clears the session pointer after Client has proven canonical A->B ownership.
         this.pendingAssistantTmpKeyBySession.delete(sessionId);
         this.uiDebugChannel.appendLine(`[EXT][APPEND_FOLLOWUP_TMP_CLEAR] sessionId=${sessionId} predecessorAssistantMsgId=${successor.predecessorAssistantMsgId} generation=${successor.generation}`);
     }
@@ -7499,7 +7499,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                         <span>Sessions</span>
                         <div class="session-panel-actions">
                             <button class="icon-btn" id="refresh-sessions" title="Refresh">
-                                Ã¢â€ Âº
+                                &#x21ba;
                             </button>
                             <button class="icon-btn" id="close-sessions" title="Close">
                                 <svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.75.75 0 1 1 1.06 1.06L9.06 8l3.22 3.22a.75.75 0 1 1-1.06 1.06L8 9.06l-3.22 3.22a.75.75 0 0 1-1.06-1.06L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06z"/></svg>
@@ -7531,7 +7531,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
                     <div class="toolbar">
                         <div class="left-tools">
-                            <button class="icon-btn" id="attachment-btn" title="Add attachment" aria-label="Add attachment">Ã¯Â¼â€¹</button>
+                            <button class="icon-btn" id="attachment-btn" title="Add attachment" aria-label="Add attachment">&#xff0b;</button>
                             <div class="select-wrapper mode-wrapper">
                                 <select id="mode-select" title="Mode"></select>
                             </div>

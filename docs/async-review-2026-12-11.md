@@ -46,3 +46,11 @@ DOM/projection and build tests.
 Final automated validation: 305 suites / 2,508 tests passed, including real Git
 selective Undo/Restore. Compile, Webview boundary/size checks and deterministic
 production-bundle checks passed. Version remains 6.3.0.
+
+
+UI follow-up: source encoding is validated as strict UTF-8. Sidebar template glyphs
+use HTML entities and regex Unicode escapes to avoid Windows code-page conversion.
+Terminal child reports remove only their own native subagent wrapper, use a neutral
+Finished badge and expandable Markdown body with normal typography. Canonical
+reports and completion state are unchanged. The renderer gzip ceiling is 29 KiB
+for the additional evidence layout; the raw ceiling remains 85 KiB.

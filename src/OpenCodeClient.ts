@@ -1725,7 +1725,7 @@ export class OpenCodeClient {
 
     /**
      * Detects the background completion control signal `[ALL BACKGROUND TASKS COMPLETE]`.
-     * Used as an invisible revive gate â€” must never appear in visible timeline content.
+     * Used as an invisible revive gate - must never appear in visible timeline content.
      */
     public isBackgroundCompletionSignal(text: unknown): boolean {
         if (typeof text !== 'string') return false;
@@ -1737,7 +1737,7 @@ export class OpenCodeClient {
 
     /**
      * Transitions a sealed continuation chain to `revive_armed`.
-     * Only transitions from `sealed` state â€” invalidated, exhausted, or
+     * Only transitions from `sealed` state - invalidated, exhausted, or
      * any other state is left unchanged.
      */
     public handleReviveGate(sessionId: string): boolean {
@@ -1759,7 +1759,7 @@ export class OpenCodeClient {
      * normal assistant pipeline so that msg B gets explicit IDs via
      * recordAssistantMsgId / markTurnFinal / finishTurn.
      *
-     * Transitions: `revive_armed` â†’ `bootstrap_buffering`
+     * Transitions: `revive_armed` -> `bootstrap_buffering`
      *
      * Key differences from `startTurn`:
      * - Does NOT call `invalidateContinuationChainForSubmittedPrompt`
@@ -3633,7 +3633,7 @@ export class OpenCodeClient {
         if (this.turnFinalResolvedBySession.has(sessionId)) return;
         const finalMsgId = this.getFinalizingMsgId(sessionId);
         if (!finalMsgId) {
-            // FP detection: turnFinalAtBySession set but no finalizingMsgId â€” false-positive state
+            // FP detection: turnFinalAtBySession set but no finalizingMsgId - false-positive state
             if (this.turnFinalAtBySession.has(sessionId)) {
                 this.logUiDebug(`EXT: fp.detect | sessionId=${sessionId} | location=settle-check | reason=${reason}`);
                 this.resetFalsePositiveFinal(sessionId, `settle:${reason}`);
@@ -4380,7 +4380,7 @@ export class OpenCodeClient {
         // this.logUiDebug(`[DBG_TURN_QUEUE] session=${sessionId} turnKey=${turnKey} added=${changeSpecs.length} total=${next.changes.length}`);
     }
 
-    // Canonical live ingestion path for subagentâ†’parent change tracking.
+    // Canonical live ingestion path for subagent->parent change tracking.
     // Replay (`source='resync'`) must never feed parent pending changes.
     private mirrorChangesToParentSession(subagentSessionId: string, changeSpecs: FileChangeSpec[], source: EventSource = 'sse'): void {
         if(this.nativeBackend)return; // Native child provenance is settled by original prompt, never the live parent turn.

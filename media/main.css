@@ -3518,3 +3518,36 @@ code:has(> .oc-file-link) {
 }
 .undo-exclusion-actions button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .undo-exclusion-actions .primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+
+/* Completed child evidence, independent of the main reply lifecycle. */
+.background-report {
+  margin-top: 14px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #ffffff24));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--vscode-editor-background) 24%, transparent);
+  overflow: hidden;
+}
+.background-report > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 14px;
+  list-style: none;
+  cursor: pointer;
+  font-size: .94em;
+  line-height: 1.4;
+}
+.background-report > summary::-webkit-details-marker { display: none; }
+.background-report > summary:hover { background: var(--vscode-list-hoverBackground); }
+.background-report > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.background-report-chevron { flex: 0 0 12px; color: var(--vscode-descriptionForeground); transition: transform .15s ease; text-align: center; }
+.background-report[open] > summary .background-report-chevron { transform: rotate(90deg); }
+.background-report-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.background-report-status { flex: 0 0 auto; padding: 2px 8px; border-radius: 20px; font-size: .78em; color: var(--vscode-descriptionForeground); background: var(--vscode-badge-background); }
+.background-report-status[data-outcome="failed"] { color: var(--vscode-errorForeground); }
+.background-report-status[data-outcome="cancelled"], .background-report-status[data-outcome="interrupted"] { color: var(--vscode-editorWarning-foreground); }
+.message .background-report-body { padding: 2px 16px 14px; border-top: 1px solid var(--vscode-panel-border, #ffffff18); font-size: 1em; line-height: 1.5; }
+.message .background-report-body > :first-child { margin-top: .65em; }
+.message .background-report-body > :last-child { margin-bottom: 0; }
+.message .background-report-body p { margin: .55em 0; }
+.message .background-report-body li { line-height: 1.45; margin: .25em 0; }

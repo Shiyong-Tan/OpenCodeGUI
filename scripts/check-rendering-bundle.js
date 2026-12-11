@@ -14,7 +14,7 @@ const gzipBytes = zlib.gzipSync(source, { level: 9 }).byteLength;
 // Includes the lazy, session-scoped previous-answer fold renderer.
 // Includes the bounded Undo exclusion confirmation and scoped file warning.
 // Includes shared private metadata filtering and lazy terminal child-report evidence.
-const limits = { minified: 85 * 1024, gzip: 28 * 1024 };
+const limits = { minified: 85 * 1024, gzip: 29 * 1024 };
 const forbidden = [
   [/\beval\s*\(/, 'eval'],
   [/\bnew\s+Function\b/, 'new Function'],
