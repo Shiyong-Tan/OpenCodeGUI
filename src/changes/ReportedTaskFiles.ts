@@ -1,6 +1,6 @@
 import type { PromptChangeProof } from '../background/NativePromptChanges';
 
-/** A scoped model report owns the displayed list; native provenance owns Undo only. */
+/** The registered main report fixes both the displayed paths and checkpoint scope. */
 export function reportedTaskFiles(proof:PromptChangeProof,sessionId:string,rootId:string,
     normalize:(paths:string[])=>string[]):string[]|undefined{
     if(!proof.taskIds?.has(rootId))return;

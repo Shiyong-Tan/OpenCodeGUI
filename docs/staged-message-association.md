@@ -1,5 +1,11 @@
 # Private reply task metadata
 
+Current file checkpoint contract: registered main reports define the paths to commit.
+File-only proof exclusions described below are retained solely for legacy map
+compatibility; new tasks use reported sequential checkpoints. Message association
+still follows the identity rules below. See [asynchronous prompt architecture](asynchronous-prompt-architecture.md).
+
+
 `NativeMessageAssociations` remains the connection-local routing authority shared
 by live routing, V2 history and background observation. Semantic matching, its
 worker, model assets and runtime dependencies have been removed.

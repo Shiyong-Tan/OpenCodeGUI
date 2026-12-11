@@ -4,7 +4,7 @@ import { WorkspaceMutationGate } from './runtime/WorkspaceMutationGate';
 import { BackendOperationError } from './transport/protocol/BackendContract';
 import { BackgroundEventRouter } from './background/BackgroundEventRouter';
 import { BackgroundRoundReader } from './background/BackgroundRoundReader';
-import { readPromptFileClaims, type NativePromptFileList } from './background/NativePromptChanges';
+import type { NativePromptFileList } from './background/NativePromptChanges';
 import { internalTaskPrompt, ReplyMetadataStream, publicProtocolValue } from './association/ReplyMetadata';
 import { PromptWatchdog, reviewTask } from './background/PromptWatchdog';
 import { PromptReview, type ReviewScope } from './background/PromptReview';
@@ -4524,13 +4524,20 @@ export class OpenCodeClient {
         }
         if (!normalized.length || !this.gitUndo) return [];
         const repo = await this.gitUndo['repoManager'].resolveRepo(sessionId, turnKey || sessionId);
-        const status = await runGit(repo, ['status', '--porcelain', '--untracked-files=all'], { paths: normalized });
+        const status = await runGit(repo, ['status', '--porcelain', '-z', '--untracked-files=all'], { paths: normalized });
         const allowed = new Set(normalized);
         const byPath = new Map<string, FileChangeSpec>();
-        for (const line of (status.stdout || '').split(/\r?\n/)) {
+        const nul = status.stdout.includes('\0');
+        const records = (status.stdout || '').split(nul ? /\0/ : /\r?\n/);
+        for (let index = 0; index < records.length; index++) {
+            const line = records[index];
             if (!line.trim()) continue;
             const xy = line.slice(0, 2);
-            const statusPath = this.parseStatusPorcelainPath(line);
+            const statusPath = nul ? line.slice(3) : this.parseStatusPorcelainPath(line);
+            if (nul && (xy.includes('R') || xy.includes('C'))) {
+                const oldPath = records[++index];
+                if (xy.includes('R') && allowed.has(oldPath)) byPath.set(oldPath, {type:'delete', path:oldPath});
+            }
             if (!statusPath || !allowed.has(statusPath)) continue;
             if (xy.includes('D')) {
                 byPath.set(statusPath, { type: 'delete', path: statusPath });
@@ -5514,7 +5521,6 @@ export class OpenCodeClient {
         alertRoot: async(session,id)=>(await this.normalSupervisor?.lookupNativeReceipt(session,id))?.rootId,
     });
     private readonly backgroundReader = new BackgroundRoundReader((session,id)=>this.normalSupervisor?.lookupNativeReceipt(session,id)??Promise.resolve(undefined));
-    private nativeSettlementPreparation:Promise<unknown>=Promise.resolve();
     private workspaceMutationGate?:WorkspaceMutationGate;
     private getWorkspaceMutationGate(){return this.workspaceMutationGate??=new WorkspaceMutationGate();}
     public async hasNativeBackgroundWriters(sessionId:string):Promise<boolean>{
@@ -5541,97 +5547,46 @@ export class OpenCodeClient {
             });
         }catch{this.logUiDebug(`EXT: background.checkpoint.state.uncertain | sessionId=${scope.sessionId} | rootId=${scope.rootId}`);}
     }
-    public settleNativePromptChanges(scope:BackgroundScope,replyId?:string,_legacyPublish?:(files:NativePromptFileList)=>Promise<boolean>):Promise<NativePromptFileList|undefined>{
+    public async settleNativePromptChanges(scope:BackgroundScope,replyId?:string,_legacyPublish?:(files:NativePromptFileList)=>Promise<boolean>):Promise<NativePromptFileList|undefined>{
         const binding=this.protocolBinding;
-        const work=this.nativeSettlementPreparation.catch(()=>undefined).then(async()=>{
-            if(!binding?.native||binding!==this.protocolBinding||!binding.isCurrent())return;
-            if(!replyId&&(!this.gitUndo||!await this.gitUndo.hasPendingPromptChanges(scope.sessionId,scope.rootId)))return {files:[],shared:[]};
-            const backend=binding.native,gate=this.getWorkspaceMutationGate(),revision=gate.revision;
-            const quiet=async()=>{
-                if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.has(scope.sessionId))return false;
-                const active=Object.keys(await backend.controls.active());if(active.length>128)throw Error('Workspace writer bound exceeded');
-                const directoryKey=(value:string)=>{const key=value.replace(/\\/g,'/').replace(/\/+$/,'');return /^[a-z]:/i.test(key)?key.toLowerCase():key;};
-                for(const id of active){const row=await backend.sessions.getSession(id);if(typeof row.location.directory!=='string')throw Error('Workspace writer directory unavailable');if(directoryKey(row.location.directory)===directoryKey(backend.transport.connection.directory))return false;}
-                return binding===this.protocolBinding&&binding.isCurrent();
-            };
-            const initiallyQuiet=await quiet().catch(()=>false);
-            const owns=(proof:ReturnType<BackgroundRoundReader['changeProof']>)=>{
-                if(!proof||proof.owners.get(scope.rootId)!==scope.rootId)return false;
-                const messageOwned=(id:string)=>proof.owners.get(id)===scope.rootId||
-                    proof.taskIds?.has(scope.rootId)&&proof.declaredOwners?.get(id)===scope.rootId;
-                // Display aliases may be declared; exclusive file evidence below
-                // must still come from native ancestry, never this declaration.
-                return messageOwned(scope.anchorId)&&(!replyId||messageOwned(replyId));
-            };
-            // Settlement may have waited while newer prompts wrote shared files.
-            // A previously valid ownership cache is not a fresh conflict proof.
+        if(!binding?.native||!binding.isCurrent())return;
+        if(!replyId&&(!this.gitUndo||!await this.gitUndo.hasPendingPromptChanges(scope.sessionId,scope.rootId)))return {files:[],shared:[]};
+        const owns=(proof:ReturnType<BackgroundRoundReader['changeProof']>)=>{
+            const owner=(id:string)=>proof?.owners.get(id)===scope.rootId||
+                proof?.taskIds?.has(scope.rootId)&&proof.declaredOwners?.get(id)===scope.rootId;
+            return proof?.owners.get(scope.rootId)===scope.rootId&&owner(scope.anchorId)&&(!replyId||owner(replyId));
+        };
+        let proof=this.backgroundReader.changeProof(scope.sessionId);
+        if(!owns(proof)){
             await this.readBackgroundRounds([scope],new Map([[scope.anchorId,scope.rootId]]));
-            const proof=this.backgroundReader.changeProof(scope.sessionId);
-            if(!owns(proof))throw Error('Prompt change ownership proof unavailable');
-            if(binding!==this.protocolBinding||!binding.isCurrent())return;
-            const filterFiles=async(paths:string[])=>await filterWorkspaceGitFiles(this.workspaceRoot,paths)??
-                (this.gitUndo?await this.gitUndo.filterPromptFiles(scope.sessionId,scope.rootId,paths):paths);
-            const report=reportedTaskFiles(proof!,scope.sessionId,scope.rootId,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
-            const reported=report===undefined?undefined:await filterFiles(report);
-            // Showing the declared list does not require proving the entire child history.
-            // Undo fences remain private metadata and are enforced by the normal Undo path.
-            if(reported!==undefined&&(!initiallyQuiet||!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))){
+            proof=this.backgroundReader.changeProof(scope.sessionId);
+        }
+        if(binding!==this.protocolBinding||!binding.isCurrent())return;
+        if(!owns(proof))throw Error('Prompt change ownership proof unavailable');
+        const report=reportedTaskFiles(proof!,scope.sessionId,scope.rootId,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
+        // A missing report is unknown, not permission to scan another task or the workspace.
+        if(report===undefined){
+            this.logUiDebug(`EXT: background.changes.missing-report | sessionId=${scope.sessionId} | rootId=${scope.rootId}`);
+            return {files:[],shared:[],settlementPending:true};
+        }
+        const files=await filterWorkspaceGitFiles(this.workspaceRoot,report)??
+            (this.gitUndo?await this.gitUndo.filterPromptFiles(scope.sessionId,scope.rootId,report):report);
+        if(binding!==this.protocolBinding||!binding.isCurrent())return;
+        if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return {files,shared:[],settlementPending:files.length>0};
+        const gitUndo=this.gitUndo;
+        try{
+            // The report fixes the paths. Only the short checkpoint write shares admission's gate.
+            return await this.getWorkspaceMutationGate().checkpoint(async()=>{
                 if(binding!==this.protocolBinding||!binding.isCurrent())return;
-                await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
-                return {files:reported,shared:[],unverified:reported,settlementPending:true};
-            }
-            let claims:Awaited<ReturnType<typeof readPromptFileClaims>>;
-            try{claims=await readPromptFileClaims(backend,scope.sessionId,proof!,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));}
-            catch(error){
-                if(reported===undefined)throw error;
-                if(binding!==this.protocolBinding||!binding.isCurrent())return;
-                this.logUiDebug(`EXT: background.undo.proof.unavailable | sessionId=${scope.sessionId} | rootId=${scope.rootId}`);
-                await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
-                return {files:reported,shared:[],unverified:reported,settlementPending:true};
-            }
-            if(reported!==undefined){
-                let own=claims.find(c=>c.rootId===scope.rootId);
-                if(!own){own={rootId:scope.rootId,files:[],shared:[]};claims.push(own);}
-                const proven=new Set(own.files.filter(f=>!own!.unverified?.includes(f)));
-                own.files=reported;own.unverified=reported.filter(f=>!proven.has(f));
-            }
-            const paths=[...new Set(claims.flatMap(c=>c.files))];
-            const filtered=await filterFiles(paths);
-            const allowed=new Set(filtered);
-            for(const row of claims){
-                row.files=row.files.filter(f=>allowed.has(f));row.shared=row.shared.filter(f=>allowed.has(f));
-                if(row.unverified)row.unverified=row.unverified.filter(f=>allowed.has(f));
-                if(row.supersededFiles)row.supersededFiles=row.supersededFiles.filter(f=>allowed.has(f));
-                if(row.predecessors)row.predecessors=Object.fromEntries(Object.entries(row.predecessors).filter(([file])=>allowed.has(file)));
-            }
-            const claim=claims.find(c=>c.rootId===scope.rootId);
-            if(!claim||binding!==this.protocolBinding||!binding.isCurrent())return;
-            if(!initiallyQuiet){
-                await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
-                return {...claim,settlementPending:true};
-            }
-            if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return {...claim};
-            if(!await quiet().catch(()=>false))return {...claim,settlementPending:true};
-            const gitUndo=this.gitUndo;
-            try { return await gate.commit(revision,async()=>{
-                if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.has(scope.sessionId))return;
-                const nativeShared=claim.shared.length;
-                const shared=await gitUndo.mergePromptFileConflicts(scope.sessionId,scope.rootId,claims);
-                claim.shared=[...new Set([...claim.shared,...shared])].filter(f=>claim.files.includes(f));
-                const excluded=[...new Set([...claim.shared,...(claim.unverified||[])])];
-                const exclusive=claim.files.filter(f=>!excluded.includes(f));
-                const changes=await this.buildValidatedAuthoritativeChangeSpecs(scope.sessionId,scope.rootId,exclusive);
-                const committed=await gitUndo.commitPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,excluded,replyId?[replyId]:[]);
-                this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | nativeShared=${nativeShared} | unverified=${claim.unverified?.length||0} | exclusive=${exclusive.length} | evidencePending=${claim.evidencePending===true} | commit=${committed.commitHash||'none'}`);
-                return {files:claim.files,shared:claim.shared,...(claim.unverified?{unverified:claim.unverified}:{}),commitHead:committed.commitHash,commitBase:committed.baseCommit};
-            })||{...claim,settlementPending:true};
-            }catch(error){
-                this.logUiDebug(`EXT: background.commit.unavailable | sessionId=${scope.sessionId} | rootId=${scope.rootId} | error=${String(error)}`);
-                await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
-                return {...claim,settlementPending:true};
-            }
-        });
-        this.nativeSettlementPreparation=work;return work;
+                const changes=await this.buildValidatedAuthoritativeChangeSpecs(scope.sessionId,scope.rootId,files);
+                const committed=await gitUndo.commitReportedPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,replyId?[replyId]:[]);
+                this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | source=main-report | files=${committed.touchedFiles.length} | commit=${committed.commitHash||'none'}`);
+                return {files:committed.touchedFiles,shared:[],commitHead:committed.commitHash,commitBase:committed.baseCommit};
+            });
+        }catch(error){
+            this.logUiDebug(`EXT: background.commit.unavailable | sessionId=${scope.sessionId} | rootId=${scope.rootId} | error=${String(error)}`);
+            return {files,shared:[],settlementPending:true};
+        }
     }
     public get supportsIndependentBackgroundTasks(): boolean { return !!this.nativeBackend; }
     public async isNativePromptFinal(scope:BackgroundScope):Promise<boolean>{

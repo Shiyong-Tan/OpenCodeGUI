@@ -66,13 +66,3 @@ test('all V2 prompts bypass the legacy diff emitter and use the one-shot collect
  await f.p.emitDiffFileList(identity,{});await f.p.emitDiffFileListWithRetry(identity,{});
  expect(defer).toHaveBeenCalledWith('ses_A','msg_root','msg_anchor');expect(emit).not.toHaveBeenCalled();
 });
-
-test('Undo preparation reclassifies only persisted terminal collections, without a new file scan',async()=>{
- const f=fixture([{id:'system:changeList:prompt:msg_root',rootUserMessageId:'msg_root',anchorMessageId:'msg_anchor',promptOwned:true,files:['a.py'],fileEvidenceVersion:3,collectedReplyId:'msg_final',collectionState:'complete',settlementPending:true}]);
- const round={...f.scope,replyId:'msg_final',parentId:'msg_root',phase:'complete',text:'Done',createdAt:1,completedAt:2,observedAt:3,version:'a'.repeat(64),orderedIds:['msg_root','msg_anchor','msg_final'],childIds:[],children:[]};
- f.p.readSnapshot.mockResolvedValue({obj:{sessionData:{meta:{backgroundRounds:[round,{...round,rootId:'msg_other',phase:'working'}]}}}});
- f.p.client={finishUncheckpointedPrompt:jest.fn(async()=>{}),settleNativePromptChanges:jest.fn()};
- await f.p.prepareUndoCheckpoints('ses_A');
- expect(f.p.client.finishUncheckpointedPrompt).toHaveBeenCalledWith(expect.objectContaining({rootId:'msg_root'}),['a.py'],'msg_final');
- expect(f.p.client.finishUncheckpointedPrompt).toHaveBeenCalledTimes(1);expect(f.p.client.settleNativePromptChanges).not.toHaveBeenCalled();
-});

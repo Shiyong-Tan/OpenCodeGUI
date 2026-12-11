@@ -734,19 +734,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         if(reused&&saved?.settlementPending&&saved.collectionState!=='collecting')await this.client.finishUncheckpointedPrompt?.(scope,saved.files,replyId);
         return reused;
     }
-    private async prepareUndoCheckpoints(sessionId:string):Promise<void>{
-        const snapshot=(await this.readSnapshot(sessionId))?.obj;
-        const rounds=snapshot?.sessionData?.meta?.backgroundRounds;
-        if(!Array.isArray(rounds))return;
-        const records=await this.readChangeLists(sessionId);
-        for(const raw of rounds){
-            let round:BackgroundRound;try{round=parseBackgroundRound(raw);}catch{continue;}
-            if(round.sessionId!==sessionId||!['complete','failed'].includes(round.phase))continue;
-            const record=records.find(r=>r.id===`system:changeList:prompt:${round.rootId}`);
-            if(collectedPromptRecord(record,round,round.replyId)&&record?.settlementPending&&record.collectionState!=='collecting')
-                await this.client.finishUncheckpointedPrompt(round,record.files,round.replyId);
-        }
-    }
     private async settleBackgroundPromptChanges(scope:BackgroundScope&{replyId?:string}):Promise<boolean>{
         const visible=async()=>{
             const snapshot=await this.readSnapshot(scope.sessionId),data=snapshot?.obj?.sessionData;
@@ -4679,13 +4666,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         headCommit: string
     ): Promise<Record<string, { additions: number | null; deletions: number | null }>> {
         if (!baseCommit || !headCommit) return {};
-        const diffResult = await runGit(repo, ['diff', '--numstat', `${baseCommit}..${headCommit}`]);
+        const diffResult = await runGit(repo, ['diff', '--numstat', '--no-renames', '-z', `${baseCommit}..${headCommit}`]);
         if (diffResult.code !== 0) {
             this.uiDebugChannel.appendLine(`[EXT][INTERNAL_DIFF_STATS] failed base=${baseCommit} head=${headCommit}`);
             return {};
         }
         const stats: Record<string, { additions: number | null; deletions: number | null }> = {};
-        const lines = (diffResult.stdout || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        const lines = (diffResult.stdout || '').split(/\0|\r?\n/).filter(Boolean);
         for (const line of lines) {
             const parts = line.split('\t');
             if (parts.length < 3) continue;
@@ -4875,7 +4862,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=private-task-metadata-v33`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=private-task-metadata-v34-reported-checkpoints`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -5332,7 +5319,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             consumeDraft: (clientMessageId) => this.consumeDraft(clientMessageId),
         });
         this.undoCommandHandler = createUndoCommandHandler({
-            prepareUndoCheckpoints:sessionId=>this.prepareUndoCheckpoints(sessionId),
             client: {
                 discardRevertedSegment: (sessionId) =>
                     this.client.discardRevertedSegment(sessionId),

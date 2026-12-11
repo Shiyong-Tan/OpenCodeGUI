@@ -1,3 +1,4 @@
+jest.mock('../changes/GitIgnoreFilter',()=>({filterWorkspaceGitFiles:jest.fn(async(_root:string,files:string[])=>files)}));
 jest.mock('vscode',()=>({workspace:{getConfiguration:()=>({get:(_k:string,d:unknown)=>d})},window:{createOutputChannel:()=>({appendLine(){},dispose(){}})}}),{virtual:true});
 import { OpenCodeClient } from '../OpenCodeClient';
 import { message } from '../transport/protocol/V2Codec';
@@ -6,23 +7,25 @@ function deferred(){let resolve:()=>void=()=>{};const promise=new Promise<void>(
 function fixture(){
  const client=new OpenCodeClient() as any,scope={sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA'};
  const rows=['msg_A','msg_anchorA','msg_finalA'].map((id,i)=>message({id,type:i?'assistant':'user',time:{created:100},content:[]},scope.sessionId));
- const admit=jest.fn(async()=>{}),commit=jest.fn(async()=>({commitHash:'head_A',baseCommit:'base_A'}));
+ const admit=jest.fn(async()=>{}),commit=jest.fn(async()=>({commitHash:'head_A',baseCommit:'base_A',touchedFiles:['a.py']}));
  const native={transport:{connection:{directory:'D:/workspace'}},sessions:{admit,getSession:async()=>({location:{directory:'D:/workspace'}})},controls:{active:async()=>({}),changedFiles:async()=>['a.py'],selectAgent:async()=>{}}};
  client.workspaceRoot='D:/workspace';client.protocolBinding={native,generation:7,isCurrent:()=>true};
  client.ensureServer=async()=>{};client.waitForTurnCompletionFinal=async()=>{};client.handleClassifiedServerEvent=()=>{};
  client.gitUndoAvailable=true;client.isSessionUndoEnabled=()=>true;
- client.gitUndo={markPromptChangesPending:async()=>{},mergePromptFileConflicts:async()=>[],commitPromptChanges:commit,ensureBaselineReady:jest.fn(async()=>({ok:true})),ensureBaselineForTurn:jest.fn(async()=>({ok:true}))};
+ client.gitUndo={markPromptChangesPending:async()=>{},mergePromptFileConflicts:async()=>[],commitReportedPromptChanges:commit,ensureBaselineReady:jest.fn(async()=>({ok:true})),ensureBaselineForTurn:jest.fn(async()=>({ok:true}))};
  client.buildValidatedAuthoritativeChangeSpecs=async()=>[{type:'update',path:'a.py'}];
- client.backgroundReader.changeProof=()=>({records:rows,owners:new Map(rows.map(r=>[r.id,'msg_A'])),children:[]});
+ const proof={records:rows,owners:new Map(rows.map(r=>[r.id,'msg_A'])),children:[],taskIds:new Set(['msg_A']),reports:[{messageId:'msg_finalA',at:140,report:{version:1,sessionId:'ses_A',taskId:'msg_A',added:['a.py'],modified:[],deleted:[]}}]};
+ client.backgroundReader.changeProof=()=>proof;
  client.readBackgroundRounds=jest.fn(async()=>[]);
  client.turnStateBySession.set('ses_B',{});
- return {client,scope,admit,commit};
+ return {client,scope,admit,commit,proof};
 }
 async function bounded<T>(work:Promise<T>):Promise<T|'blocked'>{let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([work,new Promise<'blocked'>(r=>timer=setTimeout(()=>r('blocked'),400))]);}finally{if(timer)clearTimeout(timer);}}
 
 test.each(['chat','append','baseline'])('%s is admitted while an old prompt is still reading file evidence',async kind=>{
  const f=fixture(),gate=deferred(),entered=deferred();
- f.client.readBackgroundRounds=async()=>{entered.resolve();await gate.promise;return [];};
+ f.client.backgroundReader.changeProof=()=>undefined;
+ f.client.readBackgroundRounds=async()=>{entered.resolve();await gate.promise;f.client.backgroundReader.changeProof=()=>f.proof;return [];};
  const old=f.client.settleNativePromptChanges(f.scope,'msg_finalA');await entered.promise;
  try{
   if(kind==='chat')expect(await bounded(f.client.chat('new task',{sessionId:'ses_B'}))).not.toBe('blocked');
@@ -34,12 +37,12 @@ test.each(['chat','append','baseline'])('%s is admitted while an old prompt is s
   }
   if(kind!=='baseline')expect(f.admit).toHaveBeenCalledTimes(1);
  }finally{gate.resolve();await old;}
- expect(f.commit).not.toHaveBeenCalled(); // The admission invalidated that preparation.
+ expect(f.commit).toHaveBeenCalledTimes(1); // Immutable report ownership survives another admission.
 });
 
 test.each([false,true])('only the actual Git write holds admission; cancellation=%s is rechecked after waiting',async cancel=>{
  const f=fixture(),gate=deferred(),entered=deferred();
- f.commit.mockImplementation(async()=>{entered.resolve();await gate.promise;return {commitHash:'head_A',baseCommit:'base_A'};});
+ f.commit.mockImplementation(async()=>{entered.resolve();await gate.promise;return {commitHash:'head_A',baseCommit:'base_A',touchedFiles:['a.py']};});
  const old=f.client.settleNativePromptChanges(f.scope,'msg_finalA');await entered.promise;
  const current=f.client.chat('new task',{sessionId:'ses_B'});const result=current.then(()=> 'submitted',()=> 'cancelled');
  try{
@@ -58,23 +61,18 @@ test('an append rechecks eligibility after a real Git write rather than binding 
  const f=fixture(),gate=deferred(),entered=deferred();let eligible=true;
  f.client.canAppendToCurrentTurn=()=>eligible;
  const pending={clientMessageId:'local_B'};f.client.appendTurnStateBySession.set('ses_B',{pending:[pending],appendUserMsgIds:new Set()});
- f.commit.mockImplementation(async()=>{entered.resolve();await gate.promise;return {commitHash:'head_A',baseCommit:'base_A'};});
+ f.commit.mockImplementation(async()=>{entered.resolve();await gate.promise;return {commitHash:'head_A',baseCommit:'base_A',touchedFiles:['a.py']};});
  const old=f.client.settleNativePromptChanges(f.scope,'msg_finalA');await entered.promise;
  const append=f.client.appendPrompt('ses_B','extra',{clientMessageId:'local_B'});const result=expect(append).rejects.toThrow('no longer');
  await Promise.resolve();eligible=false;gate.resolve();await old;await result;expect(f.admit).not.toHaveBeenCalled();expect(pending).not.toHaveProperty('serverMsgId');
 });
 
 
-test('a slow reused-child file transcript cannot hold admission for another prompt',async()=>{
- const f=fixture(),gate=deferred(),entered=deferred(),proof=f.client.backgroundReader.changeProof();
- f.client.backgroundReader.changeProof=()=>({...proof,children:[{childId:'ses_child',rootId:'msg_A',ambiguous:false,fresh:true}]});
- const backend=f.client.protocolBinding.native;
- backend.sessions.getSession=async()=>({parentId:'ses_A',location:{directory:'D:/workspace'}});
- backend.sessions.messages=async()=>{entered.resolve();await gate.promise;return {items:[message({id:'msg_childInput',type:'user',time:{created:100}},'ses_child')]};};
- const settlement=f.client.settleNativePromptChanges(f.scope,'msg_finalA');await entered.promise;
- try{expect(await bounded(f.client.chat('another prompt',{sessionId:'ses_B'}))).not.toBe('blocked');}
- finally{gate.resolve();await settlement;}
- expect(f.commit).not.toHaveBeenCalled();
+test('reused-child transcripts are not part of report checkpoint preparation',async()=>{
+ const f=fixture(),backend=f.client.protocolBinding.native;
+ backend.sessions.messages=jest.fn(async()=>{throw Error('must not read child');});
+ expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({commitHead:'head_A'});
+ expect(backend.sessions.messages).not.toHaveBeenCalled();
 });
 
 test.each(['accepted','rejected','ambiguous'])('foreground append records its original root before native delivery: %s',async outcome=>{

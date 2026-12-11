@@ -5,7 +5,7 @@ turn stays sealed; its background result is a projection addressed by the exact
 `(sessionId, rootUserMessageId, anchorAssistantMessageId)` tuple. A visible bubble,
 latest prompt or elapsed time never establishes ownership. Private task declarations
 can resolve eligible presentation ancestry when native links are ambiguous, without
-establishing native causality or file ownership. Semantic inference is removed.
+establishing native tool causality. Registered main reports define file checkpoint paths. Semantic inference is removed.
 
 ## Authorities and boundaries
 
@@ -23,9 +23,8 @@ establishing native causality or file ownership. Semantic inference is removed.
 Live history and background readers share the native tool-frame and pending-child
 follow-up predicates. A confirmed follow-up into a pending child retains its
 original result owner; a new cross-root dispatch without that evidence remains
-uncertain. The background reader validates child ancestry and retains file claims
-from other known prompts, so requesting one bubble cannot make a shared file
-appear exclusively owned by that bubble.
+uncertain. The background reader validates child ancestry for message routing. File checkpoint
+collection does not traverse child histories or infer exclusive file ownership.
 
 See [staged association](staged-message-association.md) for cross-task notification
 ambiguity, private task declarations, abstention and file-proof exclusions.
@@ -47,7 +46,7 @@ at that terminal boundary and never publishes intermediate previews.
 ```text
 native final proof -> atomic snapshot acceptance -> Webview result projection
                   -> atomic collection admission (scope + terminal reply ID)
-                  -> collect reported paths and owned mutation-tool paths once
+                  -> read the registered main file report once
                   -> Git ignore filter -> one safe commit attempt -> one file card
 ```
 
@@ -62,23 +61,33 @@ remain; the UI does not promise an automatic later checkpoint. A crash after dur
 admission cannot silently start a second scan. Final response delivery retries remain
 independent and never call this collector again.
 
-The latest registered same-session/task main file report owns the displayed list.
-Its normalized paths need no snapshot/diff corroboration or complete child history.
-An explicit empty report stays empty. When no main report exists, scoped child
-reports and completed mutation tools provide the fallback. Workspace-wide diff
-queries are no longer used to generate or verify these paths. The user's real Git
-index and ignore rules filter candidates before publication and commit; tracked
-ignored/deleted files retain normal Git semantics. Internal-repository filtering
-is the fallback for workspaces without their own Git.
+The latest registered same-session/task main file report defines both the displayed
+list and commit scope. Paths are normalized to the workspace, Git-ignore filtered,
+and checked once for actual changes. There is no child transcript walk, tool-call
+ownership proof, shared-file overlap analysis or global changed-file fallback.
+An explicit empty report creates a no-change checkpoint so message-only Undo cannot
+borrow an earlier task's commit; a missing report stays unavailable, never guessed.
 
-Undo remains a separate proof concern: completed mutation tools and verified child
-admission ranges establish exclusive rollback candidates. Report-only paths stay
-excluded from automatic Undo. A busy workspace or unavailable child proof cannot
-erase a valid main report. Prompt-owned file cards use normal link colors, including
-old persisted cards; safety metadata still prevents misleading prompt diffs and
-line statistics, and supplies the English exclusion confirmation on Undo. Approval
-does not override excluded-file or conflict protections. Real checkpoint validation
-and file restoration remain owned by GitUndoEngine.
+The report's immutable task identity may use the accepted cached parent proof.
+Only a missing root/reply binding requires a parent read (for example after reload).
+Checkpoint preparation does not wait for other tasks to finish. Repository writes
+serialize briefly with prompt admission; another prompt does not invalidate an
+already accepted report or block on earlier history scans.
+
+GitUndoEngine stages only those changed paths, commits and binds root/anchor/final
+IDs plus the actual parent commit in one repository transaction. The same map write
+clears this task's old pending/unverified markers. New entries use
+`reported-sequential`; old maps retain their existing compatibility behavior.
+
+Undo uses checkpoint order, not independent file ownership. A selected range may
+include multiple later checkpoints. If a newer active checkpoint lies outside that
+message range, Undo is rejected immediately with an explicit newest-first/range
+instruction; it cannot silently erase another task. The map records only which
+commits were reverted. Restore uses the saved target and source commits and clears
+those receipt flags on success, including after reload. Actual workspace-idle,
+file-content conflict and verified-restoration checks remain in force. There is no
+Undo-time scan of old background tasks and no inferred per-file exclusion for new
+reported checkpoints.
 
 `BackgroundProjectionDelivery` separately delivers already-persisted terminal
 receipts to the Webview. An acknowledgment must match session, root, anchor, reply
@@ -296,14 +305,8 @@ the owner; a review cannot steal another task's continuation. Bounded history
 reads continue until the original review root is present. Explicit cancelled append
 receipts are excluded from pending-input ownership after reload.
 
-Declared native child follow-ups may clear the file-only declaration fence when
-both ends agree: a completed subagent call confirms the requested child and carries
-the registered parent session/task ID, and exactly one child input inside the
-native admission window carries the identical private declaration. Child history
-retains only that validated declaration, not the raw internal prompt. Missing or
-conflicting markers, failed calls, ambiguous windows and extra unaccounted inputs
-remain unverified. This does not alter result ownership or grant exclusive Undo
-when multiple prompts share a busy child turn.
+Native child declarations still support message association. They are not a second
+file checkpoint authority and do not gate a registered main file report.
 
 The file-row dot projects checkpoint state without changing ownership: green needs
 both bound commit/base IDs, no pending settlement and no per-file shared/unverified
@@ -332,7 +335,7 @@ Dialog focus trapping stays local; explicit Undo/Restore navigation keeps its
 existing behavior. No periodic scroll reset or global overflow clipping is added.
 
 A pending marker is scoped to its message range, not evidence of present native
-activity. For prompt-owned selective Undo, unrelated old/orphan markers do not
+activity. For legacy prompt-owned selective Undo, unrelated old/orphan markers do not
 block an independently bound checkpoint; selecting the unresolved range remains
 blocked. Legacy non-prompt checkpoints retain the global fence. The native client
 checks actual workspace activity, refuses unknown service state and serializes Undo
@@ -341,12 +344,5 @@ remain intact. No orphan history or Git map is deleted to make Undo succeed.
 
 Restore uses the same native workspace-idle and admission gate as Undo. Prompt-owned
 restore ranges consult pending/unknown fences for their bound messages; unrelated
-orphan markers are not workspace liveness evidence. Actual shared-path exclusions
-and file-content conflict checks still apply, including on forced restoration.
-
-Child file proof retains a contiguous, one-to-one admission prefix if a later
-follow-up cannot be verified. Only completed mutations strictly before the first
-unmatched child input keep that prefix provenance. Mutations crossing the boundary
-or following it remain unknown and fence affected earlier paths; read-only suffixes
-cannot erase an already proven mutation. No text similarity or latest-prompt fallback
-is used, and the original child admission matcher remains strict.
+orphan markers are not workspace liveness evidence. Legacy shared-path exclusions still apply to legacy maps. New reported checkpoints
+use checkpoint order and content conflicts instead of per-file proof exclusions.

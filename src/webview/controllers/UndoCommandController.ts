@@ -52,7 +52,6 @@ export interface UndoCommandHost {
     getCurrentSessionId(): string | undefined;
     isGitUndoEnabled(): boolean;
     isUndoBaselineReady(): boolean;
-    prepareUndoCheckpoints?(sessionId:string):Promise<void>;
     resolveUndoMessageId(messageId: string): string;
     getUndoSegmentState(sessionId: string, noticeKey: string): SegmentState | undefined;
     setUndoSegmentState(
@@ -346,7 +345,6 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                                 rangeEndIndex: undoRange.endIndex
                             }))
                             : [];
-                        await host.prepareUndoCheckpoints?.(ownerSessionId);
                         const result = await host.client.undoFromMessage(resolvedMessageId, {
                             excludedMessageIds: invalidMessageIds,
                             sessionId: ownerSessionId,
@@ -356,6 +354,9 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                         const currentSegment = host.client.getRevertedSegment(ownerSessionId);
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_RESULT] applied=${result.applied} conflicts=${result.conflicts.length} touched=${result.touchedFiles.length} reason=${result.reason || 'null'} segmentStart=${currentSegment?.startMessageId || 'null'} segmentEnd=${currentSegment?.endMessageId || 'null'}`);
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_DONE] applied=${result.applied} conflicts=${result.conflicts.length} sessionId=${ownerSessionId}`);
+                        if(!result.applied&&result.reason==='newer-checkpoint-outside-range'){
+                            rejectUndo(activeWebview,ownerSessionId,operationId,'There is a newer Git checkpoint outside this Undo range. Undo that checkpoint first, or select a range containing both tasks.');break;
+                        }
                         if(!result.applied&&['background-prompt-changes-pending','shared-prompt-file-ownership','prompt-checkpoint-unavailable'].includes(result.reason||'')){
                             const text=result.reason==='background-prompt-changes-pending'
                                 ? 'Undo is unavailable while workspace file changes remain unsettled. A safe checkpoint is required.'

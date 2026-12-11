@@ -1,5 +1,14 @@
 # Git Undo/Restore Workflow (Internal Bare Repo)
 
+New V2 tasks use the registered main file report: normalize paths, filter Git ignore,
+stage actual changes, then commit and bind root/anchor/final IDs plus the parent
+checkpoint in one repository-locked operation. No child file attribution analysis
+runs. New entries use `reported-sequential`: Undo processes the selected checkpoint
+range, refusing to overwrite a newer active checkpoint outside that range. Restore
+reapplies the saved checkpoint and clears only the restored Undo receipt flags.
+The detailed legacy workflow below remains for existing maps and V1 compatibility.
+
+
 This document defines the internal Git-based undo/restore workflow used by OpenCode. It replaces the snapshot engine and uses a dedicated bare Git repository with a work-tree pointing to the workspace root. No user .git is touched.
 
 ## Goals

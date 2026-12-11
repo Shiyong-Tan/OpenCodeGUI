@@ -26,7 +26,6 @@ import { GitUndoEngine } from '../undo/GitUndoEngine';
 import * as gitRunner from '../undo/GitRunner';
 import { V2Backend } from '../transport/protocol/V2Backend';
 import { V2Transport } from '../transport/protocol/V2Transport';
-import {readPromptFileClaims} from '../background/NativePromptChanges';
 import {message as nativeMessage} from '../transport/protocol/V2Codec';
 
 test('a sequential reused-child file is independently reversible only with a prior timely checkpoint',async()=>{
@@ -47,10 +46,9 @@ test('a sequential reused-child file is independently reversible only with a pri
         getSession:async()=>({parentId:'ses_reused',location:{directory:root}}),
         messages:async()=>({items:[row('msg_inputA','user',start-500),mutation('msg_writeA',start-490),row('msg_idleA','idle',start-400),row('msg_inputB','user',start+1),mutation('msg_writeB',start+10),row('msg_idleB','idle',start+100)]}),
     }} as unknown as V2Backend;
-    const claims=await readPromptFileClaims(backend,'ses_reused',{records:[],owners:new Map(),children:[
-        {childId:'ses_child',rootId:'msg_A',fresh:true,ambiguous:false,startedAt:start-501,completedAt:start-499},
-        {childId:'ses_child',rootId:'msg_B',fresh:false,ambiguous:false,startedAt:start,completedAt:start+2},
-    ]},files=>files);
+    // Legacy maps retain their persisted conflict receipts; new tasks do not reconstruct them.
+    const claims=[{rootId:'msg_A',files:['viewer.py'],shared:[],supersededFiles:['viewer.py']},
+        {rootId:'msg_B',files:['viewer.py'],shared:[],predecessors:{'viewer.py':[{rootId:'msg_A',before:start+1}]}}];
     expect(await engine.mergePromptFileConflicts('ses_reused','msg_B',claims)).toEqual([]);
     await fs.promises.writeFile(file,'colour and acceleration\n');
     await engine.commitPromptChanges('ses_reused','msg_B','msg_anchorB',[{type:'update',path:'viewer.py'}],[]);

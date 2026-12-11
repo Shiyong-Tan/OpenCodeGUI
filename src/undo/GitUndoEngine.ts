@@ -393,8 +393,9 @@ export class GitUndoEngine {
         tmpKey: string | undefined,
         assistantMsgId: string | undefined,
         changes: FileChangeSpec[],
-        messageIndex?: number
-    ): Promise<{ commitHash?: string; touchedFiles: string[] }>
+        messageIndex?: number,
+        reportBinding?: { messageIds: string[] }
+    ): Promise<{ commitHash?: string; baseCommit?: string; touchedFiles: string[] }>
     {
         if (!this.isEnabled()) {
             this.logger(`commit.skip | reason=git-disabled sessionId=${sessionId}`);
@@ -444,7 +445,7 @@ export class GitUndoEngine {
             for (const trace of normalizationTrace) {
                 this.logger(`commit.trace.path | sessionId=${sessionId} ${trace}`);
             }
-            if (!touchedFiles.length) {
+            if (!touchedFiles.length && !reportBinding) {
                 this.logger(`commit.noop | reason=no-touched-files sessionId=${sessionId}`);
                 return { touchedFiles };
             }
@@ -469,16 +470,16 @@ export class GitUndoEngine {
                 }
             }
 
-            const staged = await runGit(repo, ['diff', '--cached', '--name-only']);
+            const staged = await runGit(repo, ['diff', '--cached', '--name-only', '--no-renames', '-z']);
             if(staged.code!==0)throw Error(`Git staged diff failed: ${staged.stderr}`);
-            const stagedList = staged.stdout.trim();
-            if (!stagedList) {
+            const stagedList = staged.stdout;
+            if (!stagedList && !reportBinding) {
                 this.logger(`commit.noop | reason=empty-staged sessionId=${sessionId}`);
                 return { touchedFiles };
             }
 
             const commitMsg = `opencode: ${turnKey} ${Date.now()}`;
-            const commitResult = await runGit(repo, ['commit', '-m', commitMsg], { commitIdentity: true });
+            const commitResult = await runGit(repo, ['commit', ...(reportBinding ? ['--allow-empty'] : []), '-m', commitMsg], { commitIdentity: true });
             if (commitResult.code !== 0) {
                 this.logger(`commit.fail | sessionId=${sessionId} err=${commitResult.stderr.trim()}`);
                 return { touchedFiles };
@@ -491,7 +492,8 @@ export class GitUndoEngine {
                 assistantMsgId,
                 messageIndex,
                 commitHash,
-                touchedFiles,
+                touchedFiles: reportBinding ? stagedList.split(/\0|\r?\n/).filter(Boolean) : touchedFiles,
+                ...(reportBinding ? {promptOwned: true, undoPolicy: 'reported-sequential' as const} : {}),
                 opType: normalizedChanges.length > 1 ? 'multi' : (normalizedChanges[0]?.type === 'rename' ? 'rename' : (normalizedChanges[0]?.type || 'update')),
                 timestamp: Date.now()
             };
@@ -503,10 +505,27 @@ export class GitUndoEngine {
                     updated.tmpToBaseCommit[tmpKey] = messageBaseCommit;
                 }
             }
+            if (reportBinding) {
+                const baseCommit = await this.getCommitParent(repo, commitHash);
+                if (!baseCommit) throw Error('Reported checkpoint base unavailable');
+                for (const id of reportBinding.messageIds) {
+                    updated.msgToCommit[id] = commitHash;
+                    updated.msgToBaseCommit[id] = baseCommit;
+                    if (updated.blockedUndo) delete updated.blockedUndo[id];
+                }
+                updated.pendingPromptChanges = (updated.pendingPromptChanges || []).filter(id => !reportBinding.messageIds.includes(id));
+                updated.uncheckpointedPromptChanges = (updated.uncheckpointedPromptChanges || []).filter(id => !reportBinding.messageIds.includes(id));
+            }
             await this.mapStore.saveSessionMap(sessionId, updated);
-            this.logger(`commit.ok | sessionId=${sessionId} commitHash=${commitHash} files=${touchedFiles.length}`);
-            return { commitHash, touchedFiles };
+            this.logger(`commit.ok | sessionId=${sessionId} commitHash=${commitHash} files=${entry.touchedFiles.length}`);
+            return { commitHash, baseCommit: reportBinding ? updated.msgToBaseCommit[turnKey] : undefined, touchedFiles: entry.touchedFiles };
         });
+    }
+
+    public async commitReportedPromptChanges(sessionId:string,rootId:string,anchorId:string,changes:FileChangeSpec[],aliases:string[]=[]) {
+        const result=await this.commitFileChanges(sessionId,rootId,undefined,anchorId,changes,undefined,{messageIds:unique([rootId,anchorId,...aliases])});
+        if(!result.commitHash||!result.baseCommit)throw Error('Reported prompt checkpoint was not committed and bound');
+        return result;
     }
 
     /** Sealed background work has an explicit prompt owner, independent of the live turn. */
@@ -874,9 +893,9 @@ export class GitUndoEngine {
     }
 
     private async computeFileSet(repo: GitRepoRef, targetCommit: string, headCommit: string, touchedUnion: string[]): Promise<string[]> {
-        const diffResult = await runGit(repo, ['diff', '--name-only', `${targetCommit}..${headCommit}`]);
+        const diffResult = await runGit(repo, ['diff', '--name-only', '--no-renames', '-z', `${targetCommit}..${headCommit}`]);
         const diffPaths = diffResult.stdout
-            .split('\n')
+            .split(/\0|\r?\n/)
             .map((line) => line.trim())
             .filter((line) => Boolean(line));
         const fileSet = unique([...diffPaths, ...touchedUnion]);
@@ -1014,16 +1033,19 @@ export class GitUndoEngine {
         const repo = await this.repoManager.resolveRepo(sessionId, restoreCommit);
         return this.lockManager.withRepoLock(repo, this.logger, async () => {
             this.logger(`forceRestore.start | sessionId=${sessionId} restoreCommit=${restoreCommit} fileSet=${fileSet.length}`);
+            const map=await this.mapStore.loadSessionMap(sessionId,repo.repoId);
             if (!fileSet.length) {
+                const restored=ownershipCommits?.length?ownershipCommits:[restoreCommit];
+                await this.mapStore.saveSessionMap(sessionId,{...map,revertedCommitHashes:(map.revertedCommitHashes||[]).filter(c=>!restored.includes(c))});
                 return { conflicts: [], touchedFiles: [], applied: true };
             }
-            const map=await this.mapStore.loadSessionMap(sessionId,repo.repoId);
             const ownershipConflicts=this.promptRestoreConflicts(map,fileSet,ownershipCommits?.length?ownershipCommits:[restoreCommit]);if(ownershipConflicts.length)return {conflicts:ownershipConflicts,touchedFiles:[],applied:false};
             const applied = await this.applyCheckoutToCommit(repo, restoreCommit, fileSet);
             this.logger(`forceRestore.apply | sessionId=${sessionId} deleted=${applied.deleted.length} checkedOut=${applied.checkedOut.length}`);
             const promptOwned=map.entries.some(e=>e.promptOwned&&e.touchedFiles.some(f=>fileSet.includes(f)));
             const actual=promptOwned?await this.checkpointPromptWorkspace(repo,fileSet):restoreCommit;
-            const updated = { ...map, currentBaseCommit: actual,...(promptOwned?{headCommit:actual}:{}) };
+            const restoredCommits=ownershipCommits?.length?ownershipCommits:[restoreCommit];
+            const updated = { ...map, revertedCommitHashes:(map.revertedCommitHashes||[]).filter(c=>!restoredCommits.includes(c)), currentBaseCommit: actual,...(promptOwned?{headCommit:actual}:{}) };
             await this.mapStore.saveSessionMap(sessionId, updated);
             return { conflicts: [], touchedFiles: [...applied.checkedOut, ...applied.deleted], applied: true };
         });
@@ -1164,6 +1186,14 @@ export class GitUndoEngine {
                 this.logger(`undo.target.no-parent | sessionId=${sessionId} startCommit=${startCommit}`);
             }
             const orderedCommits = this.getOrderedCommitsForMessages(map, messageIds, startCommit);
+            const sequential = map.entries.some(e => e.undoPolicy === 'reported-sequential' && orderedCommits.includes(e.commitHash));
+            if (sequential) {
+                const firstIndex = map.entries.findIndex(e => orderedCommits.includes(e.commitHash));
+                if (map.entries.slice(firstIndex).some(e => !orderedCommits.includes(e.commitHash) && !map.revertedCommitHashes?.includes(e.commitHash))) {
+                    return {conflicts:[],touchedFiles:[],applied:false,reason:'newer-checkpoint-outside-range'};
+                }
+            }
+            const revertedCommitHashes = unique([...(map.revertedCommitHashes || []), ...orderedCommits]);
             const firstCommit = orderedCommits[0] || startCommit;
             const promptOwned=map.entries.some(e=>e.promptOwned&&orderedCommits.includes(e.commitHash));
             if(!promptOwned&&map.pendingPromptChanges?.length)return {conflicts:[],touchedFiles:[],applied:false,reason:'background-prompt-changes-pending'};
@@ -1172,7 +1202,8 @@ export class GitUndoEngine {
             const fileSet = await this.computeFileSet(repo, targetCommit, firstCommit, touchedUnion);
             this.logger(`fileSet.beforeApply | size=${fileSet.length}`);
             if (!fileSet.length) {
-                return { conflicts: [], touchedFiles: [], applied: true, reason: 'no-file-set', startCommit, startCommits: [startCommit], restoreCommit: preUndoBaseCommit, undoTargetCommit: targetCommit, fileSet };
+                if (sequential) await this.mapStore.saveSessionMap(sessionId,{...map,revertedCommitHashes});
+                return { conflicts: [], touchedFiles: [], applied: true, reason: 'no-file-set', startCommit, startCommits: orderedCommits, restoreCommit: preUndoBaseCommit, undoTargetCommit: targetCommit, fileSet };
             }
             const conflicts = force ? [] : await this.ensureWorkspaceMatchesCommit(repo, baseCommit, fileSet);
             this.logger(`precheck | commit=${baseCommit} fileSet=${fileSet.length} conflicts=${conflicts.length}`);
@@ -1186,7 +1217,7 @@ export class GitUndoEngine {
             // A/B may finish in the reverse order of their bubbles. Keep an
             // aggregate checkpoint of the actual workspace after selective Undo.
             const actualTarget=promptOwned?await this.checkpointPromptWorkspace(repo,fileSet):targetCommit;
-            const updated = { ...map, currentBaseCommit: actualTarget,...(promptOwned?{headCommit:actualTarget}:{}) };
+            const updated = { ...map, revertedCommitHashes, currentBaseCommit: actualTarget,...(promptOwned?{headCommit:actualTarget}:{}) };
             await this.mapStore.saveSessionMap(sessionId, updated);
             return {
                 conflicts: applyResult.conflicts,
@@ -1194,7 +1225,7 @@ export class GitUndoEngine {
                 applied: true,
                 reason: 'ok',
                 startCommit,
-                startCommits: [startCommit],
+                startCommits: orderedCommits,
                 restoreCommit: preUndoBaseCommit,
                 undoTargetCommit: actualTarget,
                 fileSet
@@ -1213,6 +1244,7 @@ export class GitUndoEngine {
         const ownedEntries = map.entries.filter(e => e.promptOwned && commits.includes(e.commitHash));
         const scoped = commits.length > 0 && commits.every(commit => ownedEntries.some(e => e.commitHash === commit)) &&
             files.every(file => ownedEntries.some(e => e.touchedFiles.includes(file)));
+        if (scoped && ownedEntries.every(e => e.undoPolicy === 'reported-sequential')) return [];
         const belongs = (id: string) => commits.includes(map.msgToCommit[id]) ||
             map.entries.some(e => commits.includes(e.commitHash) && (e.turnKey === id || e.assistantMsgId === id));
         const pending = map.pendingPromptChanges?.some(id => !scoped || belongs(id));
@@ -1230,10 +1262,12 @@ export class GitUndoEngine {
         const repo = await this.repoManager.resolveRepo(sessionId, restoreCommit);
         return this.lockManager.withRepoLock(repo, this.logger, async () => {
             this.logger(`restore.start | sessionId=${sessionId} restoreCommit=${restoreCommit} fileSet=${fileSet.length}`);
+            const map=await this.mapStore.loadSessionMap(sessionId,repo.repoId);
             if (!fileSet.length) {
+                const restored=ownershipCommits?.length?ownershipCommits:[restoreCommit];
+                await this.mapStore.saveSessionMap(sessionId,{...map,revertedCommitHashes:(map.revertedCommitHashes||[]).filter(c=>!restored.includes(c))});
                 return { conflicts: [], touchedFiles: [], applied: true };
             }
-            const map=await this.mapStore.loadSessionMap(sessionId,repo.repoId);
             const ownershipConflicts=this.promptRestoreConflicts(map,fileSet,ownershipCommits?.length?ownershipCommits:[restoreCommit]);if(ownershipConflicts.length)return {conflicts:ownershipConflicts,touchedFiles:[],applied:false};
             const conflicts = await this.ensureWorkspaceMatchesCommit(repo, undoTargetCommit, fileSet);
             this.logger(`precheck | commit=${undoTargetCommit} fileSet=${fileSet.length} conflicts=${conflicts.length}`);
@@ -1244,7 +1278,8 @@ export class GitUndoEngine {
             this.logger(`restore.apply | sessionId=${sessionId} deleted=${applied.deleted.length} checkedOut=${applied.checkedOut.length}`);
             const promptOwned=map.entries.some(e=>e.promptOwned&&e.touchedFiles.some(f=>fileSet.includes(f)));
             const actual=promptOwned?await this.checkpointPromptWorkspace(repo,fileSet):restoreCommit;
-            const updated = { ...map, currentBaseCommit: actual,...(promptOwned?{headCommit:actual}:{}) };
+            const restoredCommits=ownershipCommits?.length?ownershipCommits:[restoreCommit];
+            const updated = { ...map, revertedCommitHashes:(map.revertedCommitHashes||[]).filter(c=>!restoredCommits.includes(c)), currentBaseCommit: actual,...(promptOwned?{headCommit:actual}:{}) };
             await this.mapStore.saveSessionMap(sessionId, updated);
             return { conflicts: [], touchedFiles: [...applied.checkedOut, ...applied.deleted], applied: true };
         });
@@ -1318,16 +1353,16 @@ export class GitUndoEngine {
             for (const commitHash of effectiveOrderedCommits) {
                 const parentCommit = await this.getCommitParent(repo, commitHash);
                 if (parentCommit) {
-                    const diffResult = await runGit(repo, ['diff', '--name-only', `${parentCommit}..${commitHash}`]);
+                    const diffResult = await runGit(repo, ['diff', '--name-only', '--no-renames', '-z', `${parentCommit}..${commitHash}`]);
                     const paths = diffResult.stdout
-                        .split('\n')
+                        .split(/\0|\r?\n/)
                         .map((line) => line.trim())
                         .filter((line) => Boolean(line));
                     fileSet.push(...paths);
                 } else {
-                    const diffResult = await runGit(repo, ['diff', '--name-only', commitHash]);
+                    const diffResult = await runGit(repo, ['diff', '--name-only', '--no-renames', '-z', commitHash]);
                     const paths = diffResult.stdout
-                        .split('\n')
+                        .split(/\0|\r?\n/)
                         .map((line) => line.trim())
                         .filter((line) => Boolean(line));
                     fileSet.push(...paths);
@@ -1338,6 +1373,7 @@ export class GitUndoEngine {
             this.logger(`restore.trace.files | sessionId=${sessionId} chosenRestoreCommit=${restoreCommit} fileSet=${fileSet.join(',')}`);
             this.logger(`fileSet.beforeApply | size=${fileSet.length}`);
             if (!fileSet.length) {
+                await this.mapStore.saveSessionMap(sessionId,{...map,revertedCommitHashes:(map.revertedCommitHashes||[]).filter(c=>!effectiveOrderedCommits.includes(c))});
                 return { conflicts: [], touchedFiles: [], applied: true };
             }
             const conflicts = force ? [] : await this.ensureWorkspaceMatchesCommit(repo, precheckCommit, fileSet, true);
@@ -1351,7 +1387,7 @@ export class GitUndoEngine {
             }
             const promptOwned=map.entries.some(e=>e.promptOwned&&effectiveOrderedCommits.includes(e.commitHash));
             const actual=promptOwned?await this.checkpointPromptWorkspace(repo,fileSet):restoreCommit;
-            const updated = { ...map, currentBaseCommit: actual,...(promptOwned?{headCommit:actual}:{}) };
+            const updated = { ...map, revertedCommitHashes:(map.revertedCommitHashes||[]).filter(c=>!effectiveOrderedCommits.includes(c)), currentBaseCommit: actual,...(promptOwned?{headCommit:actual}:{}) };
             await this.mapStore.saveSessionMap(sessionId, updated);
             return { conflicts: applyResult.conflicts, touchedFiles: applyResult.touchedFiles, applied: true };
         });

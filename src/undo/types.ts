@@ -32,6 +32,7 @@ export type SessionEntry = {
     opType: 'update' | 'create' | 'delete' | 'rename' | 'multi';
     timestamp: number;
     promptOwned?: boolean;
+    undoPolicy?: 'reported-sequential';
 };
 
 export type ContinuationLifecycleState = 'idle' | 'watching' | 'retry-ready';
@@ -67,6 +68,7 @@ export type SessionMap = {
     blockedUndo?: Record<string,string[]>;
     pendingPromptChanges?: string[];
     uncheckpointedPromptChanges?: string[];
+    revertedCommitHashes?: string[];
 };
 
 export type FileChangeSpec =
