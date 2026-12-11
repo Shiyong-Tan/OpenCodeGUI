@@ -62,7 +62,12 @@ admission cannot silently start a second scan. Final response delivery retries r
 independent and never call this collector again.
 
 The latest registered same-session/task main file report defines both the displayed
-list and commit scope. Paths are normalized to the workspace, Git-ignore filtered,
+list and commit scope. The injected task rule requires every agent to return its
+own and descendant file changes. The main agent must merge all reports, retain the
+original task ID across Append/steer/follow-ups, reconcile net file status and emit
+an explicit empty report for no changes. Confirmed writes from failed/cancelled
+children are included; missing child coverage must be disclosed rather than guessed.
+Paths are normalized to the workspace, Git-ignore filtered,
 and checked once for actual changes. There is no child transcript walk, tool-call
 ownership proof, shared-file overlap analysis or global changed-file fallback.
 An explicit empty report creates a no-change checkpoint so message-only Undo cannot

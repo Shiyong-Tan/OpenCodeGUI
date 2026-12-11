@@ -53,3 +53,18 @@ test('history reload projects public text and child tool prompts without leaking
  expect(JSON.stringify(history.messages)).not.toMatch(/oc-ui|new\.py|Child work/);
  expect((records[0].native as any).metadata.ocUiTask.taskId).toBe('msg_A');
 });
+
+test('delegated task instructions require cumulative complete reports and explicit empty reports',()=>{
+ const first=internalTaskPrompt('Parent work','ses_A','msg_A');
+ expect(first.text).toContain('main agent MUST merge its own changes with ALL child reports');
+ expect(first.text).toContain('failed or cancelled children');
+ expect(first.text).toContain('original task ID across Append, steering and follow-up dispatches');
+ expect(first.text).toContain('using empty arrays when nothing changed');
+ expect(first.text).toContain('disclose incomplete file coverage');
+ expect(first.text).not.toContain('omit the file comment if nothing changed');
+ const delegated=internalTaskPrompt('Child work','ses_A','msg_A');
+ expect(taskFromInput(delegated.text)).toEqual(first.metadata.ocUiTask);
+ expect(stripReplyMetadata(delegated.text)).toBe('Child work');
+ const empty=identity+'\nNo files changed.\n<!-- oc-ui:files='+JSON.stringify({...files,added:[],modified:[],deleted:[]})+' -->';
+ expect(fileReport(empty)).toMatchObject({taskId:'msg_A',added:[],modified:[],deleted:[]});
+});
