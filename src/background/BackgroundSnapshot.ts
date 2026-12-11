@@ -65,7 +65,7 @@ function replyPosition(timeline:string[],messages:SessionMessage[],round:Backgro
     if(nativePosition===undefined)return;
     return nativePosition<nativeTimeline.length?timeline.indexOf(nativeTimeline[nativePosition]):timeline.length;
 }
-export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound):unknown{
+export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound,deferReplyPlacement=false):unknown{
     const round=parseBackgroundRound(value),doc=snapshot as Snapshot|null,data=doc?.sessionData;
     if(!visibleBackgroundAnchor(snapshot,round)||!Array.isArray(data?.messages))return snapshot;
     const timeline=Array.isArray(data.meta?.timelineMessageIds)?data.meta.timelineMessageIds as string[]:data.messages.map(m=>m.id!).filter(Boolean);
@@ -86,10 +86,17 @@ export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound):unk
         if(JSON.stringify(data.segments||[]).includes(JSON.stringify(round.replyId))||
             Array.isArray(data.meta?.segmentBackingMessageIds)&&data.meta.segmentBackingMessageIds.includes(round.replyId))return snapshot;
         const position=replyPosition(timeline,messages,round);
-        if(position===undefined)return snapshot;
-        nextTimeline=[...timeline];nextTimeline.splice(position,0,round.replyId);
-        messages=[...messages,{id:round.replyId,role:'assistant',text:round.text,meta:{isThinking:false,timeCreated:round.createdAt,timeCompleted:round.completedAt,
-            backgroundReply:{anchorId:round.anchorId,rootId:round.rootId},parentID:round.parentId}}];
+        if(position===undefined){
+            // Live publication already passed the durable snapshot owner. A newer
+            // local/native prompt can race that read: project the accepted receipt
+            // on its existing anchor without guessing a new timeline position.
+            const known=timeline.slice(timeline.indexOf(round.rootId)).filter(id=>round.orderedIds.includes(id)).map(id=>round.orderedIds.indexOf(id));
+            if(!deferReplyPlacement||known.some((n,i)=>i>0&&n<=known[i-1]))return snapshot;
+        }else{
+            nextTimeline=[...timeline];nextTimeline.splice(position,0,round.replyId);
+            messages=[...messages,{id:round.replyId,role:'assistant',text:round.text,meta:{isThinking:false,timeCreated:round.createdAt,timeCompleted:round.completedAt,
+                backgroundReply:{anchorId:round.anchorId,rootId:round.rootId},parentID:round.parentId}}];
+        }
     }
     const rounds=[...old.filter(r=>backgroundKey(r)!==backgroundKey(round)),round].slice(-32);
     return {...doc,sessionData:{...data,messages,meta:{...data.meta,timelineMessageIds:nextTimeline,backgroundRounds:rounds}}};
@@ -98,6 +105,6 @@ export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound):unk
 export function preserveBackgroundRounds(previous:unknown,next:unknown):unknown{
     const doc=previous as Snapshot|null;let result=next;
     const rounds=doc?.sessionData?.meta?.backgroundRounds;
-    if(Array.isArray(rounds))for(const round of rounds)try{result=applyBackgroundRound(result,parseBackgroundRound(round));}catch{/* Ignore unproven receipts. */}
+    if(Array.isArray(rounds))for(const round of rounds)try{result=applyBackgroundRound(result,parseBackgroundRound(round),true);}catch{/* Ignore unproven receipts. */}
     return result;
 }

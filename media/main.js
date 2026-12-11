@@ -16000,6 +16000,7 @@ function appendMessageImages(parentEl, message) {
                         upsertMessage(session, item);
                         if (afterId) placeMessageBeforeAnchor(session, item.id, afterId);
                     });
+                    if(message.round.phase==='complete'||message.round.phase==='failed')vscode.postMessage({type:'ui-debug',payload:['background.projection',`sessionId=${sessionId}`,`anchorId=${message.round.anchorId}`,`replyId=${message.round.replyId}`,`accepted=${accepted}`]});
                     if(accepted){if(markAppendItemSeenByAssistantParent(session,message.round.parentId))syncAppendSnapshotMetadata(sessionId,'background-append-seen');const round=message.round,key='background:'+round.anchorId;if(round.phase==='complete'||round.phase==='failed')window.__ocUiPreferences?.history.finish(sessionId,key);else window.__ocUiPreferences?.history.record(sessionId,key,round.replyId,round.text);}
                     if (accepted && sessionId === activeSessionId) {maybeExitAppendInputModeAfterTurnEnd(sessionId,'background-round');scheduleRenderFromState('background-round');}
                 } catch (error) { console.warn('[Background] Invalid round', String(error)); }

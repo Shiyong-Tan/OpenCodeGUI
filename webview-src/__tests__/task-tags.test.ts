@@ -1,4 +1,19 @@
-import {TaskTags,taskLabel} from '../task-tags/model';
+import {TaskTags,taskLabel,acceptsTaskNotice} from '../task-tags/model';
+
+test('completion notices cannot outrun bubble acceptance and stale cached completion yields to the accepted receipt',()=>{
+ const rounds=[{rootId:'msg_A',anchorId:'msg_replyA',phase:'working'}];
+ expect(acceptsTaskNotice(rounds,'msg_A','msg_replyA',true)).toBe(false);
+ expect(acceptsTaskNotice(rounds,'msg_A','msg_foreign',true)).toBe(false);
+ expect(acceptsTaskNotice(rounds,'msg_A','msg_replyA',false)).toBe(true);
+ const model=new TaskTags(undefined);model.start('ses_A','msg_A','msg_replyA','HPC metadata');
+ model.status('ses_A','msg_A','msg_replyA','complete',true);
+ model.reconcile('ses_A','msg_A','msg_replyA','running',false);
+ expect(model.visible('ses_A')[0]).toMatchObject({phase:'running',terminal:false});
+ rounds[0].phase='complete';expect(acceptsTaskNotice(rounds,'msg_A','msg_replyA',true)).toBe(true);
+ model.reconcile('ses_A','msg_A','msg_replyA','complete',true);
+ expect(model.visible('ses_A')[0]).toMatchObject({phase:'complete',terminal:true});
+ expect(acceptsTaskNotice([], 'msg_A','msg_replyA',true)).toBe(true); // Proven foreground-only completion has no background receipt.
+});
 
 test.each([
  ["Let's focus on coalescence case. First, please read the derivation of the drainage model proposed by Chester.", 'coalescence'],

@@ -22,6 +22,25 @@ test('one original bubble keeps background cards while a new foreground prompt a
     expect(anchor.text).toBe('Working in background');expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(false);
 });
 
+test('a published final replaces progress while a newly submitted optimistic prompt is outside its native read',()=>{
+    const f=fixture(),anchor=f.s.messagesById.get(working.anchorId)!;
+    expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(true);
+    const local={id:'local-new',role:'user',text:'Next task'},thinking={id:'tmp:new',role:'assistant',text:'',meta:{isThinking:true}};
+    for(const m of [local,thinking]){f.s.messagesById.set(m.id,m as any);f.s.timeline.push(m.id);}
+    const before=[...f.s.timeline];
+    const final:BackgroundRound={...working,phase:'complete',replyId:'msg_resultA',parentId:'msg_reportA',text:'Tutorial ready',completedAt:350,observedAt:400,
+        version:'b'.repeat(64),orderedIds:[...working.orderedIds,'msg_reportA','msg_resultA'],children:[]};
+    expect(acceptBackgroundRound('ses_A',f.s,final,f.write)).toBe(true);
+    expect(f.s.timeline).toEqual(before); // No guessed position relative to the new command.
+    expect(projectBackgroundMessage(f.s,anchor)).toMatchObject({text:'Tutorial ready',meta:{isThinking:false,statusText:''}});
+    expect(f.s.inFlight).toBe(true);expect(f.s.thinkingId).toBe('msg_replyB');
+    expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(false);
+    const restored=fixture();restored.s.timeline=[...before];
+    for(const m of [local,thinking])restored.s.messagesById.set(m.id,m as any);
+    hydrateBackgroundRounds('ses_A',restored.s,JSON.parse(JSON.stringify(f.s.backgroundRounds)));
+    expect(projectBackgroundMessage(restored.s,restored.s.messagesById.get(anchor.id)!)).toMatchObject({text:'Tutorial ready',meta:{isThinking:false}});
+});
+
 test('migration discovers only visible explicit native user-parent bindings',()=>{
     const f=fixture();f.s.messagesById.get('msg_anchorA')!.meta= {isThinking:false,parentID:'msg_A'} as any;
     expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([{sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA'}]);

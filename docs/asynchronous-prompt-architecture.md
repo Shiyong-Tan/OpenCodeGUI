@@ -62,6 +62,16 @@ Hidden, reverted and backing-only anchors reject publication. Existing backing
 records cannot be reassigned to another root or anchor. Unknown observation stays
 unknown: root exit, child absence or a timeout is never fabricated completion proof.
 
+A final already accepted by the durable snapshot owner updates its original live
+bubble even if a newly submitted prompt is outside that read's native order proof.
+When its backing record has no proven timeline gap, the live store retains the
+exact round receipt without inserting that record or moving any existing message.
+Stale snapshot exports preserve these accepted receipts by the same rule. Fresh
+native publication still requires the existing durable ordering proof; contradictory
+known order, hidden/reverted identities and foreign bindings remain rejected.
+Task bookmarks reconcile from the accepted session receipt used by the bubble;
+a separate completion notice cannot finalize a bookmark while that receipt is pending.
+
 The native caches share one stable-prefix predicate: no unfinished assistant or
 running dispatch may enter the retained prefix. Mutable records behind a later
 text record are re-read. A running dispatch without a returned child identity remains unconfirmed instead of

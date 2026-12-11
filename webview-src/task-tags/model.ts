@@ -2,6 +2,12 @@ import { taskLabel } from './label';
 export { taskLabel } from './label';
 export type TaskPhase='running'|'complete'|'attention';
 export interface TaskTag {sessionId:string;rootId:string;anchorId:string;label:string;title?:string;labelSource?:string;phase:TaskPhase;terminal:boolean;acknowledged:boolean;background?:boolean}
+interface AcceptedRound {rootId:string;anchorId:string;phase:string}
+/** Transport notices cannot outrun the receipt used to render the bubble. */
+export function acceptsTaskNotice(rounds:readonly AcceptedRound[]|undefined,root:string,anchor:string,terminal:boolean):boolean{
+    const round=rounds?.find(r=>r.rootId===root);
+    return !round||round.anchorId===anchor&&(!terminal||['complete','failed'].includes(round.phase));
+}
 export class TaskTags {
     readonly entries=new Map<string,TaskTag>();expanded=false;
     key(session:string,root:string){return JSON.stringify([session,root]);}
@@ -32,6 +38,11 @@ export class TaskTags {
         if(t.terminal&&!terminal)return;t.anchorId=anchor||t.anchorId;t.phase=phase;t.terminal=terminal;
     }
     click(tag:TaskTag){if(tag.terminal)tag.acknowledged=true;}
+    reconcile(session:string,root:string,anchor:string,phase:TaskPhase,terminal:boolean){
+        const t=this.entries.get(this.key(session,root));if(!t)return;
+        // Accepted session receipts outrank notices cached by an older GUI.
+        t.anchorId=anchor;t.phase=phase;t.terminal=terminal;
+    }
     dismiss(tag:TaskTag){tag.acknowledged=true;}
     visible(session:string){return [...this.entries.values()].filter(t=>t.sessionId===session&&t.background===true&&!t.acknowledged);}
     save(){return {entries:[...this.entries.values()],expanded:this.expanded};}

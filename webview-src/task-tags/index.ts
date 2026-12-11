@@ -1,4 +1,4 @@
-import {TaskTags} from './model';
+import {TaskTags,acceptsTaskNotice} from './model';
 declare const vscode:{getState():Record<string,unknown>|undefined;setState(v:unknown):void;postMessage(v:unknown):void};
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,unknown>}
 interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;thinkingId?:string;lastTurnUserId?:string;clientKeyToServerId?:Map<string,string>;backgroundRounds?:Array<{rootId:string;anchorId:string;phase:string;childIds?:string[]}>}
@@ -15,7 +15,7 @@ function mount(){
             if(!session.timeline.includes(r.rootId)||session.hiddenSet?.has(r.rootId))continue;
             if(!['complete','failed'].includes(r.phase))model.start(id,r.rootId,r.anchorId,session.messagesById.get(r.rootId)?.text||'Task');
             else if(r.childIds?.length){const existing=model.entries.get(model.key(id,r.rootId));if(existing)existing.background=true;}
-            model.status(id,r.rootId,r.anchorId,r.phase==='complete'?'complete':r.phase==='failed'?'attention':'running',['complete','failed'].includes(r.phase));
+            model.reconcile(id,r.rootId,r.anchorId,r.phase==='complete'?'complete':r.phase==='failed'?'attention':'running',['complete','failed'].includes(r.phase));
         }
     }
     function draw(){
@@ -48,7 +48,7 @@ function mount(){
     function refresh(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;draw();});}
     window.addEventListener('message',event=>{
         const m=event.data;const observed=typeof m?.sessionId==='string'?host!.read(m.sessionId):undefined;if(observed?.session)observe(observed.id,observed.session);if(m?.type==='promptTaskStatus'&&typeof m.sessionId==='string'&&typeof m.rootId==='string'){
-            model.status(m.sessionId,m.rootId,m.anchorId,['running','complete','attention'].includes(m.phase)?m.phase:'attention',m.terminal===true);persist();
+            if(observed?.session&&acceptsTaskNotice(observed.session.backgroundRounds,m.rootId,m.anchorId,m.terminal===true))model.status(m.sessionId,m.rootId,m.anchorId,['running','complete','attention'].includes(m.phase)?m.phase:'attention',m.terminal===true);persist();
         }
         refresh();
     });

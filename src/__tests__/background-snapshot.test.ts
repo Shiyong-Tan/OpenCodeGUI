@@ -40,6 +40,20 @@ test('a visible owner with an unknown native suffix retries without weakening or
     expect(retryBackgroundPublication({...old,sessionData:{...old.sessionData,segments:[{stableId:round.replyId}]}},round)).toBe(false);
 });
 
+test('an accepted final survives a stale export with a newly admitted suffix without guessing its display order',()=>{
+    const old=snapshot(),accepted=applyBackgroundRound(old,round);
+    const newer={...old,sessionData:{...old.sessionData,messages:[...old.sessionData.messages,{id:'msg_new',role:'user',text:'New task'}],
+        meta:{timelineMessageIds:[...old.sessionData.meta.timelineMessageIds,'msg_new','tmp:new']}}};
+    const restored=preserveBackgroundRounds(accepted,newer) as any;
+    expect(restored.sessionData.meta.timelineMessageIds).toEqual(newer.sessionData.meta.timelineMessageIds);
+    expect(restored.sessionData.messages).toEqual(newer.sessionData.messages);
+    expect(restored.sessionData.meta.backgroundRounds).toEqual([round]);
+    const inverted={...newer,sessionData:{...newer.sessionData,meta:{timelineMessageIds:['msg_A','msg_B','msg_anchorA','msg_resultB','msg_new']}}};
+    expect(applyBackgroundRound(inverted,round,true)).toBe(inverted);
+    const hidden={...newer,sessionData:{...newer.sessionData,segments:[{memberMsgIds:[round.replyId]}]}};
+    expect(applyBackgroundRound(hidden,round,true)).toBe(hidden);
+});
+
 test('canonical anchor hints require the persisted user parent and reject hidden or foreign bindings',()=>{
     const old=snapshot(),scope={sessionId:round.sessionId,rootId:round.rootId,anchorId:round.anchorId};
     expect(canonicalBackgroundAnchor(old,scope)).toBe(false);

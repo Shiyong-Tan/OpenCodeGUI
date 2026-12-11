@@ -49,7 +49,7 @@ export function acceptBackgroundRound(sessionId:string,session:Session,value:unk
     const previous=session.backgroundRounds?.find(r=>backgroundKey(r)===backgroundKey(round));
     if(!supersedesBackgroundRound(previous,round))return false;
     const before={sessionId,sessionData:{messages:[...session.messagesById.values()] as any,segments:[...(session.segmentsByNoticeKey?.values()||[])],meta:{timelineMessageIds:session.timeline,backgroundRounds:session.backgroundRounds||[]}}};
-    const after=applyBackgroundRound(before,round) as typeof before;
+    const after=applyBackgroundRound(before,round,true) as typeof before;
     if(after===before)return false;
     for(const m of after.sessionData.messages)if(!session.messagesById.has(m.id)){
         const position=after.sessionData.meta.timelineMessageIds.indexOf(m.id);write(m,after.sessionData.meta.timelineMessageIds[position+1]);

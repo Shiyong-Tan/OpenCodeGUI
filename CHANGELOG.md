@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Deliver accepted background finals to their original bubble even when a new prompt races the native read; keep bookmark completion aligned with the accepted bubble state and preserve results through stale exports/reload without guessing message order.
+
 - Keep reading positions stable during background reply updates: retain live height estimates across revision changes and prevent duplicate structural/measurement scroll compensation.
 
 - Query native child changes per proven execution turn, retain every dispatch/follow-up in file evidence, and stop treating child reuse or historical file-name overlap as automatic conflict. Keep incomplete evidence pending without importing the whole child history or blocking new prompts. Require timely earlier Git checkpoints for sequential shared-path Undo, preserve existing safety fences, and recheck old unverified settlement receipts.
