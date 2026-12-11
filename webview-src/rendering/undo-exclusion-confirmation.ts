@@ -43,7 +43,7 @@ export function confirmUndoExclusions(document:Document,scope:ReturnType<typeof 
         const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';
         const proceed=document.createElement('button');proceed.type='button';proceed.className='primary';proceed.textContent='Continue';
         let closed=false;
-        const close=(approved:boolean)=>{if(closed)return;closed=true;overlay.remove();dialogs.delete(document);if(previous?.isConnected)previous.focus();resolve(approved);};
+        const close=(approved:boolean)=>{if(closed)return;closed=true;overlay.remove();dialogs.delete(document);if(previous?.isConnected)previous.focus({preventScroll:true});resolve(approved);};
         dialogs.set(document,()=>close(false));
         cancel.addEventListener('click',()=>close(false));proceed.addEventListener('click',()=>close(true));
         overlay.addEventListener('click',event=>{if(event.target===overlay)close(false);});

@@ -324,3 +324,9 @@ preparation can reconcile old durable terminal receipts through the same path,
 without scanning files or collecting a list again. Independent checkpointed ranges
 remain usable; the unavailable range stays blocked even under forced Undo. Known
 excluded paths and unknown coverage continue to protect Restore.
+
+Undo controls sit outside user bubbles. Mouse focus and focus restoration after the
+exclusion dialog use preventScroll, so Chromium cannot reveal those controls by
+horizontally scrolling the chat viewport and clipping every message's left edge.
+Dialog focus trapping stays local; explicit Undo/Restore navigation keeps its
+existing behavior. No periodic scroll reset or global overflow clipping is added.

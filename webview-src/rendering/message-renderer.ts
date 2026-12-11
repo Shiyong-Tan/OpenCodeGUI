@@ -521,6 +521,9 @@ export function renderMessageElement(
             undoBtn.type = 'button';
             undoBtn.title = 'Undo to this message';
             undoBtn.textContent = '\u21BA';
+            undoBtn.addEventListener('mousedown',event=>{
+                if(event.button===0){event.preventDefault();undoBtn.focus({preventScroll:true});}
+            });
             undoBtn.addEventListener('click', async () => {
                 if(undoBtn.disabled)return;
                 if (host.isBusy) {
@@ -553,7 +556,7 @@ export function renderMessageElement(
                     undoBtn.disabled=true;
                     let approved=false;
                     try{approved=await confirmUndoExclusions(document,exclusions);}finally{
-                        undoBtn.disabled=false;if(undoBtn.isConnected&&host.activeSessionId===sessionId)undoBtn.focus();
+                        undoBtn.disabled=false;if(undoBtn.isConnected&&host.activeSessionId===sessionId)undoBtn.focus({preventScroll:true});
                     }
                     if(!approved||host.isBusy||host.activeSessionId!==sessionId||host.getSessionState(sessionId)!==session)return;
                     const currentVerdict=host.canUndo(session,anchorKey);
