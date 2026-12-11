@@ -21,7 +21,11 @@ test.each([false,true])('the actual send button submits background A append whil
  sendBtn:button,sendButtonSendIconHtml:'SEND',sendButtonStopIconHtml:'STOP',isActiveSessionBusy:()=>busy,getGoalSendBlock:()=>'',window:{__oc:{renderFromState:jest.fn()}},
  input:{value:'Additional A requirement'},exitAppendInputMode:exit,setSendBlockedNotice:jest.fn(),SEND_BLOCK_NOTICE:'pending',vscode:{postMessage:post},messageCounter:0,
  upsertAppendItem:(r:any,item:any)=>controller.upsertItem(r,item),syncAppendSnapshotMetadata:jest.fn(),scrollToBottom:jest.fn()});
- for(const marker of ['function canAppendToMessage(','function hasBlockingAppendSubmission(','function canSendAppendFromInput(','function canEndActiveGoal(','function syncSendButtonBusyVisual(','function updateSendGate(','function submitAppendMessage(','    function handlePrimarySendClick('])vm.runInContext(extractCurrentMainFunction(marker),context);
+ // Preserve production lexical scopes: the send gate is global; composer helpers are inside DOMContentLoaded.
+ for(const marker of ['function canSendAppendFromInput(','function canEndActiveGoal(','function syncSendButtonBusyVisual(','function updateSendGate('])vm.runInContext(extractCurrentMainFunction(marker),context);
+ const inner=['function canAppendToMessage(','function hasBlockingAppendSubmission(','function submitAppendMessage(','    function handlePrimarySendClick('].map(marker=>extractCurrentMainFunction(marker)).join('\n');
+ vm.runInContext(`(function(){${inner};this.handlePrimarySendClick=handlePrimarySendClick;})();`,context);
+ expect(context.canAppendToMessage).toBeUndefined();expect(context.hasBlockingAppendSubmission).toBeUndefined();
  context.updateSendGate();expect(button.disabled).toBe(false);expect(button.innerHTML).toBe('SEND');
  button.click.mockImplementation(()=>context.handlePrimarySendClick());
  vm.runInContext('this.keyboardSend = '+extractCurrentMainFunction('        onSend: () => {').replace('onSend:',''),context);

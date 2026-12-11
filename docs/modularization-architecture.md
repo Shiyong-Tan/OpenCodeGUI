@@ -1217,3 +1217,8 @@ closure used by both Webview topology and extension command handling. Existing
 reverted children, including still-restorable ones. Outer Restore must not turn
 those children into active message or Git members. Nested cards retain their own
 fold state under their captured session; reload preserves the same complete tree.
+
+The global Append send gate calls the canonical append snapshot controller directly.
+Composer-local wrappers live inside DOMContentLoaded and are not a global API.
+Send-path regressions must preserve that lexical boundary, rather than extracting
+both sets of functions into a single test scope.

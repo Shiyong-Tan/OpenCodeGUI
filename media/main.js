@@ -2422,7 +2422,8 @@ function canSendAppendFromInput() {
     if (!session) return false;
     const root = session.messagesById?.get?.(appendInputMode.rootUserKey);
     if (!root || root.role !== 'user') return false;
-    return canAppendToMessage(session, root) && !hasBlockingAppendSubmission(root);
+    // This gate is global; composer-local wrappers are not visible outside DOMContentLoaded.
+    return appendSnapshotController.canAppend(session, root, activeSessionId) && !appendSnapshotController.hasBlockingSubmission(root);
 }
 
 function updateSendGate() {
