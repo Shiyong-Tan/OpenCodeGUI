@@ -1,3 +1,4 @@
+import { stripReplyMetadata, publicProtocolValue } from '../../association/ReplyMetadata';
 import type { BackendMessage, BackendRecord, BackendSession } from './BackendContract';
 import { array, object, text } from './V2Codec';
 import { nativeInputRoots } from './V2InputOwnership';
@@ -24,11 +25,11 @@ export function projectHistory(sessionId: string, transcript: readonly BackendMe
         if (message.kind === 'user' || goalSynthetic && (typeof raw.description === 'string' || afterIdle)) {
             parentId = message.id; lastAssistant = undefined; afterIdle = false;
             messages.push({ info: { id: message.id, sessionID: sessionId, role: 'user', time: { created: message.createdAt } },
-                parts: [{ id: `${message.id}_text`, type: 'text', messageID: message.id, sessionID: sessionId, text: text(message.kind === 'synthetic' ? raw.description ?? 'Goal resumed' : raw.text) },
+                parts: [{ id: `${message.id}_text`, type: 'text', messageID: message.id, sessionID: sessionId, text: stripReplyMetadata(text(message.kind === 'synthetic' ? raw.description ?? 'Goal resumed' : raw.text)) },
                     ...(raw.files === undefined ? [] : array(raw.files).map(item => { const file = object(item); return {
                         ...file, url: file.uri, filename: file.name, type: 'file', messageID: message.id, sessionID: sessionId }; })) ] });
         } else if (message.kind === 'assistant') {
-            const ref = objectOrEmpty(raw.model), content = array(raw.content).map(object);
+            const ref = objectOrEmpty(raw.model), content = array(publicProtocolValue(raw.content)).map(object);
             // Native text/reasoning ordinals are per kind, not content-array positions.
             // Replay must address the same part as its live delta/full-value boundary.
             const ordinals = new Map<unknown, number>();
@@ -42,7 +43,7 @@ export function projectHistory(sessionId: string, transcript: readonly BackendMe
                     sessionID: sessionId, messageID: message.id };
             });
             lastAssistant = { info: { id: message.id, sessionID: sessionId, role: 'assistant', parentID: inputRoots.get(message.id) || (associations ? undefined : parentId),
-                ...(associations?.inferred.has(message.id) ? { association: 'inferred' } : associations?.unresolved.has(message.id) ? { association: 'unresolved' } : {}),
+                ...(associations?.declared.has(message.id) ? { association: 'declared' } : associations?.unresolved.has(message.id) ? { association: 'unresolved' } : {}),
                 agent: raw.agent, modelID: ref.id, providerID: ref.providerID, variant: ref.variant,
                 time: { created: message.createdAt }, tokens: raw.tokens, cost: raw.cost,
                 summary: { diffs: Array.isArray(objectOrEmpty(raw.snapshot).files) ?

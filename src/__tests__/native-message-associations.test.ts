@@ -1,97 +1,67 @@
 import { NativeMessageAssociations } from '../association/NativeMessageAssociations';
-import { StagedMessageMatcher, type AssociationCandidate } from '../association/StagedMessageMatcher';
+import { internalTaskPrompt, stripReplyMetadata } from '../association/ReplyMetadata';
 import { message } from '../transport/protocol/V2Codec';
 import { projectHistory } from '../transport/protocol/V2HistoryProjection';
-
-function fixture() {
-    let now = 100;
-    const record = (id: string, type: string, extra: Record<string, unknown> = {}) => message({ id, type, time: { created: ++now }, ...extra }, 'ses_parent');
-    const user = (id: string, text: string) => record(id, 'user', { text });
-    const assistant = (id: string, text: string, child?: string) => record(id, 'assistant', { finish: child ? 'tool-calls' : 'stop', time: { created: ++now, completed: now + 1 }, content: [
-        { type: 'text', text }, ...(child ? [{ type: 'tool', id: 'call_' + child, name: 'subagent', state: { status: 'completed', input: {}, metadata: { sessionID: child, status: 'running' }, content: [] } }] : []),
-    ] });
-    const report = (id: string, childID: string, text: string) => record(id, 'synthetic', { text, metadata: { source: 'subagent', childID, state: 'completed' } });
-    const rows = [user('msg_A', 'Pilot feasibility'), assistant('msg_a', 'Pilot computation is dispatched', 'ses_a'),
-        user('msg_B', 'PDF Times typography'), assistant('msg_b', 'PDF font correction is dispatched', 'ses_b'),
-        report('msg_report_a', 'ses_a', 'Confirmed pilot report'), assistant('msg_check_a', '', 'ses_other_a'),
-        report('msg_report_b', 'ses_b', 'Confirmed PDF report'), assistant('msg_cross', 'PDF renderer has been reassigned', 'ses_c'),
-        report('msg_report_c', 'ses_c', 'Inferred child report must not be trusted'), assistant('msg_final', 'The updated PDF is ready')];
-    const matcher = new StagedMessageMatcher({ encode: async () => [[1, 0]] });
-    const match = jest.spyOn(matcher, 'match').mockResolvedValue({ rootId: 'msg_B', stage: 'report', score: .97, gap: .12 });
-    return { rows, user, assistant, report, match, resolver: new NativeMessageAssociations(matcher) };
+const header=(root:string)=>`<!-- oc-ui:reply-to=${root} -->\n\n`;
+function fixture(){
+ let now=100;
+ const record=(id:string,type:string,extra:Record<string,unknown>={})=>message({id,type,time:{created:++now},...extra},'ses_parent');
+ const user=(id:string,text:string,root=id)=>record(id,'user',internalTaskPrompt(text,'ses_parent',root));
+ const assistant=(id:string,text:string,child?:string,root?:string)=>record(id,'assistant',{finish:child?'tool-calls':'stop',time:{created:++now,completed:now+1},content:[
+  {type:'text',text:(root?header(root):'')+text},...(child?[{type:'tool',id:'call_'+child,name:'subagent',state:{status:'completed',input:{},metadata:{sessionID:child,status:'running'},content:[]}}]:[])]});
+ const report=(id:string,childID:string)=>record(id,'synthetic',{metadata:{source:'subagent',childID,state:'completed'},text:'Child report'});
+ const rows=[user('msg_A','Pilot'),assistant('msg_a','Pilot dispatched','ses_a'),user('msg_B','PDF typography'),assistant('msg_b','PDF dispatched','ses_b'),
+  report('msg_report_a','ses_a'),assistant('msg_check_a',''),report('msg_report_b','ses_b'),assistant('msg_cross','PDF renderer reassigned','ses_c','msg_B'),
+  report('msg_report_c','ses_c'),assistant('msg_final','The PDF is ready',undefined,'msg_B')];
+ return {rows,user,assistant,report,record,resolver:new NativeMessageAssociations()};
 }
-test('cross-notification messages and their children have inferred rather than confirmed ownership', async () => {
-    const f = fixture(), result = await f.resolver.resolve('ses_parent', f.rows);
-    expect(result.roots.get('msg_cross')).toBe('msg_B');
-    expect(result.roots.get('msg_report_c')).toBe('msg_B');
-    expect(result.inferred.has('msg_cross')).toBe(true);
-    expect(result.inferred.has('msg_report_c')).toBe(true);
-    const contexts = f.match.mock.calls.at(-1)![1] as AssociationCandidate[];
-    const b = contexts.find(c => c.rootId === 'msg_B')!;
-    expect(b.assistant).toBe('PDF font correction is dispatched');
-    expect(b.report).toBe('Confirmed PDF report');
-    expect(JSON.stringify(contexts)).not.toContain('Inferred child report');
-    expect(JSON.stringify(contexts)).not.toContain('PDF renderer has been reassigned');
+test('interleaved replies and their children retain declared provenance without semantic inference',async()=>{
+ const f=fixture(),result=await f.resolver.resolve('ses_parent',f.rows);
+ expect(result.roots.get('msg_cross')).toBe('msg_B');expect(result.roots.get('msg_final')).toBe('msg_B');
+ expect(result.declared.has('msg_cross')).toBe(true);expect(result.declared.has('msg_report_c')).toBe(true);
+ expect(result.decisions.get('msg_cross')).toEqual({rootId:'msg_B',source:'marker'});
+ const projected=projectHistory('ses_parent',f.rows,false,result),reply=projected.messages.find(m=>m.info.id==='msg_final')!;
+ expect(reply.info).toMatchObject({parentID:'msg_B',association:'declared'});expect(reply.parts[0].text).toBe('The PDF is ready');
+ expect(projected.messages.find(m=>m.info.id==='msg_B')!.parts[0].text).toBe('PDF typography');
 });
-test('abstention preserves the native message without a fabricated prompt parent', async () => {
-    const f = fixture(); f.match.mockResolvedValue(undefined);
-    const result = await f.resolver.resolve('ses_parent', f.rows);
-    expect(result.unresolved.has('msg_cross')).toBe(true);
-    const projected = projectHistory('ses_parent', f.rows, false, result);
-    expect(projected.messages.find(m => m.info.id === 'msg_cross')?.info).toMatchObject({ association: 'unresolved', parentID: undefined });
-    expect(projected.messages.find(m => m.info.id === 'msg_cross')?.parts[0].text).toBe('PDF renderer has been reassigned');
+test.each(['','<!-- oc-ui:reply-to=msg_foreign -->','> <!-- oc-ui:reply-to=msg_B -->'])('missing or invalid leading declaration stays independent: %s',async prefix=>{
+ const f=fixture(),rows=f.rows.slice(0,8).map(r=>r.id==='msg_cross'?{...r,native:{...r.native,content:[{type:'text',text:prefix+'\nPDF update'}]},tools:[]}:r);
+ const result=await f.resolver.resolve('ses_parent',rows);expect(result.unresolved.has('msg_cross')).toBe(true);
+ const reply=projectHistory('ses_parent',rows,false,result).messages.find(m=>m.info.id==='msg_cross')!;
+ expect(reply.info.parentID).toBeUndefined();expect(reply.info.association).toBe('unresolved');
 });
-test('an unchanged transcript caches decisions while sessions and changed content remain isolated', async () => {
-    const f = fixture();
-    await f.resolver.resolve('ses_parent', f.rows); const count = f.match.mock.calls.length;
-    await f.resolver.resolve('ses_parent', f.rows); expect(f.match).toHaveBeenCalledTimes(count);
-    await expect(f.resolver.resolve('ses_other', f.rows)).rejects.toThrow('Mixed');
-    const reload = fixture();
-    expect([...(await reload.resolver.resolve('ses_parent', reload.rows)).roots]).toEqual([...(await f.resolver.resolve('ses_parent', f.rows)).roots]);
+test('unregistered IDs cannot acquire ownership merely by looking like a native ID',async()=>{
+ const f=fixture(),rows=f.rows.map(r=>r.id==='msg_B'?{...r,native:{...r.native,text:'PDF typography',metadata:{}}}:r);
+ const result=await f.resolver.resolve('ses_parent',rows);expect(result.roots.has('msg_cross')).toBe(false);
 });
-test('an old binding cannot publish a delayed semantic decision', async () => {
-    const f = fixture(); let release!: () => void;
-    let entered!:()=>void;const ready=new Promise<void>(resolve=>{entered=resolve;});
-    f.match.mockImplementation(async () => { entered(); await new Promise<void>(resolve => { release = resolve; }); return undefined; });
-    const pending = f.resolver.resolve('ses_parent', f.rows.slice(0, 8));
-    await ready; f.resolver.clear(); release();
-    await expect(pending).rejects.toThrow('connection changed');
+test('direct native input ancestry outranks a conflicting model declaration',async()=>{
+ const f=fixture(),rows=[f.user('msg_A','A'),f.assistant('msg_first','A'),f.user('msg_B','B'),f.assistant('msg_bad','B',undefined,'msg_A')];
+ const result=await f.resolver.resolve('ses_parent',rows);expect(result.roots.get('msg_bad')).toBe('msg_B');expect(result.declared.has('msg_bad')).toBe(false);
 });
-test('only an explicit append receipt collapses two user inputs', async () => {
-    const f = fixture(), rows = [f.user('msg_root', 'Implement first requirement'), f.assistant('msg_first', 'Working on it'),
-        f.user('msg_append', 'Also cover errors'), f.assistant('msg_appended_reply', 'Both requirements are covered')];
-    const result = await f.resolver.resolve('ses_parent', rows, new Map([['msg_append', 'msg_root']]));
-    expect(result.roots.get('msg_appended_reply')).toBe('msg_root');
-    expect(f.match).not.toHaveBeenCalled();
+test('tool-only dispatches can carry a scoped task context, never a guessed root',async()=>{
+ const f=fixture(),raw=f.rows[7],tool=raw.tools[0];
+ const input=internalTaskPrompt('Work','ses_parent','msg_B');
+ const replacement={...raw,native:{...raw.native,content:[]},tools:[{...tool,native:{...tool.native,state:{...tool.native.state as object,input:{prompt:input.text}}}}]};
+ const rows=[...f.rows.slice(0,7),replacement];const result=await f.resolver.resolve('ses_parent',rows);
+ expect(result.roots.get(raw.id)).toBe('msg_B');expect(result.decisions.get(raw.id)?.source).toBe('dispatch-marker');
 });
-
-test('partial text never establishes an inferred root or becomes a trusted anchor',async()=>{
-    const f=fixture(),rows=f.rows.slice(0,8);
-    delete (rows.at(-1)!.native.time as {completed?:number}).completed;
-    const result=await f.resolver.resolve('ses_parent',rows);
-    expect(result.unresolved.has('msg_cross')).toBe(true);
-    expect(f.match).not.toHaveBeenCalled();
+test('append roots require an explicit receipt, and new direct input remains usable after an unknown reply',async()=>{
+ const f=fixture(),rows=[f.user('msg_root','Start'),f.assistant('msg_start','Working'),f.user('msg_append','Also cover errors','msg_root'),f.assistant('msg_answer','Done')];
+ const result=await f.resolver.resolve('ses_parent',rows,new Map([['msg_append','msg_root']]));expect(result.roots.get('msg_answer')).toBe('msg_root');
+ const separate=await f.resolver.resolve('ses_parent',rows);expect(separate.roots.get('msg_answer')).toBe('msg_append');
+ const continuation=await f.resolver.resolve('ses_parent',[...f.rows,f.user('msg_C','Independent'),f.assistant('msg_C_reply','Independent answer')]);
+ expect(continuation.roots.get('msg_C_reply')).toBe('msg_C');
 });
-test('encoder failure abstains and a new explicit user input remains usable',async()=>{
-    const f=fixture();f.match.mockRejectedValue(Error('model offline'));
-    const rows=[...f.rows,f.user('msg_C','Separate new request'),f.assistant('msg_C_reply','Independent answer')];
-    const result=await f.resolver.resolve('ses_parent',rows);
-    expect(result.unresolved.has('msg_cross')).toBe(true);
-    expect(result.roots.get('msg_C_reply')).toBe('msg_C');
-    expect(result.inferred.has('msg_C_reply')).toBe(false);
+test('replay is deterministic, isolated, and never changes the native text',async()=>{
+ const f=fixture(),before=JSON.stringify(f.rows),first=await f.resolver.resolve('ses_parent',f.rows),second=await f.resolver.resolve('ses_parent',f.rows);
+ expect(first).toBe(second);expect(JSON.stringify(f.rows)).toBe(before);
+ expect([...(await new NativeMessageAssociations().resolve('ses_parent',f.rows)).roots]).toEqual([...first.roots]);
+ await expect(f.resolver.resolve('ses_other',f.rows)).rejects.toThrow('Mixed');
 });
-
-test('a verified alert proves its own ancestry, not the next interleaved assistant owner',async()=>{
-    const f=fixture(),original=f.report('msg_alert','ses_a','Inspect the pilot');
-    const alert={...original,native:{...original.native,metadata:{source:'supervisor'}}};
-    const matcher=new StagedMessageMatcher({encode:async()=>[[1,0]]});
-    const match=jest.spyOn(matcher,'match').mockResolvedValue({rootId:'msg_B',stage:'assistant',score:.95,gap:.1});
-    const receipt={schemaVersion:1 as const,integrationId:'a'.repeat(64),parentSessionId:'ses_parent',rootId:'msg_A',assistantId:'msg_a',callId:'call_ses_a',childSessionId:'ses_a',taskId:'task_A',attemptId:'attempt_A',alertId:'alert_A',messageId:'msg_alert'};
-    const resolver=new NativeMessageAssociations(matcher,async()=>receipt);
-    const rows=[...f.rows.slice(0,4),alert,f.assistant('msg_alert_reply','The PDF fonts are being rebuilt')];
-    const result=await resolver.resolve('ses_parent',rows);
-    expect(result.roots.get(alert.id)).toBe('msg_A');
-    expect(result.roots.get('msg_alert_reply')).toBe('msg_B');
-    expect(result.inferred.has('msg_alert_reply')).toBe(true);
-    expect(match).toHaveBeenCalledTimes(1);
+test('connection replacement rejects an in-flight verified alert lookup',async()=>{
+ const f=fixture();let entered!:()=>void,release!:(value:undefined)=>void;const ready=new Promise<void>(r=>entered=r);
+ const resolver=new NativeMessageAssociations(async()=>{entered();return new Promise(r=>release=r);});
+ const alert=f.record('msg_alert','synthetic',{metadata:{source:'supervisor'}});
+ const work=resolver.resolve('ses_parent',[...f.rows.slice(0,2),alert]);await ready;resolver.clear();release(undefined);
+ await expect(work).rejects.toThrow('connection changed');
 });

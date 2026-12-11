@@ -1,3 +1,4 @@
+import { stripReplyMetadata } from '../association/ReplyMetadata';
 import { createHash } from 'crypto';
 import type { BackendMessage } from '../transport/protocol/BackendContract';
 import { BackendOperationError } from '../transport/protocol/BackendContract';
@@ -78,7 +79,7 @@ export class GoalReplyReader {
                 if (record.id !== cursor.assistantId) cursor.completedAt = undefined;
                 cursor.assistantId = record.id;
                 const parts = record.native.content;
-                const text = Array.isArray(parts) ? parts.filter(p => p?.type === 'text' && typeof p.text === 'string').map(p => p.text).join('\n\n') : '';
+                const text = Array.isArray(parts) ? parts.filter(p => p?.type === 'text' && typeof p.text === 'string').map(p => stripReplyMetadata(p.text as string)).join('\n\n') : '';
                 if (text.trim()) { cursor.latest = record; cursor.latestParentId = cursor.parentId; cursor.completedAt = undefined; }
             }
             if (record.kind === 'idle' && cursor.owned && record.outcome && cursor.latest?.id === cursor.assistantId)
@@ -91,7 +92,7 @@ export class GoalReplyReader {
         while (this.cursors.size > 32) this.cursors.delete(this.cursors.keys().next().value!);
         if (!cursor.owned || !cursor.latest) return;
         const latest = cursor.latest, content = latest.native.content as Array<{ type?: string; text?: string }>;
-        const text = content.filter(p => p?.type === 'text' && typeof p.text === 'string').map(p => p.text).join('\n\n');
+        const text = content.filter(p => p?.type === 'text' && typeof p.text === 'string').map(p => stripReplyMetadata(p.text as string)).join('\n\n');
         const closed = active[sessionId] !== 'running' && cursor.completedAt !== undefined;
         const version = createHash('sha256').update(JSON.stringify([latest.id, text, closed, cursor.completedAt])).digest('hex');
         return { ...scope, sessionId, id: latest.id, text, parentId: cursor.latestParentId || scope.rootId, createdAt: latest.createdAt,

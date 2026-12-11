@@ -3,32 +3,34 @@ import type { BackendMessage } from '../transport/protocol/BackendContract';
 import { nativeInputRoots } from '../transport/protocol/V2InputOwnership';
 import { continuesToolFrame } from '../transport/protocol/NativeFrameBoundary';
 import { backgroundChild, retainsBackgroundInvocation } from '../background/BackgroundInvocation';
-import { StagedMessageMatcher, type AssociationCandidate, type SemanticDecision } from './StagedMessageMatcher';
+import { taskFromInput, replyTaskId, fileReport, type FileReport } from './ReplyMetadata';
+export interface AssociationDecision { rootId: string; source: 'marker' | 'dispatch-marker' }
 import type { NativeReceipt } from '../supervisor/native-supervision-protocol';
 import { KeyedSerialQueue } from '../runtime/KeyedSerialQueue';
 
 export interface MessageAssociations {
     roots: ReadonlyMap<string, string>;
-    /** Presentation guesses never become file/Undo proof or trusted semantic anchors. */
-    inferred: ReadonlySet<string>;
+    /** Agent declarations never become native file/Undo ownership proof. */
+    declared: ReadonlySet<string>;
+    taskIds: ReadonlySet<string>;
+    fileReports: ReadonlyMap<string, FileReport>;
     unresolved: ReadonlySet<string>;
-    decisions: ReadonlyMap<string, SemanticDecision>;
+    decisions: ReadonlyMap<string, AssociationDecision>;
 }
 const textOf = (record: BackendMessage) => Array.isArray(record.native.content)
     ? record.native.content.filter(p => p.type === 'text' && typeof p.text === 'string').map(p => p.text).join('\n\n') : '';
 interface Child { root?: string; trusted: boolean; pending: boolean }
 
-/** One connection-local authority for inferred presentation ancestry, shared by replay and monitoring. */
+/** One connection-local authority for declared presentation ancestry, shared by replay and monitoring. */
 export class NativeMessageAssociations {
     private epoch = 0;
     private readonly cache = new Map<string, Promise<MessageAssociations>>();
     private readonly observed = new Map<string, Map<string, string | undefined>>();
     private readonly scans = new KeyedSerialQueue();
-    constructor(private readonly matcher: StagedMessageMatcher,
-        private readonly alertReceipt?: (session: string, id: string) => Promise<Readonly<NativeReceipt> | undefined>,
-        private readonly observe?: (session: string, id: string, root: string | undefined, decision?: SemanticDecision) => void) {}
-    clear(): void { this.epoch++; this.cache.clear(); this.observed.clear(); this.matcher.clear(); }
-    dispose(): void { this.clear(); this.matcher.dispose(); }
+    constructor(private readonly alertReceipt?: (session: string, id: string) => Promise<Readonly<NativeReceipt> | undefined>,
+        private readonly observe?: (session: string, id: string, root: string | undefined, decision?: AssociationDecision) => void) {}
+    clear(): void { this.epoch++; this.cache.clear(); this.observed.clear(); }
+    dispose(): void { this.clear(); }
     root(sessionId: string, messageId: string): string | undefined { return this.observed.get(sessionId)?.get(messageId); }
     has(sessionId: string, messageId: string): boolean { return this.observed.get(sessionId)?.has(messageId) ?? false; }
     resolve(sessionId: string, records: readonly BackendMessage[], appends: ReadonlyMap<string, string> = new Map()): Promise<MessageAssociations> {
@@ -47,7 +49,7 @@ export class NativeMessageAssociations {
                 const observed = this.observed.get(sessionId) ?? new Map<string, string | undefined>();
                 for (const record of records) {
                     const root = result.roots.get(record.id);
-                    if (record.kind === 'assistant' && (result.inferred.has(record.id) || result.unresolved.has(record.id)) &&
+                    if (record.kind === 'assistant' && (result.declared.has(record.id) || result.unresolved.has(record.id)) &&
                         (!observed.has(record.id) || observed.get(record.id) !== root)) this.observe?.(sessionId, record.id, root, result.decisions.get(record.id));
                     observed.set(record.id, root);
                 }
@@ -67,13 +69,13 @@ export class NativeMessageAssociations {
         return pending;
     }
     private async scan(sessionId: string, records: readonly BackendMessage[], appends: ReadonlyMap<string, string>): Promise<MessageAssociations> {
-        const roots = new Map(nativeInputRoots(records)), inferred = new Set<string>(), unresolved = new Set<string>();
-        const decisions = new Map<string, SemanticDecision>(), tasks = new Map<string, AssociationCandidate>();
+        const roots = new Map(nativeInputRoots(records)), declared = new Set<string>(), unresolved = new Set<string>();
+        const decisions = new Map<string, AssociationDecision>(), taskIds = new Set<string>(), fileReports = new Map<string, FileReport>();
         const children = new Map<string, Child>();
         const dispatches = new Map<string, Child & { childId: string }>();
         const positions = new Map(records.map((r, i) => [r.id, i]));
         const rootOf = (id: string) => { const root = appends.get(id); return root && positions.has(root) && positions.get(root)! < positions.get(id)! ? root : id; };
-        let owner: string | undefined, trusted = true, previous: BackendMessage | undefined, preceding = '';
+        let owner: string | undefined, trusted = true, previous: BackendMessage | undefined;
         let conflict: Set<string> | undefined;
         const enterNotification = (next: string | undefined, confirmed: boolean) => {
             const pendingOwner = owner && [...children.values()].some(value => value.pending && value.root === owner);
@@ -89,8 +91,8 @@ export class NativeMessageAssociations {
         for (const record of records) {
             if (record.kind === 'user') {
                 owner = rootOf(record.id); trusted = true; conflict = undefined; previous = undefined;
-                const prompt = typeof record.native.text === 'string' ? record.native.text : '';
-                if (!tasks.has(owner)) tasks.set(owner, { rootId: owner, task: prompt + (prompt.length < 80 ? '\n' + preceding : '') });
+                const context = taskFromInput(typeof record.native.text === 'string' ? record.native.text : '', record.native.metadata);
+                if (context?.sessionId === sessionId && context.taskId === owner) taskIds.add(owner);
                 roots.set(record.id, owner);
                 continue;
             }
@@ -109,11 +111,10 @@ export class NativeMessageAssociations {
                 const child = typeof meta.childID === 'string' ? children.get(meta.childID) : undefined;
                 if (child?.root) {
                     roots.set(record.id, child.root);
-                    if (!child.trusted) inferred.add(record.id);
+                    if (!child.trusted) declared.add(record.id);
                     const terminal = ['completed', 'failed', 'cancelled', 'succeeded', 'interrupted'].includes(String(meta.state));
                     if (terminal) child.pending = false;
-                    const report = typeof record.native.text === 'string' ? record.native.text : textOf(record);
-                    if (terminal && child.trusted && report.trim()) { const task = tasks.get(child.root); if (task) task.report = report; }
+
                 } else { roots.delete(record.id); unresolved.add(record.id); }
                 // A tool frame and a different task's notification can interleave.
                 // Neither the previous frame nor the notification proves which task
@@ -125,23 +126,24 @@ export class NativeMessageAssociations {
             if (record.kind !== 'assistant') continue;
             const text = textOf(record);
             if (conflict) {
-                // A tool-only continuation may follow a chosen presentation root;
-                // new text must establish its own decision. Guesses never train us.
-                if (text.trim()) {
-                    let decision: SemanticDecision | undefined;
-                    const completed = (record.native.time as { completed?: unknown } | undefined)?.completed;
-                    try { if (typeof completed === 'number' && Number.isFinite(completed) && completed >= record.createdAt)
-                        decision = await this.matcher.match(text, [...conflict].flatMap(id => { const task = tasks.get(id); return task ? [task] : []; })); }
-                    catch { /* Missing/failed local inference leaves a visible unassigned native message. */ }
-                    owner = decision?.rootId;
-                    if (decision) decisions.set(record.id, decision);
-                }
+                // A leading declaration must select a registered, eligible root.
+                // Tool-only dispatches can carry the same context in their prompt.
+                const marker = replyTaskId(text);
+                const dispatchRoots = new Set(record.tools.filter(t => ['subagent', 'supervisor_dispatch'].includes(t.name)).flatMap(t => {
+                    const prompt = (t.native.state as { input?: { prompt?: unknown } } | undefined)?.input?.prompt;
+                    const context = typeof prompt === 'string' ? taskFromInput(prompt) : undefined;
+                    return context?.sessionId === sessionId ? [context.taskId] : [];
+                }));
+                const id = marker || (dispatchRoots.size === 1 ? [...dispatchRoots][0] : undefined);
+                owner = id && taskIds.has(id) && conflict.has(id) && (!dispatchRoots.size || dispatchRoots.size === 1 && dispatchRoots.has(id)) ? id : undefined;
+                if (owner) decisions.set(record.id, { rootId: owner, source: marker ? 'marker' : 'dispatch-marker' });
                 trusted = false;
             }
             if (owner) {
                 roots.set(record.id, owner);
-                if (!trusted) inferred.add(record.id);
-                else if (text.trim()) { const task = tasks.get(owner); if (task) task.assistant = text; preceding = text; }
+                if (!trusted) declared.add(record.id);
+                const report = fileReport(text);
+                if (report?.sessionId === sessionId && report.taskId === owner && taskIds.has(owner)) fileReports.set(record.id, report);
             } else { roots.delete(record.id); unresolved.add(record.id); }
             for (const tool of record.tools) {
                 const childId = backgroundChild(tool); if (!childId) continue;
@@ -153,6 +155,6 @@ export class NativeMessageAssociations {
             }
             previous = record;
         }
-        return { roots, inferred, unresolved, decisions };
+        return { roots, declared, unresolved, decisions, taskIds, fileReports };
     }
 }

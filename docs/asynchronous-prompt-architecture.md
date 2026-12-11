@@ -3,16 +3,16 @@
 A session may admit another prompt after an early assistant final. The foreground
 turn stays sealed; its background result is a projection addressed by the exact
 `(sessionId, rootUserMessageId, anchorAssistantMessageId)` tuple. A visible bubble,
-latest prompt or elapsed time never establishes ownership. Authorized semantic
-inference can propose presentation ancestry for missing native links, without
-establishing native causality or file ownership.
+latest prompt or elapsed time never establishes ownership. Private task declarations
+can resolve eligible presentation ancestry when native links are ambiguous, without
+establishing native causality or file ownership. Semantic inference is removed.
 
 ## Authorities and boundaries
 
 | Fact | Sole authority | Consumers |
 | --- | --- | --- |
 | Native input and invocation ancestry | Native records with confirmed returned child IDs | Live event routing, history projection, background reader |
-| Inferred presentation ancestry | NativeMessageAssociations, with separate provenance | Live router, V2 history, background reader |
+| Declared presentation ancestry | NativeMessageAssociations, with separate provenance | Live router, V2 history, background reader |
 | Foreground admission and completion | Existing session turn owner | Composer, foreground renderer |
 | Observed background round | BackgroundRoundReader, serialized per session and binding epoch | Snapshot publisher |
 | Accepted result and visible history | SnapshotStore atomic update | Webview hydration, task tags, final answer projection |
@@ -28,7 +28,7 @@ from other known prompts, so requesting one bubble cannot make a shared file
 appear exclusively owned by that bubble.
 
 See [staged association](staged-message-association.md) for cross-task notification
-ambiguity, local E5 inference, abstention and file-proof exclusions.
+ambiguity, private task declarations, abstention and file-proof exclusions.
 
 ## Publication precedes settlement
 

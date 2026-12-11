@@ -1,6 +1,7 @@
 jest.mock('vscode',()=>({workspace:{getConfiguration:()=>({get:(_k:string,d:unknown)=>d})},window:{createOutputChannel:()=>({appendLine(){},dispose(){}})}}),{virtual:true});
 import {BackendOperationError} from '../transport/protocol/BackendContract';
 import {OpenCodeClient} from '../OpenCodeClient';
+import {stripReplyMetadata} from '../association/ReplyMetadata';
 function fixture(){
  const client=Object.create(OpenCodeClient.prototype) as any,scope={sessionId:'ses_parent',rootId:'msg_A',anchorId:'msg_replyA'};
  const admit=jest.fn(async()=>{});client.protocolBinding={native:{sessions:{admit}},isCurrent:()=>true,generation:7};
@@ -12,7 +13,9 @@ test('background append validates fresh task state, records root identity before
  const f=fixture();f.admit.mockImplementation(async()=>{expect(f.client.nativeAppendRootsBySession.get('ses_parent').size).toBe(1);});
  const result=await f.client.appendBackgroundPrompt('ses_parent','msg_A','Visualize masks');
  expect(result.generation).toBe(7);expect(f.client.nativeAppendRootsBySession.get('ses_parent').get(result.inboxId)).toBe('msg_A');
- expect(f.admit).toHaveBeenCalledWith('ses_parent',{id:result.inboxId,text:'Visualize masks',delivery:'queue'});
+ const [session,payload]=f.admit.mock.calls[0] as unknown as [string,any];
+ expect(session).toBe('ses_parent');expect(payload).toMatchObject({id:result.inboxId,delivery:'queue',metadata:{ocUiTask:{version:1,sessionId:'ses_parent',taskId:'msg_A'}}});
+ expect(stripReplyMetadata(payload.text)).toBe('Visualize masks');
 });
 test('a task that completed since the UI observation rejects append before any admission',async()=>{
  const f=fixture();f.client.readBackgroundRounds.mockResolvedValue([{...f.scope,phase:'complete'}]);

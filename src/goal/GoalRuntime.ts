@@ -1,3 +1,4 @@
+import { stripReplyMetadata } from '../association/ReplyMetadata';
 import type { V2Backend } from '../transport/protocol/V2Backend';
 import { BackendOperationError } from '../transport/protocol/BackendContract';
 import type { BackendSession, BackendPage, BackendMessage } from '../transport/protocol/BackendContract';
@@ -47,7 +48,7 @@ export async function readSessionRuntime(backend: V2Backend, scope: string, goal
         const ref = latest?.model && typeof latest.model === 'object' ? latest.model as Record<string, unknown> : undefined;
         const text = assistants.map(record => Array.isArray(record.native.content) ? record.native.content
             .filter((part): part is { type: 'text'; text: string } => !!part && part.type === 'text' && typeof part.text === 'string')
-            .map(part => part.text).join('\n\n') : '').find(value => value.trim());
+            .map(part => stripReplyMetadata(part.text)).join('\n\n') : '').find(value => value.trim());
         const sampled = records.items.flatMap(record => record.tools);
         const tools = [...sampled.filter(tool => tool.status === 'running' || tool.status === 'streaming'),
             ...sampled.filter(tool => tool.status === 'completed' || tool.status === 'error')].slice(0, 32).map(tool => {

@@ -86,3 +86,14 @@ test('each deferred settlement refreshes conflicts even when the old proof still
  await f.client.settleNativePromptChanges(f.scope,'msg_finalA');await f.client.settleNativePromptChanges(f.scope,'msg_finalA');
  expect(f.client.readBackgroundRounds).toHaveBeenCalledTimes(2);
 });
+
+test('a declared reply can bind its UI alias while model-only file claims remain excluded from Undo',async()=>{
+ const f=fixture(),proof=f.client.backgroundReader.changeProof();
+ proof.owners.delete('msg_finalA');
+ const report={version:1,sessionId:'ses_parent',taskId:'msg_A',added:['candidate.py'],modified:[],deleted:[]};
+ const candidate=message({id:'msg_finalA',type:'assistant',time:{created:120,completed:130},snapshot:{files:['candidate.py']},content:[]},'ses_parent');
+ f.client.backgroundReader.changeProof=()=>({...proof,records:[...proof.records.filter((r:any)=>r.id!=='msg_finalA'),candidate],taskIds:new Set(['msg_A']),declaredOwners:new Map([['msg_finalA','msg_A']]),reports:[{report,messageId:'msg_finalA',at:130}]});
+ const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');
+ expect(result).toMatchObject({files:['a.py','candidate.py'],shared:['candidate.py'],unverified:['candidate.py']});
+ expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[{type:'update',path:'a.py'}],['candidate.py'],['msg_finalA']);
+});

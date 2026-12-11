@@ -350,6 +350,7 @@ describe('A2.1 dormant chat-window facade contract', () => {
     ]);
     expect(Reflect.ownKeys(facade)).toEqual([
       ...Object.keys(facade),
+      'stripReplyMetadata',
       'getSafeShellSpec',
       'planChatWindowContainment',
       'classifyChatWindowIntegrity',
@@ -362,6 +363,7 @@ describe('A2.1 dormant chat-window facade contract', () => {
     ]);
 
     for (const capability of [
+      'stripReplyMetadata',
       'getSafeShellSpec',
       'planChatWindowContainment',
       'classifyChatWindowIntegrity',

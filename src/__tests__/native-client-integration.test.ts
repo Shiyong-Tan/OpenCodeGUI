@@ -1,3 +1,4 @@
+import { stripReplyMetadata } from '../association/ReplyMetadata';
 jest.mock('vscode', () => ({
     workspace: { workspaceFolders: [{ uri: { fsPath: '/fixture' } }], getConfiguration: () => ({ get: (_key: string, fallback: unknown) => fallback }) },
     window: { createOutputChannel: () => ({ appendLine() {}, append() {}, dispose() {} }) },
@@ -281,7 +282,8 @@ test('native chat selects the requested role/model then admits exactly one durab
     expect(native.controls.selectAgent).toHaveBeenCalledWith('ses_A', 'researcher');
     expect(native.sessions.admit).toHaveBeenCalledTimes(1);
     const admitted = native.sessions.admit.mock.calls[0][1];
-    expect(admitted).toMatchObject({ text: 'Fixture', delivery: 'steer' }); expect(admitted.id).toMatch(/^msg_/);
+    expect(admitted).toMatchObject({ delivery: 'steer', metadata: { ocUiTask: {version:1,sessionId:'ses_A',taskId:admitted.id} } }); expect(admitted.id).toMatch(/^msg_/);
+    expect(stripReplyMetadata(admitted.text)).toBe('Fixture');
     expect(client.currentTurnUserMsgIdBySession.get('ses_A')).toBe(admitted.id);
     expect(client.requestJson).not.toHaveBeenCalled(); expect(client.repairFailedCompaction).not.toHaveBeenCalled();
 });

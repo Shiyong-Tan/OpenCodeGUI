@@ -508,6 +508,7 @@ describe('B1-RED-1 dormant non-enumerable facade contract', () => {
       'buildChatPressureAttribution',
     ];
     const existingHiddenMembers = [
+      'stripReplyMetadata',
       'getSafeShellSpec',
       'planChatWindowContainment',
       'classifyChatWindowIntegrity',

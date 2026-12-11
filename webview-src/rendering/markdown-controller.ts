@@ -1,3 +1,4 @@
+import { stripReplyMetadata } from '../../src/association/ReplyMetadata';
 export interface MarkdownMessageCache {
   readonly text?: string;
   _renderSignature?: string;
@@ -239,6 +240,7 @@ export function createMarkdownController(dependencies: MarkdownControllerDepende
   const copyResetTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 
   async function writeTextToClipboard(text: string): Promise<boolean> {
+    text=stripReplyMetadata(text);
     if (!text) return false;
     let copied = false;
     if (dependencies.writeClipboardText) {
@@ -329,7 +331,7 @@ export function createMarkdownController(dependencies: MarkdownControllerDepende
     const richEnhancementStartedAt = dependencies.startRenderPhase?.();
     delete element.dataset.linkified;
     const normalizeMarkdown = dependencies.normalizeMarkdown || normalizeMarkdownText;
-    const raw = dependencies.renderMarkdown(normalizeMarkdown(text || ''));
+    const raw = dependencies.renderMarkdown(normalizeMarkdown(stripReplyMetadata(text || '')));
     element.innerHTML = dependencies.sanitizeHtml(raw, {
       ALLOWED_TAGS,
       ALLOWED_ATTR,
@@ -357,7 +359,7 @@ export function createMarkdownController(dependencies: MarkdownControllerDepende
     message: MarkdownMessageCache | null | undefined,
     linkifyRefs: boolean,
   ): void {
-    const text = typeof message?.text === 'string' ? message.text : '';
+    const text = typeof message?.text === 'string' ? stripReplyMetadata(message.text) : '';
     const signature = `${linkifyRefs ? '1' : '0'}:${text}`;
     if (message && message._renderSignature === signature && typeof message._renderHtml === 'string') {
       content.innerHTML = message._renderHtml;

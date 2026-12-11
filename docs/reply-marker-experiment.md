@@ -117,3 +117,22 @@ location. The native request resolver is documented in
 [v2.3.0 server location handling](https://github.com/anomalyco/opencode/blob/v2.3.0/packages/server/src/location.ts).
 Child model inheritance/override and background notification behavior can be checked
 in [the native subagent tool](https://github.com/anomalyco/opencode/blob/v2.3.0/packages/core/src/tool/plugin/subagent.ts).
+
+## Private protocol implementation validation (2026-12-10)
+
+The replacement admission protocol was exercised with the actual
+`internalTaskPrompt` helper against isolated native V2 primary/child agents using
+`openai/gpt-6-luna`. Six distinct provider responses were observed. The main agent
+returned early while its native child was active; an unrelated second input was
+delivered before that child's report. The child and later main-agent completion
+retained the first task ID, while the unrelated acknowledgement retained the second.
+The connection-local resolver routed the completion to the original task. A short
+follow-up retained that same original ID. All nine checks passed, including persisted
+admission metadata and public-text filtering. Private evidence is in
+`.lab/marker-probe/private-results-91b117d0.json`; the isolated harness is
+`.lab/marker-probe/private-protocol-live.cjs`.
+
+This small live exercise verifies propagation for that sequence, not a guarantee
+that every future model follows instructions. Missing or conflicting declarations
+still abstain. File-report authorization is covered separately by native-evidence
+and actual Git/Undo regression tests; this live exercise requested no file writes.

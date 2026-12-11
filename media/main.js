@@ -6699,7 +6699,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const selectionSource = startPrevious || endPrevious ? previousSource : displayedSource;
         quoteSelectionSource = displayedSource?.role === 'assistant' && activeSessionId && selectionSource?.text ? {
             sessionId:activeSessionId, messageId:previousSource?.messageId || sourceMessage.id,
-            quote:getSelectionMarkdownText(selection), context:selectionSource.text
+            quote:getSelectionMarkdownText(selection), context:window.__ocRendering?.stripReplyMetadata?.(selectionSource.text) ?? selectionSource.text
         } : null;
         const rect = range.getBoundingClientRect();
         if (!rect || (!rect.width && !rect.height)) {
@@ -6868,7 +6868,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function getMessageCopyText(message) {
-        if (message?.role === 'assistant') return getDisplayedAssistantCopyText(message);
+        if (message?.role === 'assistant') {const text=getDisplayedAssistantCopyText(message);return window.__ocRendering?.stripReplyMetadata?.(text) ?? text;}
         if (message?.role === 'user') return getUserMessageCopyText(message);
         return '';
     }
@@ -7835,7 +7835,7 @@ window.addEventListener('beforeunload', () => clearInterval(assistantProcessingT
 
 function stripSystemInjections(text) {
         if (!text) return text;
-        let s = text;
+        let s = window.__ocRendering?.stripReplyMetadata?.(text) ?? text;
 
         // Remove injected mode blocks (including trailing blank lines).
         const modeBlockRe = /^\[(analyze-mode|search-mode)\][\s\S]*?^\s*---\s*(?:\r?\n(?:\s*\r?\n)*)?/im;

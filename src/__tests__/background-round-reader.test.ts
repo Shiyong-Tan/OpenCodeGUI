@@ -2,7 +2,7 @@ import { BackgroundRoundReader } from '../background/BackgroundRoundReader';
 import { message } from '../transport/protocol/V2Codec';
 import type { V2Backend } from '../transport/protocol/V2Backend';
 import { NativeMessageAssociations } from '../association/NativeMessageAssociations';
-import { StagedMessageMatcher } from '../association/StagedMessageMatcher';
+import { internalTaskPrompt } from '../association/ReplyMetadata';
 const scope={sessionId:'ses_parent',rootId:'msg_A',anchorId:'msg_anchorA'};
 const receipt={schemaVersion:1 as const,integrationId:'a'.repeat(64),parentSessionId:'ses_parent',rootId:'msg_A',assistantId:'msg_startA',callId:'call_ses_childA',childSessionId:'ses_childA',taskId:'task_A',attemptId:'attempt_A',alertId:'alert_A',messageId:'msg_alertA'};
 function fixture(){
@@ -32,16 +32,14 @@ test('an early final remains a background projection while a later prompt keeps 
     expect(reader.messageRoot('ses_parent','msg_replyB')).toBe('msg_B');
 });
 
-test('shared semantic presentation agrees with history while inferred calls never become file proof',async()=>{
+test('shared declared presentation agrees with history while declared calls never become file proof',async()=>{
     const f=fixture(),reader=new BackgroundRoundReader();
-    const matcher=new StagedMessageMatcher({encode:async()=>[[1,0]]});
-    jest.spyOn(matcher,'match').mockResolvedValue({rootId:'msg_B',stage:'report',score:.97,gap:.12});
-    const associations=new NativeMessageAssociations(matcher);
+    const associations=new NativeMessageAssociations();
     Object.assign(f.backend,{associations});
-    f.push(f.record('msg_B','user',{text:'PDF fonts'}),f.assistant('msg_startB','PDF fonts dispatched','ses_childB'),f.assistant('msg_anchorB','Fonts working'));
+    f.push(f.record('msg_B','user',internalTaskPrompt('PDF fonts','ses_parent','msg_B')),f.assistant('msg_startB','PDF fonts dispatched','ses_childB'),f.assistant('msg_anchorB','Fonts working'));
     f.push(f.report('msg_reportA','ses_childA'),f.assistant('msg_toolA','',undefined));
-    f.push(f.report('msg_reportB','ses_childB'),f.assistant('msg_coderB','Rebuilding the PDF typography','ses_coderB'));
-    f.push(f.report('msg_reportCoder','ses_coderB'),f.assistant('msg_doneB','The updated PDF is ready'),f.record('msg_idleDone','idle',{outcome:'succeeded'}));
+    f.push(f.report('msg_reportB','ses_childB'),f.assistant('msg_coderB','<!-- oc-ui:reply-to=msg_B -->\nRebuilding the PDF typography','ses_coderB'));
+    f.push(f.report('msg_reportCoder','ses_coderB'),f.assistant('msg_doneB','<!-- oc-ui:reply-to=msg_B -->\nThe updated PDF is ready'),f.record('msg_idleDone','idle',{outcome:'succeeded'}));
     for(const row of f.rows())if(row.kind==='assistant')(row.native.time as {completed?:number}).completed=row.createdAt+1;
     f.active({});
     const b={sessionId:'ses_parent',rootId:'msg_B',anchorId:'msg_anchorB'};

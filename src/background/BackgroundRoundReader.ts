@@ -1,3 +1,4 @@
+import { stripReplyMetadata } from '../association/ReplyMetadata';
 import { KeyedSerialQueue } from '../runtime/KeyedSerialQueue';
 import { stableTranscriptPrefixEnd } from '../transport/protocol/NativeTranscriptBoundary';
 import type { BackgroundRootRepair } from './BackgroundRootRepair';
@@ -12,7 +13,7 @@ import { parseBackgroundScope, parseBackgroundRound, type BackgroundScope, type 
 import type { NativeReceipt } from '../supervisor/native-supervision-protocol';
 import type { PromptChangeProof } from './NativePromptChanges';
 const directoryKey=(s:unknown)=>typeof s==='string'?s.replace(/\\/g,'/').replace(/\/+$/,'').replace(/^([a-z]):/i,d=>d.toUpperCase()):'';
-const textOf=(r:BackendMessage)=>Array.isArray(r.native.content)?r.native.content.filter(p=>p?.type==='text'&&typeof p.text==='string').map(p=>p.text).join('\n\n'):'';
+const textOf=(r:BackendMessage)=>Array.isArray(r.native.content)?r.native.content.filter(p=>p?.type==='text'&&typeof p.text==='string').map(p=>stripReplyMetadata(p.text)).join('\n\n'):'';
 interface Invocation { childId:string; rootId:string; callId:string; reported:boolean; ambiguous:boolean; reused?:boolean; title?:string }
 /** Read-only native continuation ownership. No prompts, model calls or foreground lifecycle writes. */
 export class BackgroundRoundReader {
@@ -113,11 +114,11 @@ export class BackgroundRoundReader {
                 owner=associations.roots.get(record.id);if(owner)ensureGroup(owner);
             }
             const group=owner?groups.get(owner):undefined;
-            const binding=!unverifiedAlert&&!associations?.inferred.has(record.id)&&!associations?.unresolved.has(record.id)?anchorBindings.get(record.id):undefined;
+            const binding=!unverifiedAlert&&!associations?.declared.has(record.id)&&!associations?.unresolved.has(record.id)?anchorBindings.get(record.id):undefined;
             const displayOwner=binding||(record.kind==='synthetic'?notificationOwner:owner),displayGroup=displayOwner?groups.get(displayOwner):undefined;
             if(record.kind==='idle')for(const g of groups.values())if(lastAssistant&&g.latest?.id===lastAssistant&&g.lastAssistant===lastAssistant)g.idle=record;
             if(!displayOwner)continue;
-            owners.set(record.id,displayOwner);if(binding||inputId)parents.set(record.id,associations?.inferred.has(record.id)?displayOwner:binding||inputId!);
+            owners.set(record.id,displayOwner);if(binding||inputId)parents.set(record.id,associations?.declared.has(record.id)?displayOwner:binding||inputId!);
             if(record.kind==='assistant'){
                 previousAssistant=record;
                 lastAssistant=record.id;
@@ -132,7 +133,7 @@ export class BackgroundRoundReader {
                     if(old?.callId===key)continue;
                     const timing=tool.native.time as {ran?:number;completed?:number}|undefined;
                     const requested=((tool.native.state as {input?:{sessionID?:unknown}}|undefined)?.input)?.sessionID;
-                    fileCalls.push({childId,rootId:owner,ambiguous:!!associations?.inferred.has(record.id)||tool.status!=='completed'||
+                    fileCalls.push({childId,rootId:owner,ambiguous:!!associations?.declared.has(record.id)||tool.status!=='completed'||
                         tool.name==='subagent'&&typeof requested==='string'&&!!requested&&requested!==childId,
                         fresh:tool.name==='subagent'&&!requested,
                         startedAt:timing?.ran,completedAt:timing?.completed});
@@ -183,7 +184,7 @@ export class BackgroundRoundReader {
         const childIds=[...new Set([...relevant].flatMap(root=>[...groups.get(root)!.children]))];
         if(childIds.length>128)throw Error('Background child bound exceeded');
         if(!childIds.length&&!scopes.some(s=>completedLegacyRoots.has(s.rootId))){
-            this.rememberChangeProof(sessionId,records,owners,fileCalls,associations?.inferred);
+            this.rememberChangeProof(sessionId,records,owners,fileCalls,associations?.declared,associations?.taskIds,associations?.fileReports);
             return foregroundRounds;
         }
         for(let i=0;i<childIds.length;i+=4)await Promise.all(childIds.slice(i,i+4).map(async id=>{
@@ -204,7 +205,7 @@ export class BackgroundRoundReader {
         if(epoch!==this.epoch)throw Error('Background observation binding changed');
         for(const [id,root] of owners)this.messageRoots.set(sessionId+':'+id,root);
         for(const call of calls.values())this.reportRoots.set(sessionId+':'+call.childId,call.ambiguous?'unknown':call.rootId);
-        this.rememberChangeProof(sessionId,records,owners,fileCalls,associations?.inferred);
+        this.rememberChangeProof(sessionId,records,owners,fileCalls,associations?.declared,associations?.taskIds,associations?.fileReports);
         while(this.messageRoots.size>4096)this.messageRoots.delete(this.messageRoots.keys().next().value!);
         while(this.reportRoots.size>128)this.reportRoots.delete(this.reportRoots.keys().next().value!);
         const childrenFor=(root:string)=>runtime.children.filter(c=>{
@@ -242,8 +243,10 @@ export class BackgroundRoundReader {
         }
         return result;
     }
-    private rememberChangeProof(sessionId:string,records:BackendMessage[],owners:ReadonlyMap<string,string>,calls:PromptChangeProof['children'],inferred:ReadonlySet<string>=new Set()):void {
-        this.changeProofs.set(sessionId,{records,owners:new Map([...owners].filter(([id])=>!inferred.has(id))),children:calls.map(call=>({...call}))});
+    private rememberChangeProof(sessionId:string,records:BackendMessage[],owners:ReadonlyMap<string,string>,calls:PromptChangeProof['children'],declared:ReadonlySet<string>=new Set(),taskIds?:ReadonlySet<string>,reports?:ReadonlyMap<string,import('../association/ReplyMetadata').FileReport>):void {
+        this.changeProofs.set(sessionId,{records,owners:new Map([...owners].filter(([id])=>!declared.has(id))),children:calls.map(call=>({...call})),
+            ...(taskIds?.size?{taskIds:new Set(taskIds)}:{}),...(declared.size?{declaredOwners:new Map([...owners].filter(([id])=>declared.has(id)))}:{}),
+            ...(reports?.size?{reports:[...reports].map(([messageId,report])=>({report,messageId,at:Number((records.find(r=>r.id===messageId)?.native.time as {completed?:number})?.completed)||records.find(r=>r.id===messageId)!.createdAt}))}:{})});
         while(this.changeProofs.size>8)this.changeProofs.delete(this.changeProofs.keys().next().value!);
     }
     /** Read hints for the specific pre-v16 ownership bug; never imports arbitrary remote users. */

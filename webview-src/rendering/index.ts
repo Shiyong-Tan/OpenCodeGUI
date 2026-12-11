@@ -1,3 +1,4 @@
+import { stripReplyMetadata } from '../../src/association/ReplyMetadata';
 import { renderSubagentCards } from './subagent-cards';
 import { patchSubagentTools } from './subagent-tool-renderer';
 import { buildChatPressureAttribution } from './chat-pressure-attribution';
@@ -43,6 +44,7 @@ const hiddenCapability = (value: unknown): PropertyDescriptor => ({
 });
 
 const facade = Object.freeze(Object.defineProperties(facadeBase, {
+  stripReplyMetadata: hiddenCapability(stripReplyMetadata),
   getSafeShellSpec: hiddenCapability(getSafeShellSpec),
   planChatWindowContainment: hiddenCapability(planChatWindowContainment),
   classifyChatWindowIntegrity: hiddenCapability(classifyChatWindowIntegrity),
@@ -53,6 +55,7 @@ const facade = Object.freeze(Object.defineProperties(facadeBase, {
   patchSubagentTools: hiddenCapability(patchSubagentTools),
   renderSubagentCards: hiddenCapability(renderSubagentCards),
 })) as typeof facadeBase
+  & { readonly stripReplyMetadata: typeof stripReplyMetadata }
   & { readonly getSafeShellSpec: typeof getSafeShellSpec }
   & { readonly planChatWindowContainment: typeof planChatWindowContainment }
   & { readonly classifyChatWindowIntegrity: typeof classifyChatWindowIntegrity }

@@ -8,17 +8,15 @@ import { backgroundPrefixProven } from '../../background/BackgroundInvocation';
 import { V2TranscriptCache } from './V2TranscriptCache';
 import { executionWindowProven, type ExecutionWindow } from './V2ExecutionWindow';
 import { NativeMessageAssociations } from '../../association/NativeMessageAssociations';
-import { StagedMessageMatcher } from '../../association/StagedMessageMatcher';
-import { LocalSemanticEncoder } from '../../association/LocalSemanticEncoder';
 import type { NativeReceipt } from '../../supervisor/native-supervision-protocol';
-import type { SemanticDecision } from '../../association/StagedMessageMatcher';
+import type { AssociationDecision } from '../../association/NativeMessageAssociations';
 
 /** Native transport composition with a connection-local read cache, never a UI writer. */
 export class V2Backend {
     associationAlertReceipt?: (session: string, id: string) => Promise<Readonly<NativeReceipt> | undefined>;
     associationAppends?: (session: string) => ReadonlyMap<string, string> | undefined;
-    associationObserved?: (session: string, id: string, root: string | undefined, decision?: SemanticDecision) => void;
-    readonly associations = new NativeMessageAssociations(new StagedMessageMatcher(new LocalSemanticEncoder()),
+    associationObserved?: (session: string, id: string, root: string | undefined, decision?: AssociationDecision) => void;
+    readonly associations = new NativeMessageAssociations(
         (session, id) => this.associationAlertReceipt?.(session, id) ?? Promise.resolve(undefined),
         (session, id, root, decision) => this.associationObserved?.(session, id, root, decision));
     readonly sessions: V2SessionAdapter;

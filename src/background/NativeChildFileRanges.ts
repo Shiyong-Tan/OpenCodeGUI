@@ -32,6 +32,11 @@ export async function readChildFileRecords(backend:V2Backend,id:string):Promise<
             if(row.sessionId!==id||seen.has(row.id)||seen.size>=4096)throw Error('Child file transcript identity or bound mismatch');
             seen.add(row.id);
             if(row.kind==='user'||row.kind==='idle')rows.push({...row,native:{},tools:[]});
+            // Retain only bounded report/snapshot evidence, never the child's tool payloads.
+            else if(row.kind==='assistant'){
+                const content=Array.isArray(row.native.content)?row.native.content.filter(p=>p.type==='text'&&typeof p.text==='string').map(p=>({type:'text',text:p.text})):[];
+                rows.push({...row,tools:[],native:{content,snapshot:row.native.snapshot,time:row.native.time}});
+            }
         }
         if(!page.next)return rows;
         if(cursors.has(page.next))throw Error('Child file cursor did not advance');cursors.add(page.next);cursor=page.next;

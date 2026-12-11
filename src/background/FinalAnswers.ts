@@ -1,3 +1,4 @@
+import { stripReplyMetadata } from '../association/ReplyMetadata';
 import type { BackendMessage } from '../transport/protocol/BackendContract';
 
 export interface FinalAnswer { messageId: string; text: string }
@@ -13,7 +14,7 @@ export function finalAnswer(record: BackendMessage): FinalAnswer | undefined {
     if (typeof completed !== 'number' || !Number.isFinite(completed) || completed < record.createdAt) return;
     const text = record.native.content.filter(part => part?.type === 'text' &&
         part.native?.phase === 'final_answer' && typeof part.text === 'string')
-        .map(part => part.text as string).join('\n\n');
+        .map(part => stripReplyMetadata(part.text as string)).join('\n\n');
     return text.trim() ? { messageId: record.id, text } : undefined;
 }
 /** Presentation only: receipts retain every answer and its proven prompt owner. */

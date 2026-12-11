@@ -3,6 +3,7 @@ import { BackendOperationError } from './transport/protocol/BackendContract';
 import { BackgroundEventRouter } from './background/BackgroundEventRouter';
 import { BackgroundRoundReader } from './background/BackgroundRoundReader';
 import { readPromptFileClaims, type NativePromptFileList } from './background/NativePromptChanges';
+import { internalTaskPrompt, ReplyMetadataStream, publicProtocolValue } from './association/ReplyMetadata';
 import type { BackgroundRound, BackgroundScope } from './background/BackgroundProtocol';
 import { readGoalRuntime, readSessionRuntime } from './goal/GoalRuntime';
 import { GoalReplyReader, type GoalReplyScope } from './goal/GoalReply';
@@ -5435,11 +5436,13 @@ export class OpenCodeClient {
         this.nativeTools?.clear();
         this.nativeChildPresentation?.clear();
         this.nativeTextDeltaLengthsByPart?.clear();
+        this.replyMetadataStream?.clear();
         this.goalReplies?.clear();
         this.goalHistory?.clear();
         this.backgroundRouter?.clear();this.backgroundReader?.clearRouting();this.nativeAppendRootsBySession?.clear();
     }
     private readonly nativeAppendRootsBySession=new Map<string,Map<string,string>>();
+    private readonly replyMetadataStream=new ReplyMetadataStream();
     private readonly backgroundRouter = new BackgroundEventRouter({
         assistantRoot: async(session,id)=>this.protocolBinding?.native?.associations.root(session,id),
         message: async (session,id) => { const backend=this.protocolBinding?.native; if(!backend)throw Error('Native service unavailable'); return backend.sessions.message(session,id); },
@@ -5487,14 +5490,14 @@ export class OpenCodeClient {
             const initiallyQuiet=await quiet();
             const owns=(proof:ReturnType<BackgroundRoundReader['changeProof']>)=>!!proof&&
                 proof.owners.get(scope.rootId)===scope.rootId&&proof.owners.get(scope.anchorId)===scope.rootId&&
-                (!replyId||proof.owners.get(replyId)===scope.rootId);
+                (!replyId||proof.owners.get(replyId)===scope.rootId||proof.taskIds?.has(scope.rootId)&&proof.declaredOwners?.get(replyId)===scope.rootId);
             // Settlement may have waited while newer prompts wrote shared files.
             // A previously valid ownership cache is not a fresh conflict proof.
             await this.readBackgroundRounds([scope],new Map([[scope.anchorId,scope.rootId]]));
             const proof=this.backgroundReader.changeProof(scope.sessionId);
             if(!owns(proof))throw Error('Prompt change ownership proof unavailable');
             if(binding!==this.protocolBinding||!binding.isCurrent())return;
-            const claims=await readPromptFileClaims(backend,scope.sessionId,proof!,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
+            const claims=await readPromptFileClaims(backend,scope.sessionId,proof!,paths=>normalizeTouchedFiles(this.workspaceRoot,paths),publishFiles?async previews=>{const preview=previews.find(c=>c.rootId===scope.rootId);if(preview){await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);if(!await publishFiles(preview))throw Error('File preview scope no longer visible');}}:undefined);
             const claim=claims.find(c=>c.rootId===scope.rootId);
             if(!claim||binding!==this.protocolBinding||!binding.isCurrent())return;
             if(publishFiles){await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);if(!await publishFiles({...claim,settlementPending:true}))return;}
@@ -5508,6 +5511,7 @@ export class OpenCodeClient {
             return gate.commit(revision,async()=>{
                 if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.has(scope.sessionId))return;
                 const nativeShared=claim.shared.length;
+                claim.shared=[...new Set([...claim.shared,...(claim.unverified||[])])];
                 const shared=await gitUndo.mergePromptFileConflicts(scope.sessionId,scope.rootId,claims);
                 claim.shared=[...new Set([...claim.shared,...shared])].filter(f=>claim.files.includes(f));
                 const exclusive=claim.files.filter(f=>!claim.shared.includes(f));
@@ -5538,7 +5542,7 @@ export class OpenCodeClient {
         try{await this.getWorkspaceMutationGate().admit(async()=>{
             if(binding!==this.protocolBinding||!binding.isCurrent())throw Error('Background append service binding changed.');
             if(this.backgroundReader.pendingScope(session,root)?.anchorId!==scope.anchorId)throw Error('This background task is no longer appendable.');
-            await binding.native!.sessions.admit(session,{id:inboxId,text,delivery:'queue'});
+            await binding.native!.sessions.admit(session,{id:inboxId,...internalTaskPrompt(text,session,root),delivery:'queue'});
         });}
         catch(error){
             if(error instanceof BackendOperationError&&error.reason==='ambiguous')return {inboxId,anchorId:scope.anchorId,generation:binding.generation,uncertain:true};
@@ -5574,7 +5578,7 @@ export class OpenCodeClient {
         if(binding.native){
             binding.native.associationAlertReceipt=(session,id)=>this.normalSupervisor?.lookupNativeReceipt(session,id)??Promise.resolve(undefined);
             binding.native.associationAppends=session=>this.nativeAppendRootsBySession.get(session);
-            binding.native.associationObserved=(session,id,root,decision)=>this.logUiDebug(`EXT: native.association | sessionId=${session} | messageId=${id} | rootId=${root||'unassigned'} | source=${decision?.stage||'continuation'} | score=${decision?.score.toFixed(4)||'none'} | gap=${decision?.gap.toFixed(4)||'none'}`);
+            binding.native.associationObserved=(session,id,root,decision)=>this.logUiDebug(`EXT: native.association | sessionId=${session} | messageId=${id} | rootId=${root||'unassigned'} | source=${decision?.source||'unassigned'}`);
         }
         if (binding.native) this.nativeEvents = new V2EventIntegration(binding.native, {
             isCurrent: binding.isCurrent,
@@ -5603,6 +5607,9 @@ export class OpenCodeClient {
         if (!['session.text.delta', 'session.text.ended'].includes(event.type)) return;
         const messageId = event.assistantMessageId!, part: Record<string, unknown> = { id: `${messageId}_${event.ordinal}`, sessionID: event.sessionId,
             messageID: messageId, type: 'text', ...(event.type.endsWith('.delta') ? { delta: event.payload.delta } : { text: event.payload.text }) };
+        const streamKey=event.sessionId+':'+messageId+':'+event.ordinal;
+        if(typeof part.text==='string')part.text=this.replyMetadataStream.ended(streamKey,part.text);
+        if(typeof part.delta==='string')part.delta=this.replyMetadataStream.delta(streamKey,part.delta);
         if (typeof part.delta === 'string') {
             const key = this.getAssistantTextLengthPartKey(messageId, part);
             const received = this.nativeTextDeltaLengthsByPart.get(key) || 0;
@@ -5615,7 +5622,7 @@ export class OpenCodeClient {
             part.delta = part.delta.slice(Math.max(0, shown - received));
             if (!part.delta) return;
         }
-        this.handleClassifiedServerEvent('message.part.updated', { part }, 'sse', 0);
+        this.handleClassifiedServerEvent('message.part.updated', { part: publicProtocolValue(part) }, 'sse', 0);
     }
     private async acceptNativeTool(event: BackendEvent): Promise<void> {
         const binding = this.protocolBinding, turn = this.turnStateBySession.get(event.sessionId || '');
@@ -5639,7 +5646,7 @@ export class OpenCodeClient {
                 || turn !== this.turnStateBySession.get(event.sessionId || '')
                 || this.turnFinishedBySession.has(event.sessionId || '')) return;
         }
-        this.handleClassifiedServerEvent('message.part.updated', { part }, 'sse', 0);
+        this.handleClassifiedServerEvent('message.part.updated', { part: publicProtocolValue(part) }, 'sse', 0);
         if (part.tool === 'subagent' && child && ['completed', 'error'].includes(String(state.status))
             && this.subagentToParentSessionMap.get(child) === event.sessionId) await this.reconcileNativeExecution(child);
     }
@@ -5801,7 +5808,7 @@ export class OpenCodeClient {
             if (item.info.role !== 'assistant' || !this.shouldReplayResyncMessage(sessionId, item.info)) continue;
             const info = item.info;
             this.handleClassifiedServerEvent('message.updated', { info: { ...info, finish: undefined, time: { created: (info.time as any)?.created } } }, 'sse', 0);
-            for (const part of item.parts) this.handleClassifiedServerEvent('message.part.updated', { part }, 'sse', 0);
+            for (const part of item.parts) this.handleClassifiedServerEvent('message.part.updated', { part: publicProtocolValue(part) }, 'sse', 0);
             if (info.finish === 'stop' || info.error) {
                 acceptedTerminal = true;
                 this.handleClassifiedServerEvent('message.updated', { info }, 'sse', 0);
@@ -7326,7 +7333,7 @@ export class OpenCodeClient {
                         await new V2GoalAdapter(native.transport).command(sessionId, options.nativeGoal);
                     } else {
                     this.setCurrentTurnUserMsgId(sessionId, id, 'native-admission-owner');
-                    await native.sessions.admit(sessionId, { id, text: message, delivery: this.backgroundRouter.isBackgroundExecution(sessionId) ? 'queue' : 'steer', files: options.files?.map(file =>
+                    await native.sessions.admit(sessionId, { id, ...internalTaskPrompt(message,sessionId,id), delivery: this.backgroundRouter.isBackgroundExecution(sessionId) ? 'queue' : 'steer', files: options.files?.map(file =>
                         ({ uri: typeof file === 'string' ? vscode.Uri.file(file).toString() : file.url })) });
                     this.handleClassifiedServerEvent('message.updated', { info: { id, sessionID: sessionId, role: 'user', time: { created: Date.now() } } }, 'sse', 0);
                     }
@@ -7374,7 +7381,7 @@ export class OpenCodeClient {
                 // Bind durable identity before admission so a fast delivered event cannot bind another item.
                 pending.serverMsgId = id;
                 this.appendTurnStateBySession.get(sessionId)!.appendUserMsgIds.add(id);
-                await captured.native!.sessions.admit(sessionId, { id, text: message, delivery: 'queue' });
+                await captured.native!.sessions.admit(sessionId, { id, ...internalTaskPrompt(message,sessionId,options.rootUserMsgId||this.getAppendRootUserMsgId(sessionId)||id), delivery: 'queue' });
                 return { inboxId: id, generation: binding.generation };
             });
         }

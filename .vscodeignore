@@ -101,3 +101,10 @@ opencode.json*
 .agents/**
 AGENTS.md
 out/**/__tests__/**
+
+# Removed association runtime; exclude stale caches/builds from older checkouts.
+assets/message-association/**
+assets/association-notices/**
+out/association/LocalSemanticEncoder.*
+out/association/StagedMessageMatcher.*
+out/association/semantic-worker.*
