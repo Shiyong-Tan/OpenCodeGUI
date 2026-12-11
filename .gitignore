@@ -10,6 +10,7 @@ TEST_VERIFICATION.md
 _tmp_undo_restore_excerpt.txt
 
 # Local scratch/debug artifacts
+.lab/association-benchmark/
 .sisyphus/
 *.log
 *.vsix
