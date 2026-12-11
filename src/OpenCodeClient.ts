@@ -1,3 +1,4 @@
+import { reportedTaskFiles } from './changes/ReportedTaskFiles';
 import { filterWorkspaceGitFiles } from './changes/GitIgnoreFilter';
 import { WorkspaceMutationGate } from './runtime/WorkspaceMutationGate';
 import { BackendOperationError } from './transport/protocol/BackendContract';
@@ -5513,7 +5514,7 @@ export class OpenCodeClient {
                 for(const id of active){const row=await backend.sessions.getSession(id);if(typeof row.location.directory!=='string')throw Error('Workspace writer directory unavailable');if(directoryKey(row.location.directory)===directoryKey(backend.transport.connection.directory))return false;}
                 return binding===this.protocolBinding&&binding.isCurrent();
             };
-            const initiallyQuiet=await quiet();
+            const initiallyQuiet=await quiet().catch(()=>false);
             const owns=(proof:ReturnType<BackgroundRoundReader['changeProof']>)=>{
                 if(!proof||proof.owners.get(scope.rootId)!==scope.rootId)return false;
                 const messageOwned=(id:string)=>proof.owners.get(id)===scope.rootId||
@@ -5528,10 +5529,34 @@ export class OpenCodeClient {
             const proof=this.backgroundReader.changeProof(scope.sessionId);
             if(!owns(proof))throw Error('Prompt change ownership proof unavailable');
             if(binding!==this.protocolBinding||!binding.isCurrent())return;
-            const claims=await readPromptFileClaims(backend,scope.sessionId,proof!,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
-            const paths=[...new Set(claims.flatMap(c=>c.files))];
-            const filtered=await filterWorkspaceGitFiles(this.workspaceRoot,paths)??
+            const filterFiles=async(paths:string[])=>await filterWorkspaceGitFiles(this.workspaceRoot,paths)??
                 (this.gitUndo?await this.gitUndo.filterPromptFiles(scope.sessionId,scope.rootId,paths):paths);
+            const report=reportedTaskFiles(proof!,scope.sessionId,scope.rootId,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
+            const reported=report===undefined?undefined:await filterFiles(report);
+            // Showing the declared list does not require proving the entire child history.
+            // Undo fences remain private metadata and are enforced by the normal Undo path.
+            if(reported!==undefined&&(!initiallyQuiet||!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))){
+                if(binding!==this.protocolBinding||!binding.isCurrent())return;
+                await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
+                return {files:reported,shared:[],unverified:reported,settlementPending:true};
+            }
+            let claims:Awaited<ReturnType<typeof readPromptFileClaims>>;
+            try{claims=await readPromptFileClaims(backend,scope.sessionId,proof!,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));}
+            catch(error){
+                if(reported===undefined)throw error;
+                if(binding!==this.protocolBinding||!binding.isCurrent())return;
+                this.logUiDebug(`EXT: background.undo.proof.unavailable | sessionId=${scope.sessionId} | rootId=${scope.rootId}`);
+                await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
+                return {files:reported,shared:[],unverified:reported,settlementPending:true};
+            }
+            if(reported!==undefined){
+                let own=claims.find(c=>c.rootId===scope.rootId);
+                if(!own){own={rootId:scope.rootId,files:[],shared:[]};claims.push(own);}
+                const proven=new Set(own.files.filter(f=>!own!.unverified?.includes(f)));
+                own.files=reported;own.unverified=reported.filter(f=>!proven.has(f));
+            }
+            const paths=[...new Set(claims.flatMap(c=>c.files))];
+            const filtered=await filterFiles(paths);
             const allowed=new Set(filtered);
             for(const row of claims){
                 row.files=row.files.filter(f=>allowed.has(f));row.shared=row.shared.filter(f=>allowed.has(f));
@@ -5546,7 +5571,7 @@ export class OpenCodeClient {
                 return {...claim,settlementPending:true};
             }
             if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return {...claim};
-            if(!await quiet())return {...claim,settlementPending:true};
+            if(!await quiet().catch(()=>false))return {...claim,settlementPending:true};
             const gitUndo=this.gitUndo;
             try { return await gate.commit(revision,async()=>{
                 if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.has(scope.sessionId))return;

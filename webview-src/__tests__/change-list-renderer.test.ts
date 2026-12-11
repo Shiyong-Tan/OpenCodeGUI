@@ -34,3 +34,10 @@ test('uncertain related files are read-only for prompt diffs and never display m
  const p=deriveChangeListPresentation({id:'list-A',meta:{kind:'changeList',files:['known.py','related.py'],unverifiedFiles:['related.py'],settlementPending:true,statsByPath:{'related.py':{additions:20,deletions:4}}}})!;
  expect(p).toMatchObject({unverified:true,settlementPending:true});expect(p.rows[1]).toMatchObject({unverified:true,shared:true,showStats:false});expect(p.rows[0].shared).toBe(false);
 });
+
+test('task-reported files use normal colors while Undo and prompt-diff exclusions remain intact',()=>{
+ const p=deriveChangeListPresentation({id:'list-A',meta:{kind:'changeList',promptOwned:true,files:['uncertain.py','shared.py'],unverifiedFiles:['uncertain.py'],sharedFiles:['shared.py']}})!;
+ expect(p.rows.every(r=>!r.highlightExcluded)).toBe(true);
+ expect(p.rows.every(r=>r.shared)).toBe(true);
+ expect(p.unverified).toBe(true);expect(p.shared).toBe(true);
+});

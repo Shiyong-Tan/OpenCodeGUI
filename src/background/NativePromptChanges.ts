@@ -33,25 +33,20 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
         const byFile=intervals.get(root)||new Map<string,Array<{start:number;end:number}>>();intervals.set(root,byFile);
         for(const file of files){const key=pathKey(file),spans=byFile.get(key)||[];spans.push({start,end});byFile.set(key,spans);}
     };
-    const observed=new Map<string,Array<{start:number;end:number}>>(),observedNames=new Map<string,string>(),reports=[...(proof.reports||[])];
-    const observe=(paths:string[],start:number,end:number)=>{for(const path of normalize(paths)){const key=pathKey(path),spans=observed.get(key)||[];spans.push({start,end});observed.set(key,spans);if(!observedNames.has(key))observedNames.set(key,path);}};
-    const snapshotFiles=(rows:readonly BackendMessage[])=>{for(const row of rows)if(row.kind==='assistant'){
-        const snapshot=row.native.snapshot as {files?:unknown}|undefined,end=(row.native.time as {completed?:number}|undefined)?.completed;
-        if(Array.isArray(snapshot?.files))observe(snapshot.files.filter((p):p is string=>typeof p==='string'),row.createdAt,end??row.createdAt);
-    }};
+    const reports=[...(proof.reports||[])];
     const hints=()=>{
         const result=new Map<string,Set<string>>();
         for(const {report,at} of reports){
             if(report.sessionId!==sessionId||!proof.taskIds?.has(report.taskId))continue;
             const start=proof.records.find(r=>r.id===report.taskId)?.createdAt;if(start===undefined)continue;
-            const files=normalize([...report.added,...report.modified,...report.deleted]).filter(file=>(observed.get(pathKey(file))||[]).some(span=>span.start<=at&&span.end>=start)).map(file=>observedNames.get(pathKey(file))!);
+            if(at<start)continue;
+            const files=normalize([...report.added,...report.modified,...report.deleted]);
             const paths=result.get(report.taskId)||new Set<string>();for(const file of files)paths.add(file);result.set(report.taskId,paths);
             if(paths.size>10000)throw Error('Reported file hint bound exceeded');
         }
         return result;
     };
-    // Snapshot/diff files only verify that a reported path changed. They never
-    // establish which prompt changed it in a shared workspace.
+    // Native mutation tools establish rollback ranges; reports establish display paths.
     for(const row of proof.records){
         const root=proof.owners.get(row.id);
         if(row.kind==='user'&&root)add(root,[]);
@@ -60,15 +55,6 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
         const end=(row.native.time as {completed?:number}|undefined)?.completed;
         const files=row.tools.flatMap(mutationPaths);
         if(root)addRange(root,files,row.createdAt,end??Infinity);else add(declared!,files);
-        observe(files,row.createdAt,end??row.createdAt);
-    }
-    snapshotFiles(proof.records);
-    const parentTurns=nativeFileTurns(proof.records);
-    let rangeCount=0;
-    for(const turn of parentTurns)for(const user of turn.users){
-        const root=proof.owners.get(user.id);if(!root)continue;
-        if(++rangeCount>256)throw Error('Prompt change range bound exceeded');
-        const files=await backend.controls.changedFiles(sessionId,user.id);observe(files,turn.start,turn.end);
     }
     const children=new Map<string,ChildFileInvocation[]>();
     for(const call of proof.children){const calls=children.get(call.childId)||[];calls.push(call);children.set(call.childId,calls);add(call.rootId,[]);}
@@ -77,7 +63,6 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
         const child=await backend.sessions.getSession(id);
         if(child.parentId!==sessionId||!directoryKey(child.location.directory)||directoryKey(child.location.directory)!==directoryKey(backend.transport.connection.directory))throw Error('Child change ancestry mismatch');
         const records=await readChildFileRecords(backend,id),owners=childFileInputs(records,calls);
-        snapshotFiles(records);
         for(const row of records)if(row.kind==='assistant'){
             const text=Array.isArray(row.native.content)?row.native.content.filter(p=>p.type==='text').map(p=>p.text).join('\n\n'):'';
             const report=fileReport(text),at=(row.native.time as {completed?:number}|undefined)?.completed;
@@ -88,10 +73,6 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
             const roots=new Set(turn.users.map(user=>owners?.get(user.id)).filter((root):root is string=>!!root));
             const steps=records.filter(r=>r.kind==='assistant'&&r.createdAt>=turn.start&&r.createdAt<=turn.end);
             const paths=steps.flatMap(row=>row.tools.flatMap(mutationPaths));
-            observe(paths,turn.start,turn.end);
-            if(owners){
-                const files=await backend.controls.changedFiles(id,turn.users[0].id);observe(files,turn.start,turn.end);
-            }
             if(roots.size===1){addRange([...roots][0],paths,turn.start,turn.end);}
             else for(const file of normalize(paths)){
                 const key=pathKey(file),ranges=unknownFiles.get(key)||[];

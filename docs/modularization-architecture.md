@@ -17,6 +17,9 @@ V2 Changed files cards are collected and published once per actual terminal repl
 A durable version-3 collection receipt prevents timer/reload rescans, including on
 failure or unavailable Git checkpoints. V1 retains its existing emitter. See the
 asynchronous prompt architecture for report/tool provenance and Git ignore filtering.
+The latest scoped main file report owns the displayed paths; native rollback
+proof does not control their visibility or color. Unsafe file exclusions remain
+internal and are explained by Undo confirmation.
 
 Native notification ownership and execution ownership are distinct. A verified child
 report keeps its original dispatch root, but when inserted between a confirmed

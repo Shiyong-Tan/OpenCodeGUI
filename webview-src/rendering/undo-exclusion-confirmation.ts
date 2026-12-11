@@ -1,6 +1,6 @@
 interface UndoMessage {role?:string;meta?:Record<string,unknown>}
 interface UndoView {timeline:readonly string[];messagesById:ReadonlyMap<string,UndoMessage>;hiddenSet?:ReadonlySet<string>}
-export const UNVERIFIED_UNDO_NOTICE='Ownership of these files for this prompt is not yet verified. They are excluded from automatic Undo; this does not necessarily mean another prompt changed them.';
+export const UNVERIFIED_UNDO_NOTICE='Safe file checkpoints are unavailable for these files. Automatic Undo will leave them unchanged.';
 export const SHARED_UNDO_NOTICE='Some files were changed by multiple prompts. They are excluded from automatic Undo because their changes cannot be separated safely.';
 export function undoExclusions(session:UndoView,anchorId:string):{files:string[];unverified:boolean}{
     const start=session.timeline.indexOf(anchorId),files=new Set<string>();let unverified=false;
@@ -38,7 +38,7 @@ export function confirmUndoExclusions(document:Document,scope:ReturnType<typeof 
         const list=document.createElement('ul');
         for(const file of scope.files.slice(0,12)){const item=document.createElement('li');item.textContent=file;list.appendChild(item);}
         if(scope.files.length>12){const item=document.createElement('li');item.textContent=`And ${scope.files.length-12} more files`;list.appendChild(item);}
-        const question=document.createElement('p');question.textContent='Continue with the standard Undo checks? Ownership and conflict protection will still apply.';
+        const question=document.createElement('p');question.textContent='Continue with Undo for the remaining files? Excluded files will stay unchanged, and standard conflict checks will still apply.';
         const actions=document.createElement('div');actions.className='undo-exclusion-actions';
         const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';
         const proceed=document.createElement('button');proceed.type='button';proceed.className='primary';proceed.textContent='Continue';

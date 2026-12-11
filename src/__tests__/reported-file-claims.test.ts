@@ -1,7 +1,7 @@
 import { readPromptFileClaims, type PromptChangeProof } from '../background/NativePromptChanges';
 import { message } from '../transport/protocol/V2Codec';
 import type { V2Backend } from '../transport/protocol/V2Backend';
-const report={version:1 as const,sessionId:'ses_parent',taskId:'msg_A',added:['a.py','invented.py'],modified:[],deleted:[]};
+const report={version:1 as const,sessionId:'ses_parent',taskId:'msg_A',added:['a.py','reported-only.py'],modified:[],deleted:[]};
 function fixture(owned:boolean){
  const user=message({id:'msg_A',type:'user',time:{created:100},text:'Work'},'ses_parent');
  const step=message({id:'msg_step',type:'assistant',time:{created:120,completed:130},content:[],snapshot:{files:['a.py']}},'ses_parent');
@@ -10,20 +10,20 @@ function fixture(owned:boolean){
  const proof:PromptChangeProof={records:[user,step],owners:new Map([['msg_A','msg_A'],...(owned?[['msg_step','msg_A'] as [string,string]]:[])]),children:[],taskIds:new Set(['msg_A']),reports:[{report,messageId:'msg_step',at:140}]};
  return {backend,proof,changedFiles};
 }
-test('reported names are checked against actual changes, not merely existence or model assertions',async()=>{
+test('registered file reports display without requiring a matching global workspace diff',async()=>{
  const f=fixture(true),preview=jest.fn(async()=>{});
  const claims=await readPromptFileClaims(f.backend,'ses_parent',f.proof,p=>p,preview);
- expect(claims).toEqual([{rootId:'msg_A',files:['a.py'],shared:[],unverified:['a.py']}]);
+ expect(claims).toEqual([{rootId:'msg_A',files:['a.py','reported-only.py'],shared:[],unverified:['a.py','reported-only.py']}]);
  expect(preview).not.toHaveBeenCalled();
 });
-test('a model-declared owner can surface an observed file but never turns it into native ownership proof',async()=>{
+test('a model-declared list does not become file rollback proof',async()=>{
  const f=fixture(false);
- expect(await readPromptFileClaims(f.backend,'ses_parent',f.proof,p=>p)).toEqual([{rootId:'msg_A',files:['a.py'],shared:[],unverified:['a.py']}]);
+ expect(await readPromptFileClaims(f.backend,'ses_parent',f.proof,p=>p)).toEqual([{rootId:'msg_A',files:['a.py','reported-only.py'],shared:[],unverified:['a.py','reported-only.py']}]);
  expect(f.proof.owners.has('msg_step')).toBe(false);
 });
 test.each(['old','future','unregistered'])('unrelated or out-of-window reports are ignored: %s',async kind=>{
  const f=fixture(false);
- if(kind==='old')f.proof={...f.proof,reports:[{report,messageId:'msg_step',at:110}]};
+ if(kind==='old')f.proof={...f.proof,reports:[{report,messageId:'msg_step',at:90}]};
  if(kind==='future')f.proof={...f.proof,records:f.proof.records.map(r=>r.id==='msg_A'?{...r,createdAt:150}:r)};
  if(kind==='unregistered')f.proof={...f.proof,taskIds:new Set()};
  expect((await readPromptFileClaims(f.backend,'ses_parent',f.proof,p=>p)).flatMap(c=>c.files)).toEqual([]);

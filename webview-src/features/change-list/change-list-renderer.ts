@@ -10,6 +10,7 @@ type ChangeListRow = Readonly<{
   showStats: boolean;
   shared: boolean;
   unverified?: boolean;
+  highlightExcluded:boolean;
 }>;
 
 export type ChangeListPresentation = Readonly<{
@@ -60,6 +61,7 @@ export function deriveChangeListPresentation(message: any): ChangeListPresentati
       showStats: Boolean(stats && (Number.isFinite(stats.additions) || Number.isFinite(stats.deletions))),
       shared: uncertain||Array.isArray(message.meta.sharedFiles)&&message.meta.sharedFiles.includes(rawPath),
       unverified:uncertain,
+      highlightExcluded:message.meta.promptOwned!==true&&(uncertain||Array.isArray(message.meta.sharedFiles)&&message.meta.sharedFiles.includes(rawPath)),
     }];
   });
   return Object.freeze({
@@ -138,9 +140,9 @@ export function createChangeListRenderer(options: {
       const nameWrap = options.document.createElement('span');
       nameWrap.className = 'conflict-card-name';
       const baseSpan = options.document.createElement('span');
-      baseSpan.className = row.shared?'conflict-card-file change-list-file-excluded':'conflict-card-file';
+      baseSpan.className = row.highlightExcluded?'conflict-card-file change-list-file-excluded':'conflict-card-file';
       baseSpan.textContent = row.base;
-      if(row.shared)baseSpan.title=row.unverified?UNVERIFIED_UNDO_NOTICE:SHARED_UNDO_NOTICE;
+      if(row.highlightExcluded)baseSpan.title=row.unverified?UNVERIFIED_UNDO_NOTICE:SHARED_UNDO_NOTICE;
       nameWrap.appendChild(baseSpan);
       if (row.directory) {
         const separator = options.document.createElement('span');

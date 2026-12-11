@@ -62,14 +62,23 @@ remain; the UI does not promise an automatic later checkpoint. A crash after dur
 admission cannot silently start a second scan. Final response delivery retries remain
 independent and never call this collector again.
 
-Snapshot/diff names validate that a reported path changed, but cannot create a
-prompt-owned candidate. Candidates originate in registered task reports or explicit
-completed write/edit/patch records. Native mutation evidence establishes exclusive
-file ranges; declared ownership stays unverified. An unknown child only affects
-paths with actual matching mutation evidence, never every file in its time window.
-The user's real Git index and ignore rules filter the complete candidate set before
-publication and commit; tracked ignored/deleted files retain normal Git semantics.
-Internal-repository filtering is the fallback for workspaces without their own Git.
+The latest registered same-session/task main file report owns the displayed list.
+Its normalized paths need no snapshot/diff corroboration or complete child history.
+An explicit empty report stays empty. When no main report exists, scoped child
+reports and completed mutation tools provide the fallback. Workspace-wide diff
+queries are no longer used to generate or verify these paths. The user's real Git
+index and ignore rules filter candidates before publication and commit; tracked
+ignored/deleted files retain normal Git semantics. Internal-repository filtering
+is the fallback for workspaces without their own Git.
+
+Undo remains a separate proof concern: completed mutation tools and verified child
+admission ranges establish exclusive rollback candidates. Report-only paths stay
+excluded from automatic Undo. A busy workspace or unavailable child proof cannot
+erase a valid main report. Prompt-owned file cards use normal link colors, including
+old persisted cards; safety metadata still prevents misleading prompt diffs and
+line statistics, and supplies the English exclusion confirmation on Undo. Approval
+does not override excluded-file or conflict protections. Real checkpoint validation
+and file restoration remain owned by GitUndoEngine.
 
 `BackgroundProjectionDelivery` separately delivers already-persisted terminal
 receipts to the Webview. An acknowledgment must match session, root, anchor, reply
@@ -126,10 +135,10 @@ filesystem problem cannot permanently block every subsequent Undo or Restore.
 
 Both the anchor and final reply may use registered declared display ancestry to
 locate the file card. This does not promote declared file claims into native proof.
-Unverified files remain a distinct display classification from shared files;
-the union is excluded from automatic commit/Undo. Red therefore indicates an Undo
-exclusion, not necessarily concurrent edits by another prompt. Hover explanations
-distinguish unverified ownership from actual shared-file evidence.
+Unverified checkpoints remain distinct internal metadata from shared files;
+the union is excluded from automatic commit/Undo. Prompt-owned lists do not use red
+coloring or file-hover warnings for these flags. Undo confirmation distinguishes
+unavailable safe checkpoints from actual shared-file evidence.
 
 ## Regression evidence
 

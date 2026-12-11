@@ -33,13 +33,14 @@ holds incomplete reserved prefixes, so split JSON or IDs cannot flash on screen.
 Ordinary comments remain ordinary content. Tool payload projection also filters
 private metadata; internal tool ancestry caches retain their original data.
 
-File reports are bounded and validated as relative workspace paths. Reports alone
-cannot add files to a commit: a candidate must intersect actual native snapshot or
-change-range evidence within the task's time window. Candidates may populate the
-Changed files card once the prompt has actually completed. Workspace snapshot/diff
-names never create a candidate on their own. Completed mutation-tool paths provide
-independent evidence; report-only candidates remain unverified for automatic Undo. Unverified attribution remains
-excluded from automatic Undo. Child reports preserve the original parent task ID;
+File reports are bounded and validated as relative workspace paths. The latest
+registered same-session/task main report defines the once-only Changed files card
+after terminal completion, followed by path and Git ignore filtering. It does not
+need workspace snapshot/diff confirmation. A missing main report falls back to
+scoped child reports and mutation tools. Displayed paths use normal colors, while
+native mutation/admission evidence and checkpoint validation remain separate Undo
+requirements. Unverified files remain excluded from automatic Undo and are explained
+when Undo is requested, rather than coloring the task's file list red. Child reports preserve the original parent task ID;
 reused or uncertain child inputs never become native ownership proof through a
 model declaration. Native file ranges, repository locks and workspace settlement
 remain the authorities for commits and restore.

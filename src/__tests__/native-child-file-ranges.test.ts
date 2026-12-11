@@ -21,13 +21,13 @@ test('a reused child with two completed turns yields separate files, and sequent
         {rootId:'msg_A',files:['old.py','shared.py'],shared:[],supersededFiles:['shared.py']},
         {rootId:'msg_B',files:['new.py','shared.py'],shared:[],predecessors:{'shared.py':[{rootId:'msg_A',before:105}]}},
     ]);
-    expect(b.changedFiles.mock.calls).toEqual([['ses_child','msg_childA'],['ses_child','msg_childB']]);
+    expect(b.changedFiles).not.toHaveBeenCalled();
 });
 test('follow-ups in the same native busy period retain shared files instead of granting either prompt exclusive Undo',async()=>{
     const b=backend([records[0],records[2],records[3]]);
     const result=await readPromptFileClaims(b.value,'ses_parent',{records:[],owners:new Map(),children:calls},p=>p);
     expect(result).toEqual(['msg_A','msg_B'].map(rootId=>({rootId,files:[],shared:[]})));
-    expect(b.changedFiles).toHaveBeenCalledTimes(1);
+    expect(b.changedFiles).not.toHaveBeenCalled();
 });
 test('missing times, extra/direct child inputs, incomplete origins and overlapping call windows never guess an input owner',()=>{
     expect(childFileInputs(records,calls)).toEqual(new Map([['msg_childA','msg_A'],['msg_childB','msg_B']]));

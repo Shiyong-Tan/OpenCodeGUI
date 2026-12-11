@@ -4,7 +4,7 @@ import type { V2Backend } from '../transport/protocol/V2Backend';
 
 const write=(id:string,session:string,files:string[],time=100)=>message({id,type:'assistant',time:{created:time,completed:time+1},content:files.map((file,i)=>({type:'tool',id:'write_'+i,name:'write',state:{status:'completed',input:{filePath:file}}}))},session);
 
-test('native diffs use inclusive user boundaries, never assistant/idle/notification records',async()=>{
+test('file ranges use explicit mutation evidence without querying workspace-wide diffs',async()=>{
     const row=(id:string,type:string)=>message({id,type,time:{created:100},...(type==='assistant'?{content:[]}:{})},'ses_parent');
     const records=[row('msg_A','user'),row('msg_a','assistant'),row('msg_B','user'),write('msg_b','ses_parent',['b.py','shared.py']),row('msg_reportA','synthetic'),row('msg_finalA','assistant')];
     const owners=new Map([['msg_A','msg_A'],['msg_a','msg_A'],['msg_B','msg_B'],['msg_b','msg_B'],['msg_reportA','msg_A'],['msg_finalA','msg_A']]);
@@ -17,8 +17,7 @@ test('native diffs use inclusive user boundaries, never assistant/idle/notificat
         ?[message({id:'msg_childInput',type:'user',time:{created:100}},id),write('msg_childWrite',id,['a.py','shared.py'])]
         :[message({id:'msg_childIdle',type:'idle',time:{created:100},outcome:'succeeded'},id)]})}} as unknown as V2Backend;
     const result=await readPromptFileClaims(backend,'ses_parent',{records,owners,children:[{childId:'ses_child',rootId:'msg_A',ambiguous:false,fresh:true}]},p=>p);
-    expect(changedFiles.mock.calls).toEqual([
-        ['ses_parent','msg_A'],['ses_parent','msg_B'],['ses_child','msg_childInput']]);
+    expect(changedFiles).not.toHaveBeenCalled();
     expect(result).toEqual([{rootId:'msg_A',files:['a.py','shared.py'],shared:['shared.py']},{rootId:'msg_B',files:['b.py','shared.py'],shared:['shared.py']}]);
 });
 

@@ -1,4 +1,5 @@
-jest.mock('../changes/GitIgnoreFilter',()=>({filterWorkspaceGitFiles:async(_root:string,files:string[])=>files}));
+import {filterWorkspaceGitFiles} from '../changes/GitIgnoreFilter';
+jest.mock('../changes/GitIgnoreFilter',()=>({filterWorkspaceGitFiles:jest.fn(async(_root:string,files:string[])=>files)}));
 jest.mock('vscode',()=>({workspace:{getConfiguration:()=>({get:(_k:string,d:unknown)=>d})},window:{createOutputChannel:()=>({appendLine:()=>{},dispose:()=>{}})}}),{virtual:true});
 import { OpenCodeClient } from '../OpenCodeClient';
 import { message } from '../transport/protocol/V2Codec';
@@ -40,7 +41,7 @@ test('foreground-only turns with no deferred marker are never retrospectively re
 });
 
 test('service rebind during native provenance read cannot publish or commit old observations',async()=>{
-    const f=fixture();f.backend.controls.changedFiles.mockImplementation(async()=>{f.client.protocolBinding={native:f.backend,isCurrent:()=>true};return ['a.py'];});
+    const f=fixture();f.client.readBackgroundRounds.mockImplementation(async()=>{f.client.protocolBinding={native:f.backend,isCurrent:()=>true};return [];});
     expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toBeUndefined();expect(f.commitPromptChanges).not.toHaveBeenCalled();
 });
 
@@ -91,8 +92,8 @@ test('a declared reply can bind its UI alias while model-only file claims remain
  const candidate=message({id:'msg_finalA',type:'assistant',time:{created:120,completed:130},snapshot:{files:['candidate.py']},content:[]},'ses_parent');
  f.client.backgroundReader.changeProof=()=>({...proof,records:[...proof.records.filter((r:any)=>r.id!=='msg_finalA'),candidate],taskIds:new Set(['msg_A']),declaredOwners:new Map([['msg_finalA','msg_A']]),reports:[{report,messageId:'msg_finalA',at:130}]});
  const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');
- expect(result).toMatchObject({files:['a.py','candidate.py'],shared:[],unverified:['candidate.py']});
- expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[{type:'update',path:'a.py'}],['candidate.py'],['msg_finalA']);
+ expect(result).toMatchObject({files:['candidate.py'],shared:[],unverified:['candidate.py']});
+ expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[],['candidate.py'],['msg_finalA']);
 });
 
 test('declared display anchors do not prevent native file evidence from settling, and foreign anchors still fail',async()=>{
@@ -103,4 +104,38 @@ test('declared display anchors do not prevent native file evidence from settling
  expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[{type:'update',path:'a.py'}],[],['msg_finalA']);
  f.client.backgroundReader.changeProof=()=>({...proof,taskIds:new Set(['msg_A']),declaredOwners:new Map([['msg_anchorA','msg_B']])});
  await expect(f.client.settleNativePromptChanges(f.scope,'msg_finalA')).rejects.toThrow('ownership proof');
+});
+
+function withReport(f:ReturnType<typeof fixture>,paths=['reported.py']){
+ const proof=f.client.backgroundReader.changeProof();
+ f.client.backgroundReader.changeProof=()=>({...proof,taskIds:new Set(['msg_A']),reports:[{messageId:'msg_finalA',at:140,report:{version:1,sessionId:'ses_parent',taskId:'msg_A',added:paths,modified:[],deleted:[]}}]});
+}
+test('a main report defines the list even when files have no global diff or native mutation proof',async()=>{
+ const f=fixture();withReport(f);
+ expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({files:['reported.py'],unverified:['reported.py']});
+ expect(f.client.buildValidatedAuthoritativeChangeSpecs).toHaveBeenCalledWith('ses_parent','msg_A',[]);
+ expect(f.backend.controls.changedFiles).not.toHaveBeenCalled();
+});
+test('busy workspace publishes reported files without walking reused child history',async()=>{
+ const f=fixture();withReport(f);const proof=f.client.backgroundReader.changeProof();
+ f.client.backgroundReader.changeProof=()=>({...proof,children:[{childId:'ses_old',rootId:'msg_A',ambiguous:true}]});
+ f.active.mockResolvedValue({ses_writer:'running'});
+ expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({files:['reported.py'],settlementPending:true});
+ expect(f.backend.sessions.getSession).toHaveBeenCalledTimes(1); // Active writer only.
+ expect(f.commitPromptChanges).not.toHaveBeenCalled();
+});
+test('unavailable child proof cannot discard the main report or grant Undo',async()=>{
+ const f=fixture();withReport(f);const proof=f.client.backgroundReader.changeProof();
+ f.client.backgroundReader.changeProof=()=>({...proof,children:[{childId:'ses_old',rootId:'msg_A',ambiguous:true}]});
+ f.backend.sessions.getSession.mockRejectedValue(Error('child unavailable'));
+ expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({files:['reported.py'],unverified:['reported.py'],settlementPending:true});
+ expect(f.commitPromptChanges).not.toHaveBeenCalled();
+});
+
+test('reported paths are Git-ignore filtered before display and never committed from the report alone',async()=>{
+ const f=fixture();withReport(f,['keep.py','ignored.py']);
+ jest.mocked(filterWorkspaceGitFiles).mockImplementationOnce(async(_root,files)=>files.filter(p=>p!=='ignored.py'));
+ const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');
+ expect(result).toMatchObject({files:['keep.py'],unverified:['keep.py']});
+ expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[],['keep.py'],['msg_finalA']);
 });
