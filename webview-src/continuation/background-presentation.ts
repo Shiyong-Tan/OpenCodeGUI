@@ -44,13 +44,22 @@ export function settleForegroundHandoff(sessionId:string,session:Session,value:u
     delete anchor!.meta!.backgroundHandoff;return true;
 }
 /** The session store owns receipts; this adapter never changes original final bodies or busy flags. */
-export function acceptBackgroundRound(sessionId:string,session:Session,value:unknown,write:(message:Message,afterId?:string)=>void):boolean{
-    const round=parseBackgroundRound(value);if(round.sessionId!==sessionId||!visible(session,round))return false;
-    const previous=session.backgroundRounds?.find(r=>backgroundKey(r)===backgroundKey(round));
-    if(!supersedesBackgroundRound(previous,round))return false;
-    const before={sessionId,sessionData:{messages:[...session.messagesById.values()] as any,segments:[...(session.segmentsByNoticeKey?.values()||[])],meta:{timelineMessageIds:session.timeline,backgroundRounds:session.backgroundRounds||[]}}};
+export function acceptBackgroundRound(sessionId:string,session:Session,value:unknown,write:(message:Message,afterId?:string)=>void,reject?:(reason:string)=>void):boolean{
+    const deny=(reason:string)=>{reject?.(reason);return false;};
+    const round=parseBackgroundRound(value);if(round.sessionId!==sessionId)return deny('foreign-session');
+    if(!visible(session,round))return deny('unowned-anchor');
+    if(session.timeline.indexOf(round.rootId)>=session.timeline.indexOf(round.anchorId))return deny('anchor-order');
+    const rounds=session.backgroundRounds||[],previous=rounds.find(r=>backgroundKey(r)===backgroundKey(round));
+    if(!supersedesBackgroundRound(previous,round))return deny('stale-round');
+    const existing=session.messagesById.get(round.replyId),receipt=existing?.meta?.backgroundReply;
+    const parent=existing?.meta?.parentID||existing?.meta?.parentId||existing?.meta?.parentClientMessageId;
+    if(existing&&(existing.role!=='assistant'||receipt&&(receipt.rootId!==round.rootId||receipt.anchorId!==round.anchorId)||
+        typeof parent==='string'&&session.messagesById.get(parent)?.role==='user'&&![round.rootId,round.parentId].includes(parent)))return deny('foreign-backing');
+    const segments=[...(session.segmentsByNoticeKey?.values()||[])],hidden=JSON.stringify(segments);
+    if(session.hiddenSet?.has(round.replyId)||[round.rootId,round.anchorId,round.replyId].some(id=>hidden.includes(JSON.stringify(id))))return deny('hidden-reply');
+    const before={sessionId,sessionData:{messages:[...session.messagesById.values()] as any,segments,meta:{timelineMessageIds:session.timeline,backgroundRounds:rounds}}};
     const after=applyBackgroundRound(before,round,true) as typeof before;
-    if(after===before)return false;
+    if(after===before)return deny('backing-order');
     for(const m of after.sessionData.messages)if(!session.messagesById.has(m.id)){
         const position=after.sessionData.meta.timelineMessageIds.indexOf(m.id);write(m,after.sessionData.meta.timelineMessageIds[position+1]);
     }

@@ -41,6 +41,36 @@ test('a published final replaces progress while a newly submitted optimistic pro
     expect(projectBackgroundMessage(restored.s,restored.s.messagesById.get(anchor.id)!)).toMatchObject({text:'Tutorial ready',meta:{isThinking:false}});
 });
 
+test('durably accepted final projects despite a different local display order without moving existing history',()=>{
+ const f=fixture();expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(true);
+ f.s.timeline=['msg_A','msg_anchorA','msg_replyB','msg_B'];
+ const before=[...f.s.timeline];
+ const final:BackgroundRound={...working,phase:'complete',replyId:'msg_resultA',text:'Verified final',completedAt:350,observedAt:400,
+  version:'b'.repeat(64),orderedIds:[...working.orderedIds,'msg_resultA'],children:[]};
+ expect(acceptBackgroundRound('ses_A',f.s,final,f.write)).toBe(true);
+ expect(f.s.timeline).toEqual(before);expect(f.write).not.toHaveBeenCalled();
+ expect(projectBackgroundMessage(f.s,f.s.messagesById.get('msg_anchorA')!)).toMatchObject({text:'Verified final',meta:{isThinking:false}});
+});
+
+test('a persisted receipt cannot acquire a foreign backing record or hidden reply despite a projection-only fallback',()=>{
+ for(const variant of ['foreign','hidden','segment','reversed','own-reversed']){
+  const f=fixture(),final:BackgroundRound={...working,phase:'complete',replyId:'msg_resultA',text:'Final',completedAt:350,observedAt:400,
+   version:'b'.repeat(64),orderedIds:[...working.orderedIds,'msg_resultA'],children:[]};
+  if(variant==='foreign')f.s.messagesById.set('msg_resultA',{id:'msg_resultA',role:'assistant',text:'Other task',meta:{parentID:'msg_B'}} as any);
+  if(variant==='hidden')f.s.hiddenSet.add('msg_resultA');
+  if(variant==='segment')f.s.segmentsByNoticeKey.set('undo',{memberMsgIds:['msg_resultA']});
+  if(variant==='reversed')f.s.timeline=['msg_anchorA','msg_A','msg_B','msg_replyB'];
+  if(variant==='own-reversed'){
+   f.s.messagesById.set('msg_middle',{id:'msg_middle',role:'assistant',text:'Earlier formal answer'});
+   f.s.timeline=['msg_A','msg_middle','msg_anchorA','msg_B','msg_replyB'];
+   final.orderedIds.splice(2,0,'msg_middle');
+   final.finalAnswers=[{messageId:'msg_anchorA',text:'Plan'},{messageId:'msg_middle',text:'Earlier formal answer'},{messageId:'msg_resultA',text:'Final'}];
+  }
+  const deny=jest.fn();expect(acceptBackgroundRound('ses_A',f.s,final,f.write,deny)).toBe(false);
+  expect(deny).toHaveBeenCalled();expect(f.s.backgroundRounds).toEqual([]);expect(f.write).not.toHaveBeenCalled();
+ }
+});
+
 test('migration discovers only visible explicit native user-parent bindings',()=>{
     const f=fixture();f.s.messagesById.get('msg_anchorA')!.meta= {isThinking:false,parentID:'msg_A'} as any;
     expect(discoverBackgroundScopes('ses_A',f.s)).toEqual([{sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA'}]);

@@ -17,6 +17,12 @@ notifications cross another task's tool frame or pending child, a declaration ca
 select only an already registered eligible root. A tool-only dispatch can carry
 that same task context. Missing, conflicting, quoted or foreign IDs remain
 unassigned; neither content similarity nor the latest prompt fills the gap.
+Eligibility includes all earlier registered tasks in the same session, including
+a task whose child has finished while other notifications are interleaved. The
+current notification candidate set is not exhaustive. A valid declaration admits
+its native tool frame; subsequent tool-only steps can retain that declared root
+until a new input/notification or explicit unknown/conflicting declaration. This
+retained provenance stays declared and cannot authorize file rollback.
 An unassigned reply remains visible in native-order history with its unassigned
 label. Existing snapshots are not bulk rewritten.
 

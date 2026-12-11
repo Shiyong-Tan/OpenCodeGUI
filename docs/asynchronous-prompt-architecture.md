@@ -65,6 +65,15 @@ Separate sessions can observe and publish concurrently. All ready replies in one
 delivery pass publish before that pass starts settlement. Failure and retry state
 is isolated by scope and stage; warnings are coalesced.
 
+`BackgroundProjectionDelivery` separately delivers already-persisted terminal
+receipts to the Webview. An acknowledgment must match session, root, anchor, reply
+and version. Lost/rejected projections receive at most three sends, 1.5 seconds
+apart, without native reads, model calls or blocking foreground admission. Failure
+logs the rejection reason and raises attention. Reload/discovery can replay the
+durable receipt independently of file settlement. A later verified summary can
+replace an older missing-summary settlement checkpoint; stale settlement completion
+cannot retire that replacement.
+
 ## Monotonic acceptance
 
 Extension persistence and Webview hydration use the same scope and round policy.
@@ -80,8 +89,12 @@ bubble even if a newly submitted prompt is outside that read's native order proo
 When its backing record has no proven timeline gap, the live store retains the
 exact round receipt without inserting that record or moving any existing message.
 Stale snapshot exports preserve these accepted receipts by the same rule. Fresh
-native publication still requires the existing durable ordering proof; contradictory
-known order, hidden/reverted identities and foreign bindings remain rejected.
+native publication still requires native prompt ownership and a visible, correctly
+ordered root/anchor. A different display order among other tasks cannot veto an
+owned receipt: when there is no proven gap, persist/project the receipt without
+inserting its backing message or moving existing history. Contradictory order among
+this task's own proven message IDs, hidden/reverted identities and foreign bindings
+remain rejected. Existing streamed backing text is never rewritten by projection.
 Task bookmarks reconcile from the accepted session receipt used by the bubble;
 a separate completion notice cannot finalize a bookmark while that receipt is pending.
 
@@ -104,6 +117,13 @@ Shared or unverified files remain behind the existing independent-Undo safety
 fences; this change does not relax them. Repository lock acquisition failure must
 release the in-process mailbox, just as an operation failure does, so a transient
 filesystem problem cannot permanently block every subsequent Undo or Restore.
+
+Both the anchor and final reply may use registered declared display ancestry to
+locate the file card. This does not promote declared file claims into native proof.
+Unverified files remain a distinct display classification from shared files;
+the union is excluded from automatic commit/Undo. Red therefore indicates an Undo
+exclusion, not necessarily concurrent edits by another prompt. Hover explanations
+distinguish unverified ownership from actual shared-file evidence.
 
 ## Regression evidence
 

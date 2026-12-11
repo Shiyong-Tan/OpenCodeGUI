@@ -65,3 +65,17 @@ test('connection replacement rejects an in-flight verified alert lookup',async()
  const work=resolver.resolve('ses_parent',[...f.rows.slice(0,2),alert]);await ready;resolver.clear();release(undefined);
  await expect(work).rejects.toThrow('connection changed');
 });
+
+test('a third registered task can resume after other notifications, and its tool frame keeps the declared root',async()=>{
+ const f=fixture();
+ const rows=[f.user('msg_A','Pilot'),f.assistant('msg_a','Pilot dispatched','ses_a'),
+  f.user('msg_B','Typesetting'),f.assistant('msg_b','Typesetting dispatched','ses_b'),
+  f.report('msg_report_b','ses_b'),f.assistant('msg_wait_b','Waiting',undefined,'msg_B'),
+  f.user('msg_C','Literature'),f.assistant('msg_c','Literature dispatched','ses_c'),f.report('msg_report_a','ses_a'),
+  f.assistant('msg_resume_b','Inspecting PDF','ses_review','msg_B'),
+  f.assistant('msg_tool_b','', 'ses_check'),f.report('msg_report_check','ses_check'),
+  f.assistant('msg_final_b','PDF ready',undefined,'msg_B')];
+ const result=await f.resolver.resolve('ses_parent',rows);
+ for(const id of ['msg_resume_b','msg_tool_b','msg_report_check','msg_final_b'])expect(result.roots.get(id)).toBe('msg_B');
+ expect(result.declared.has('msg_tool_b')).toBe(true);
+});

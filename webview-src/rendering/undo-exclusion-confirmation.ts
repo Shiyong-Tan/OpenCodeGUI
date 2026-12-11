@@ -1,6 +1,6 @@
 interface UndoMessage {role?:string;meta?:Record<string,unknown>}
 interface UndoView {timeline:readonly string[];messagesById:ReadonlyMap<string,UndoMessage>;hiddenSet?:ReadonlySet<string>}
-export const UNVERIFIED_UNDO_NOTICE='Some files come from a reused subagent session. Their ownership for this prompt is unverified; they are excluded from automatic Undo.';
+export const UNVERIFIED_UNDO_NOTICE='Ownership of these files for this prompt is not yet verified. They are excluded from automatic Undo; this does not necessarily mean another prompt changed them.';
 export const SHARED_UNDO_NOTICE='Some files were changed by multiple prompts. They are excluded from automatic Undo because their changes cannot be separated safely.';
 export function undoExclusions(session:UndoView,anchorId:string):{files:string[];unverified:boolean}{
     const start=session.timeline.indexOf(anchorId),files=new Set<string>();let unverified=false;

@@ -46,6 +46,12 @@ import { createUtilityCommandHandler } from '../webview/controllers/UtilityComma
 jest.mock('../webview/HtmlPreview', () => ({ openHtmlPreview: jest.fn() }));
 import { openHtmlPreview } from '../webview/HtmlPreview';
 
+test('background projection acknowledgments reach the delivery owner unchanged',async()=>{
+ const acknowledge=jest.fn(),handler=createUtilityCommandHandler({acknowledgeBackgroundProjection:acknowledge} as any);
+ const receipt={type:'backgroundProjectionAck',sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchor',replyId:'msg_final',version:'a'.repeat(64),accepted:false,reason:'foreign-backing'};
+ expect(await handler(receipt,{} as any,{} as any)).toBe(true);expect(acknowledge).toHaveBeenCalledWith(receipt);
+});
+
 const controllerSource = fs.readFileSync(
     path.join(process.cwd(), 'src', 'webview', 'SidebarWebviewController.ts'),
     'utf8',

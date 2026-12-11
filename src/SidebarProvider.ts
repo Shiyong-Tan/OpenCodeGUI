@@ -3,6 +3,7 @@ import { applyBackgroundRootRepair } from './background/BackgroundRootRepair';
 import { readForegroundHandoff } from './background/ForegroundHandoff';
 import type { NativePromptFileList } from './background/NativePromptChanges';
 import { BackgroundRoundMonitor } from './background/BackgroundRoundMonitor';
+import { BackgroundProjectionDelivery } from './background/BackgroundProjectionDelivery';
 import { applyBackgroundRound, retryBackgroundPublication, canonicalBackgroundAnchor, visibleBackgroundAnchor, backgroundAppendRoots, recordBackgroundAppend } from './background/BackgroundSnapshot';
 import type { BackgroundRound, BackgroundScope } from './background/BackgroundProtocol';
 import { supervisorRecoveryCandidate } from './supervisor/SupervisorHistoryRecovery';
@@ -332,6 +333,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     private appendSubmitInFlightBySession = new Set<string>();
     private readonly appendSnapshotMetaStore: AppendSnapshotMetaStore;
     private readonly backgroundRounds: BackgroundRoundMonitor;
+    private readonly backgroundProjection: BackgroundProjectionDelivery;
     private readonly turnFinalizationCoordinator: TurnFinalizationCoordinator;
 
     private cleanSubagentTitle(title?: string): string {
@@ -4851,7 +4853,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=private-task-metadata-v28`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=private-task-metadata-v29`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -4905,6 +4907,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                 source => this.supervisorRounds!.preload(source),
                 source => this.supervisorRounds!.accepts(source));
         }
+        this.backgroundProjection = new BackgroundProjectionDelivery({
+            send:round=>{void this._view?.webview.postMessage({type:'backgroundRound',sessionId:round.sessionId,round});},
+            failed:scope=>this.postPromptTaskStatus(scope,'attention'),
+            log:line=>this.uiDebugChannel.appendLine(line),
+        });
         this.backgroundRounds = new BackgroundRoundMonitor({
             read: (scopes,anchors) => this.readBackgroundScopes(scopes,anchors),
             isFinal:async scope=>{const complete=await this.client.isNativePromptFinal(scope);if(complete)this.postPromptTaskStatus(scope,'complete',true);return complete;},
@@ -4919,12 +4926,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                     if(this.client.isBackgroundObservationCurrent?.(round)===false){retry=true;return snapshot;}
                     const before = snapshot as {sessionData?:{messages?:Array<{id?:string}>}};
                     unread = !!round.completedAt && round.replyId !== round.anchorId && !before?.sessionData?.messages?.some(m => m.id === round.replyId);
-                    const next = applyBackgroundRound(snapshot, round) as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}};
+                    const next = applyBackgroundRound(snapshot, round, true) as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}};
                     accepted = next?.sessionData?.meta?.backgroundRounds?.some(r => r.anchorId === round.anchorId && r.version === round.version) === true;
                     retry = !accepted && retryBackgroundPublication(snapshot,round);
                     return next;
                 });
-                if (accepted) this._view?.webview.postMessage({type:'backgroundRound',sessionId:round.sessionId,round});
+                if (accepted) this.backgroundProjection.publish(round);
                 return accepted ? unread ? 'unread' : true : retry ? 'retry' : false;
             },
             notify: round => {
@@ -4984,6 +4991,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             log:message=>this.uiDebugChannel.appendLine(message),
         });
         this.utilityCommandHandler = createUtilityCommandHandler({
+            acknowledgeBackgroundProjection:value=>this.backgroundProjection.acknowledge(value),
             uiPreferences:this.uiPreferences,
             sideQuestions:this.sideQuestions,
             discoverBackgroundRounds: async scopes => {
@@ -4993,14 +5001,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                     try{
                         const persisted=(snapshot as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}})?.sessionData?.meta?.backgroundRounds?.find(round=>
                             round.sessionId===scope.sessionId&&round.rootId===scope.rootId&&round.anchorId===scope.anchorId&&['complete','failed'].includes(round.phase));
-                        if(persisted&&await this.reuseBackgroundSettlement(persisted)){
+                        if(persisted&&!persisted.completionNotice&&await this.reuseBackgroundSettlement(persisted)){
+                            this.backgroundProjection.publish(persisted);
                             this.postPromptTaskStatus(scope,persisted.completionNotice||persisted.phase==='failed'?'attention':'complete',true);continue;
                         }
                         const rounds=this.client.supportsIndependentBackgroundTasks?await this.readBackgroundScopes([scope]):[];
                         const round=rounds.find(r=>r.anchorId===scope.anchorId);
                         const complete=round?round.phase==='complete'||round.phase==='failed':this.client.supportsIndependentBackgroundTasks?await this.client.isNativePromptFinal(scope):true;
                         this.postPromptTaskStatus(scope,round?round.completionNotice||round.phase==='failed'?'attention':complete?'complete':'running':complete?'complete':'attention',complete);
-                        if(this.client.supportsIndependentBackgroundTasks)await this.backgroundRounds.track(scope,!complete);
+                        if(this.client.supportsIndependentBackgroundTasks)await this.backgroundRounds.track(scope,!complete,round);
                     }catch{this.postPromptTaskStatus(scope,'attention');}
                 }
             },
@@ -6442,6 +6451,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     public async dispose(): Promise<void> {
         await this.sideQuestions?.dispose();
         this.backgroundRounds?.dispose();
+        this.backgroundProjection?.dispose();
         this.supervisorPanel?.dispose();
         this.attachmentStorage.dispose();
         this.chatEventActorRouter.dispose();

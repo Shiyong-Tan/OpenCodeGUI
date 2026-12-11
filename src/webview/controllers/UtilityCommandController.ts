@@ -19,6 +19,7 @@ export interface UtilityCommandHost {
     uiPreferences?:{read():UiPreferences;set(key:unknown,value:unknown):Promise<UiPreferences>};
     sideQuestions?:{handle(data:Record<string,unknown>,reply:(value:unknown)=>void):Promise<void>};
     discoverBackgroundRounds?(scopes:BackgroundScope[]): Promise<void>;
+    acknowledgeBackgroundProjection?(value:unknown):void;
     goals?: GoalCommandHost;
     reviewDisplayedChildCards?(scope: string, ids: string[]): Promise<import('../../events/ChildCardReview').ChildCardTerminal[]>;
     refreshQuestionRequests?(scope: string): Promise<PermissionSnapshot>;
@@ -97,6 +98,7 @@ const UTILITY_COMMANDS = new Set([
     'getUiPreferences','setUiPreference',
     'sideQuestionRead','sideQuestionCreate','sideQuestionSend','sideQuestionStop','sideQuestionDelete',
     'backgroundDiscover',
+    'backgroundProjectionAck',
     'goalRead', 'goalCommand',
     'setModel',
     'compactSession',
@@ -168,6 +170,8 @@ export class UtilityCommandController {
                 } catch(error) { this.host.log(`EXT: background.discovery.failed | error=${String(error)}`); }
                 return true;
             }
+            case 'backgroundProjectionAck':
+                this.host.acknowledgeBackgroundProjection?.(data);return true;
             case 'goalRead':
             case 'goalCommand':
                 await this.goals?.handle(data, value => { void activeWebview.postMessage(value); });

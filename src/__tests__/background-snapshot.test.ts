@@ -49,7 +49,11 @@ test('an accepted final survives a stale export with a newly admitted suffix wit
     expect(restored.sessionData.messages).toEqual(newer.sessionData.messages);
     expect(restored.sessionData.meta.backgroundRounds).toEqual([round]);
     const inverted={...newer,sessionData:{...newer.sessionData,meta:{timelineMessageIds:['msg_A','msg_B','msg_anchorA','msg_resultB','msg_new']}}};
-    expect(applyBackgroundRound(inverted,round,true)).toBe(inverted);
+    const projection=applyBackgroundRound(inverted,round,true) as any;
+    expect(projection.sessionData.meta.backgroundRounds).toEqual([round]);
+    expect(projection.sessionData.meta.timelineMessageIds).toEqual(inverted.sessionData.meta.timelineMessageIds);
+    const reversed={...inverted,sessionData:{...inverted.sessionData,meta:{timelineMessageIds:['msg_anchorA','msg_A','msg_B']}}};
+    expect(applyBackgroundRound(reversed,round,true)).toBe(reversed);
     const hidden={...newer,sessionData:{...newer.sessionData,segments:[{memberMsgIds:[round.replyId]}]}};
     expect(applyBackgroundRound(hidden,round,true)).toBe(hidden);
 });

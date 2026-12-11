@@ -94,6 +94,15 @@ test('a declared reply can bind its UI alias while model-only file claims remain
  const candidate=message({id:'msg_finalA',type:'assistant',time:{created:120,completed:130},snapshot:{files:['candidate.py']},content:[]},'ses_parent');
  f.client.backgroundReader.changeProof=()=>({...proof,records:[...proof.records.filter((r:any)=>r.id!=='msg_finalA'),candidate],taskIds:new Set(['msg_A']),declaredOwners:new Map([['msg_finalA','msg_A']]),reports:[{report,messageId:'msg_finalA',at:130}]});
  const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');
- expect(result).toMatchObject({files:['a.py','candidate.py'],shared:['candidate.py'],unverified:['candidate.py']});
+ expect(result).toMatchObject({files:['a.py','candidate.py'],shared:[],unverified:['candidate.py']});
  expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[{type:'update',path:'a.py'}],['candidate.py'],['msg_finalA']);
+});
+
+test('declared display anchors do not prevent native file evidence from settling, and foreign anchors still fail',async()=>{
+ const f=fixture(),proof=f.client.backgroundReader.changeProof();proof.owners.delete('msg_anchorA');
+ f.client.backgroundReader.changeProof=()=>({...proof,taskIds:new Set(['msg_A']),declaredOwners:new Map([['msg_anchorA','msg_A']])});
+ expect(await f.client.settleNativePromptChanges(f.scope,'msg_finalA')).toMatchObject({files:['a.py'],shared:[],commitHead:'head-A'});
+ expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[{type:'update',path:'a.py'}],[],['msg_finalA']);
+ f.client.backgroundReader.changeProof=()=>({...proof,taskIds:new Set(['msg_A']),declaredOwners:new Map([['msg_anchorA','msg_B']])});
+ await expect(f.client.settleNativePromptChanges(f.scope,'msg_finalA')).rejects.toThrow('ownership proof');
 });

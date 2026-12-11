@@ -15989,11 +15989,15 @@ function appendMessageImages(parentEl, message) {
                 const session = sessionId && getSessionState(sessionId, false);
                 if (!session) break;
                 try {
+                    let projectionReason = 'accepted';
                     const accepted = window.__ocContinuation.acceptBackgroundRound(sessionId, session, message.round, (item, afterId) => {
                         upsertMessage(session, item);
                         if (afterId) placeMessageBeforeAnchor(session, item.id, afterId);
-                    });
-                    if(message.round.phase==='complete'||message.round.phase==='failed')vscode.postMessage({type:'ui-debug',payload:['background.projection',`sessionId=${sessionId}`,`anchorId=${message.round.anchorId}`,`replyId=${message.round.replyId}`,`accepted=${accepted}`]});
+                    }, reason => { projectionReason = reason; });
+                    if(message.round.phase==='complete'||message.round.phase==='failed'){
+                        vscode.postMessage({type:'backgroundProjectionAck',sessionId,rootId:message.round.rootId,anchorId:message.round.anchorId,replyId:message.round.replyId,version:message.round.version,accepted,reason:projectionReason});
+                        vscode.postMessage({type:'ui-debug',payload:['background.projection',`sessionId=${sessionId}`,`anchorId=${message.round.anchorId}`,`replyId=${message.round.replyId}`,`accepted=${accepted}`,`reason=${projectionReason}`]});
+                    }
                     if(accepted){if(markAppendItemSeenByAssistantParent(session,message.round.parentId))syncAppendSnapshotMetadata(sessionId,'background-append-seen');const round=message.round,key='background:'+round.anchorId;if(round.phase==='complete'||round.phase==='failed')window.__ocUiPreferences?.history.finish(sessionId,key);else window.__ocUiPreferences?.history.record(sessionId,key,round.replyId,round.text);}
                     if (accepted && sessionId === activeSessionId) {maybeExitAppendInputModeAfterTurnEnd(sessionId,'background-round');scheduleRenderFromState('background-round');}
                 } catch (error) { console.warn('[Background] Invalid round', String(error)); }

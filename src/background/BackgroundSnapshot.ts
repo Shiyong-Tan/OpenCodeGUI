@@ -69,7 +69,7 @@ export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound,defe
     const round=parseBackgroundRound(value),doc=snapshot as Snapshot|null,data=doc?.sessionData;
     if(!visibleBackgroundAnchor(snapshot,round)||!Array.isArray(data?.messages))return snapshot;
     const timeline=Array.isArray(data.meta?.timelineMessageIds)?data.meta.timelineMessageIds as string[]:data.messages.map(m=>m.id!).filter(Boolean);
-    if(![round.rootId,round.anchorId].every(id=>timeline.includes(id))||!data.messages.some(m=>m.id===round.rootId&&m.role==='user')||
+    if(![round.rootId,round.anchorId].every(id=>timeline.includes(id))||timeline.indexOf(round.rootId)>=timeline.indexOf(round.anchorId)||!data.messages.some(m=>m.id===round.rootId&&m.role==='user')||
         !data.messages.some(m=>m.id===round.anchorId&&m.role==='assistant')||[round.rootId,round.anchorId].some(id=>JSON.stringify(data.segments||[]).includes(JSON.stringify(id))))return snapshot;
     const old=Array.isArray(data.meta?.backgroundRounds)?data.meta.backgroundRounds as BackgroundRound[]:[];
     const previous=old.find(r=>backgroundKey(r)===backgroundKey(round));
@@ -90,7 +90,8 @@ export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound,defe
             // Live publication already passed the durable snapshot owner. A newer
             // local/native prompt can race that read: project the accepted receipt
             // on its existing anchor without guessing a new timeline position.
-            const known=timeline.slice(timeline.indexOf(round.rootId)).filter(id=>round.orderedIds.includes(id)).map(id=>round.orderedIds.indexOf(id));
+            const owned=new Set([round.rootId,round.anchorId,round.replyId,round.parentId,...(round.finalAnswers||[]).map(a=>a.messageId)]);
+            const known=timeline.slice(timeline.indexOf(round.rootId)).filter(id=>owned.has(id)&&round.orderedIds.includes(id)).map(id=>round.orderedIds.indexOf(id));
             if(!deferReplyPlacement||known.some((n,i)=>i>0&&n<=known[i-1]))return snapshot;
         }else{
             nextTimeline=[...timeline];nextTimeline.splice(position,0,round.replyId);

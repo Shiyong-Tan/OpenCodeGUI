@@ -1,4 +1,4 @@
-import { backgroundKey, sameBackgroundScope, parseBackgroundScope, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
+import { backgroundKey, sameBackgroundScope, parseBackgroundScope, parseBackgroundRound, type BackgroundScope, type BackgroundRound } from './BackgroundProtocol';
 export type BackgroundSettlement = BackgroundScope & {replyId?:string};
 interface Checkpoint {
     scope:BackgroundScope; version?:string; pending:boolean; notified?:string; observed?:boolean; anchorVerified?:boolean;
@@ -33,11 +33,18 @@ export class BackgroundRoundMonitor {
         }catch{/* Checkpoints are routing hints, not native ownership proof. */}
         if(this.entries.size)this.schedule();
     }
-    async track(scope:BackgroundScope,pending=true):Promise<void>{
+    async track(scope:BackgroundScope,pending=true,observation?:BackgroundRound):Promise<void>{
         scope=parseBackgroundScope(scope);const key=backgroundKey(scope),previous=this.entries.get(key);
-        if(previous){if(!sameBackgroundScope(previous.scope,scope))throw Error('Background anchor already belongs to another prompt');return;}
-        if(this.entries.size>=32){this.host.log('EXT: background.track.blocked | reason=capacity');return;}
-        this.entries.set(key,{scope,pending,anchorVerified:pending});try{await this.persist();}finally{this.schedule(0);}
+        if(previous){
+            if(!sameBackgroundScope(previous.scope,scope))throw Error('Background anchor already belongs to another prompt');
+            if(!observation||!previous.settlement?.replyId||observation.replyId===previous.settlement.replyId)return;
+            const next=parseBackgroundRound(observation),oldPosition=next.orderedIds.indexOf(previous.settlement.replyId);
+            if(!sameBackgroundScope(next,scope)||oldPosition<0||next.orderedIds.indexOf(next.replyId)<=oldPosition)return;
+            // A later, verified summary supersedes a missing-summary settlement.
+            // Replace the checkpoint so an old in-flight settlement cannot retire it.
+        }
+        if(!previous&&this.entries.size>=32){this.host.log('EXT: background.track.blocked | reason=capacity');return;}
+        this.entries.set(key,{scope,pending,anchorVerified:pending||previous?.anchorVerified});try{await this.persist();}finally{this.schedule(0);}
     }
     hasSession(sessionId:string){return [...this.entries.values()].some(e=>e.scope.sessionId===sessionId);}
     private schedule(delay=3000){if(this.disposed||this.timer)return;this.timer=setTimeout(()=>{this.timer=undefined;void this.tick();},delay);this.timer.unref?.();}

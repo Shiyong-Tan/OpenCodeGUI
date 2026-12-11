@@ -167,3 +167,17 @@ test('report-only completion is published once and its file settlement does not 
  f.host.read.mockResolvedValue([missing]);await f.monitor.tick();
  expect(f.host.publish).toHaveBeenCalledWith(missing);expect(f.monitor.hasSession(scope.sessionId)).toBe(false);expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);f.monitor.dispose();
 });
+
+test('a later verified summary reopens delivery after an older missing-summary settlement checkpoint on reload',async()=>{
+ const f=fixture([{scope,pending:true,observed:true,settlement:{replyId:scope.anchorId}}]);
+ const final=round('complete');f.host.read.mockResolvedValue([final]);
+ await f.monitor.track(scope,false,final);await f.monitor.tick();
+ expect(f.host.publish).toHaveBeenCalledWith(final);expect(f.host.save.mock.calls.at(-1)![0]).toEqual([]);
+ f.monitor.dispose();
+});
+
+test('a backwards or foreign observation cannot replace an outstanding settlement checkpoint',async()=>{
+ const f=fixture([{scope,pending:true,observed:true,settlement:{replyId:'msg_result'}}]);
+ await f.monitor.track(scope,false,{...round('complete'),replyId:scope.anchorId});await f.monitor.tick();
+ expect(f.host.publish).not.toHaveBeenCalled();f.monitor.dispose();
+});

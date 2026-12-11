@@ -130,7 +130,7 @@ export class NativeMessageAssociations {
             if (record.kind === 'idle') { previous = undefined; continue; }
             if (record.kind !== 'assistant') continue;
             const text = textOf(record);
-            if (conflict) {
+            if (conflict || !trusted || !owner) {
                 // A leading declaration must select a registered, eligible root.
                 // Tool-only dispatches can carry the same context in their prompt.
                 const marker = replyTaskId(text);
@@ -140,8 +140,15 @@ export class NativeMessageAssociations {
                     return context?.sessionId === sessionId ? [context.taskId] : [];
                 }));
                 const id = marker || (dispatchRoots.size === 1 ? [...dispatchRoots][0] : undefined);
-                owner = id && taskIds.has(id) && conflict.has(id) && (!dispatchRoots.size || dispatchRoots.size === 1 && dispatchRoots.has(id)) ? id : undefined;
-                if (owner) decisions.set(record.id, { rootId: owner, source: marker ? 'marker' : 'dispatch-marker' });
+                // A completed child's task can resume while two OTHER tasks are
+                // interleaved. The notification candidates are not an exhaustive
+                // registry of eligible tasks. Only earlier same-session registered
+                // inputs may be selected, and declarations remain non-native proof.
+                if (id || conflict || /^\s*<!--\s*oc-ui:reply-to=unknown\s*-->/.test(text) || !continuesToolFrame(previous)) {
+                    owner = id && taskIds.has(id) && (!dispatchRoots.size || dispatchRoots.size === 1 && dispatchRoots.has(id)) ? id : undefined;
+                }
+                if (owner && id) decisions.set(record.id, { rootId: owner, source: marker ? 'marker' : 'dispatch-marker' });
+                if (owner) conflict = undefined;
                 trusted = false;
             }
             if (owner) {

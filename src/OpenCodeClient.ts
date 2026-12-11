@@ -5513,9 +5513,14 @@ export class OpenCodeClient {
                 return binding===this.protocolBinding&&binding.isCurrent();
             };
             const initiallyQuiet=await quiet();
-            const owns=(proof:ReturnType<BackgroundRoundReader['changeProof']>)=>!!proof&&
-                proof.owners.get(scope.rootId)===scope.rootId&&proof.owners.get(scope.anchorId)===scope.rootId&&
-                (!replyId||proof.owners.get(replyId)===scope.rootId||proof.taskIds?.has(scope.rootId)&&proof.declaredOwners?.get(replyId)===scope.rootId);
+            const owns=(proof:ReturnType<BackgroundRoundReader['changeProof']>)=>{
+                if(!proof||proof.owners.get(scope.rootId)!==scope.rootId)return false;
+                const messageOwned=(id:string)=>proof.owners.get(id)===scope.rootId||
+                    proof.taskIds?.has(scope.rootId)&&proof.declaredOwners?.get(id)===scope.rootId;
+                // Display aliases may be declared; exclusive file evidence below
+                // must still come from native ancestry, never this declaration.
+                return messageOwned(scope.anchorId)&&(!replyId||messageOwned(replyId));
+            };
             // Settlement may have waited while newer prompts wrote shared files.
             // A previously valid ownership cache is not a fresh conflict proof.
             await this.readBackgroundRounds([scope],new Map([[scope.anchorId,scope.rootId]]));
@@ -5536,12 +5541,12 @@ export class OpenCodeClient {
             return gate.commit(revision,async()=>{
                 if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.has(scope.sessionId))return;
                 const nativeShared=claim.shared.length;
-                claim.shared=[...new Set([...claim.shared,...(claim.unverified||[])])];
                 const shared=await gitUndo.mergePromptFileConflicts(scope.sessionId,scope.rootId,claims);
                 claim.shared=[...new Set([...claim.shared,...shared])].filter(f=>claim.files.includes(f));
-                const exclusive=claim.files.filter(f=>!claim.shared.includes(f));
+                const excluded=[...new Set([...claim.shared,...(claim.unverified||[])])];
+                const exclusive=claim.files.filter(f=>!excluded.includes(f));
                 const changes=await this.buildValidatedAuthoritativeChangeSpecs(scope.sessionId,scope.rootId,exclusive);
-                const committed=await gitUndo.commitPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,claim.shared,replyId?[replyId]:[]);
+                const committed=await gitUndo.commitPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,excluded,replyId?[replyId]:[]);
                 this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | nativeShared=${nativeShared} | commit=${committed.commitHash||'none'}`);
                 return {files:claim.files,shared:claim.shared,...(claim.unverified?{unverified:claim.unverified}:{}),commitHead:committed.commitHash,commitBase:committed.baseCommit};
             });
