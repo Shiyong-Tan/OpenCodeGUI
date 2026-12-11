@@ -367,3 +367,17 @@ test.each(['background-prompt-changes-pending','prompt-checkpoint-unavailable','
  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({type:'addResponse',sessionId:'ses_A_payload',operationId:'op_reject',meta:{operationId:'op_reject',undoRejected:true}}));
  expect(postMessage.mock.calls.some(([m]:any[])=>m.type==='revertedSegment')).toBe(false);
 });
+
+it('new Undo excludes a still-restorable inner segment, while outer Restore excludes all nested receipts',async()=>{
+ const provider=createProvider();const {receive}=attachWebview(provider);
+ const inner={noticeKey:'system:undo:msg_anchor',anchorMsgId:'msg_anchor',endMsgId:'msg_tail',memberMsgIds:['msg_anchor','msg_tail'],applied:true,restoreAllowed:true,createdAt:1,updatedAt:1};
+ provider.undoSegmentsBySession=new Map([['ses_A_payload',new Map([[inner.noticeKey,inner]])]]);
+ provider.client.getMessageIndex=jest.fn((id:string)=>id==='msg_anchor'?0:1);
+ provider.getInvalidSegmentMessageIds=(SidebarProvider.prototype as any).getInvalidSegmentMessageIds.bind(provider);
+ await receive({type:'undoToMessage',sessionId:'ses_A_payload',messageId:'msg_anchor',operationId:'op_nested'});
+ expect(provider.client.undoFromMessage).toHaveBeenCalledWith('msg_anchor',expect.objectContaining({excludedMessageIds:['msg_anchor','msg_tail']}));
+ const grand={...inner,noticeKey:'grand',memberMsgIds:['msg_grand']};
+ const outer={...inner,noticeKey:'outer',memberMsgIds:['msg_outer','msg_anchor','msg_tail','msg_grand'],mergedInvalidSegments:[{...inner,mergedInvalidSegments:[grand]}]};
+ const scope=(SidebarProvider.prototype as any).buildRestoreMessageScope.call(provider,'ses_A_payload','outer',outer.memberMsgIds,outer);
+ expect(scope.activeRestoreMessageIds).toEqual(['msg_outer']);expect(scope.invalidMessageIds).toContain('msg_grand');
+});

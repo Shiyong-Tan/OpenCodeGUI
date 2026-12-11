@@ -1208,3 +1208,12 @@ round identities, persisted reply receipts and change-list anchors. Hidden-set
 reconstruction and expanded segment renderers share this closure, including after
 hydration and late card arrival. Display containment never widens the native file
 rollback range or persists extra segment members.
+
+### Nested Undo receipts
+
+`UndoSegmentPersistence` owns the shared recursive snapshot normalizer and member
+closure used by both Webview topology and extension command handling. Existing
+`mergedInvalidSegments` data retains its wire name but now includes all previously
+reverted children, including still-restorable ones. Outer Restore must not turn
+those children into active message or Git members. Nested cards retain their own
+fold state under their captured session; reload preserves the same complete tree.

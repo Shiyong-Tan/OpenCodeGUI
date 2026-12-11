@@ -1,3 +1,4 @@
+import {revertedSegmentMembers} from '../undo/UndoSegmentPersistence';
 import * as fs from 'fs';
 import * as path from 'path';
 import {execFileSync} from 'child_process';
@@ -80,4 +81,17 @@ test('a range of no-change checkpoints retains every source ID for Restore',asyn
  const f=await fixture();const a=await f.engine.commitReportedPromptChanges('ses_report','msg_emptyA','msg_emptyA_anchor',[],['msg_emptyA_final']);const b=await f.engine.commitReportedPromptChanges('ses_report','msg_emptyB','msg_emptyB_anchor',[],['msg_emptyB_final']);
  const undo=await f.engine.undoFromMessage('ses_report','msg_emptyA',['msg_emptyA','msg_emptyA_final','msg_emptyB','msg_emptyB_final']);expect(undo.applied).toBe(true);expect(undo.startCommits).toEqual([a.commitHash,b.commitHash]);
  expect((await f.load().forceRestore('ses_report',undo.restoreCommit!,undo.fileSet!,undo.startCommits)).applied).toBe(true);expect((await f.map(f.load())).revertedCommitHashes).toEqual([]);
+});
+
+test('outer checkpoint restore leaves an already undone inner checkpoint and its exact bytes reverted after reload',async()=>{
+ const f=await fixture();await f.write('report.md','A bytes');await f.commit(f.engine,'msg_A');
+ await f.write('report.md','B bytes');const b=await f.commit(f.engine,'msg_B');
+ expect((await f.engine.undoFromMessage('ses_report','msg_B',['msg_B','msg_B_final'])).applied).toBe(true);
+ const inner={memberMsgIds:['msg_B','msg_B_final'],restoreAllowed:true,applied:true};
+ const excluded=new Set(revertedSegmentMembers(inner));const active=['msg_A','msg_A_final','msg_B','msg_B_final'].filter(id=>!excluded.has(id));
+ const undo=await f.load().undoFromMessage('ses_report','msg_A',active);expect(undo.applied).toBe(true);expect(await f.read()).toBe('original');
+ expect(undo.startCommits).not.toContain(b.commitHash);
+ expect((await f.load().restoreToMessage('ses_report','msg_A_final',active)).applied).toBe(true);
+ expect(await f.read()).toBe('A bytes');expect((await f.map(f.load())).revertedCommitHashes).toContain(b.commitHash);
+ expect((await f.load().restoreToMessage('ses_report','msg_B_final',['msg_B','msg_B_final'])).applied).toBe(true);expect(await f.read()).toBe('B bytes');
 });

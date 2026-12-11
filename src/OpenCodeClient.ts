@@ -5042,6 +5042,7 @@ export class OpenCodeClient {
             })
             : this.getMessageIdsInRange(startIndex, effectiveEndIndex, explicitSessionId))
             .filter((id) => !excludedMessageIds.has(id));
+        if (!messageIds.length && excludedMessageIds.size) return {conflicts:[],touchedFiles:[],applied:false,reason:'already-reverted-range'};
         const firstMsgId = messageIds[0] || 'null';
         const lastMsgId = messageIds.length ? messageIds[messageIds.length - 1] : 'null';
         // this.logUiDebug(`EXT: undo.messageIds | count | ${messageIds.length} | first | ${firstMsgId} | last | ${lastMsgId}`);
@@ -5202,8 +5203,12 @@ export class OpenCodeClient {
             ? options.messageIds.filter((id) => typeof id === 'string' && id.startsWith('msg_'))
             : [];
         const filteredMessageIds = messageIds.filter((id) => !excludedMessageIds.has(id));
+        // An outer segment containing only old reverted members has no new files to restore.
+        if (messageIds.length && !filteredMessageIds.length) return {conflicts:[],touchedFiles:[],applied:true};
+        const restoreTarget = excludedMessageIds.has(targetMsgId) ? filteredMessageIds.at(-1) : targetMsgId;
+        if (!restoreTarget) return {conflicts:[],touchedFiles:[],applied:false};
         const gitUndo = this.gitUndo;
-        const result = await this.withIdleUndoWorkspace(() => gitUndo.restoreToMessage(sessionId, targetMsgId, filteredMessageIds, options?.force === true), 'Restore');
+        const result = await this.withIdleUndoWorkspace(() => gitUndo.restoreToMessage(sessionId, restoreTarget, filteredMessageIds, options?.force === true), 'Restore');
         if (result.conflicts.length) {
             const conflicts = result.conflicts.map((conflict) => ({
                 path: conflict.path,

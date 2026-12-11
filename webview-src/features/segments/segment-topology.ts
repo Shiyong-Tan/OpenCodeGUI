@@ -1,3 +1,4 @@
+import { sanitizeSegmentSnapshot } from '../../../src/undo/UndoSegmentPersistence';
 type SegmentSession = {
   timeline: string[];
   clientKeyToServerId?: Map<string, string>;
@@ -122,31 +123,7 @@ export function createSegmentTopology(options: {
     return { anchorMsgId: resolvedAnchor, endMsgId: resolvedEnd, memberMsgIds };
   };
 
-  const sanitizeMergedSnapshot = (segment: any) => {
-    if (!segment || typeof segment.noticeKey !== 'string') return null;
-    const memberMsgIds = Array.isArray(segment.memberMsgIds)
-      ? segment.memberMsgIds.filter((id: unknown): id is string => typeof id === 'string' && id.startsWith('msg_'))
-      : [];
-    const anchorMsgId = typeof segment.anchorMsgId === 'string' && segment.anchorMsgId.startsWith('msg_')
-      ? segment.anchorMsgId
-      : (memberMsgIds[0] || '');
-    const endMsgId = typeof segment.endMsgId === 'string' && segment.endMsgId.startsWith('msg_')
-      ? segment.endMsgId
-      : (memberMsgIds[memberMsgIds.length - 1] || anchorMsgId);
-    if (!anchorMsgId || memberMsgIds.length === 0) return null;
-    return {
-      noticeKey: segment.noticeKey,
-      anchorMsgId,
-      endMsgId,
-      memberMsgIds,
-      applied: segment.applied ?? true,
-      restoreAllowed: segment.restoreAllowed === false ? false : true,
-      collapsed: segment.collapsed !== false,
-      mergedInvalidSegments: [],
-      createdAt: typeof segment.createdAt === 'number' ? segment.createdAt : options.now(),
-      updatedAt: typeof segment.updatedAt === 'number' ? segment.updatedAt : options.now(),
-    };
-  };
+  const sanitizeMergedSnapshot = (segment: unknown) => sanitizeSegmentSnapshot(segment, options.now);
 
   const orderMembersByTimeline = (memberMsgIds: unknown, timeline: unknown): string[] => {
     const ordered: string[] = [];

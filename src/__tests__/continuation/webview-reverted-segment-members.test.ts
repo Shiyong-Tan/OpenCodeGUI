@@ -374,3 +374,34 @@ describe('WebView undoToMessage visible range payload', () => {
         }));
     });
 });
+
+it('outer restore retains a three-level nested tree across hydration and later restores',()=>{
+ const {context,sessions}=loadSegmentHarness();const order=['msg_a','msg_b','msg_c','msg_d'];
+ const session=createSession(order);sessions.set('ses_A',session);
+ const grand={noticeKey:'undo:grand',anchorMsgId:'msg_c',endMsgId:'msg_c',memberMsgIds:['msg_c'],restoreAllowed:false,collapsed:false};
+ const child={noticeKey:'undo:child',anchorMsgId:'msg_b',endMsgId:'msg_c',memberMsgIds:['msg_b','msg_c'],restoreAllowed:true,collapsed:false,mergedInvalidSegments:[grand]};
+ context.applyRevertedSegmentPayload('ses_A',{startMessageId:'msg_a',endMessageId:'msg_d',messageIds:order,mergedInvalidSegments:[child],applied:true},'undo:outer');
+ const saved=JSON.parse(JSON.stringify([...session.segmentsByNoticeKey.values()]));
+ session.segmentsByNoticeKey.clear();context.applyHydratedSegments(session,saved,true);
+ context.receiveRestore({type:'restoredSegment',sessionId:'ses_A',noticeKey:'undo:outer',applied:true});
+ const kept=session.segmentsByNoticeKey.get('undo:child');
+ expect(kept).toMatchObject({restoreAllowed:true,collapsed:false,mergedInvalidSegments:[expect.objectContaining({noticeKey:'undo:grand',collapsed:false})]});
+ expect([...session.hiddenSet]).toEqual(['msg_b','msg_c']);
+ context.receiveRestore({type:'restoredSegment',sessionId:'ses_A',noticeKey:'undo:child',applied:true});
+ expect([...session.hiddenSet]).toEqual(['msg_c']);
+ expect(session.segmentsByNoticeKey.get('undo:grand')).toMatchObject({restoreAllowed:false,collapsed:false});
+});
+
+it('new outer Undo nests an existing restorable segment instead of swallowing its receipt',()=>{
+ const {context}=loadSegmentHarness();const source=fs.readFileSync(path.join(__dirname,'../../../media/main.js'),'utf8');
+ const start=source.indexOf('                    // Merge with any placeholders after anchor within the final range');
+ const end=source.lastIndexOf('                    if (mergeApplied) {',source.indexOf('                        endForUpsert = finalEndMsgId;',start));
+ expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
+ const session=createSession(['msg_a','system:undo-seg:inner','msg_c','msg_d']);
+ const grand={noticeKey:'grand',anchorMsgId:'msg_c',endMsgId:'msg_c',memberMsgIds:['msg_c'],restoreAllowed:false};
+ const inner={noticeKey:'inner',anchorMsgId:'msg_b',endMsgId:'msg_c',memberMsgIds:['msg_b','msg_c'],applied:true,restoreAllowed:true,collapsed:false,mergedInvalidSegments:[grand]};
+ session.segmentsByNoticeKey.set('inner',inner);
+ Object.assign(context,{sessionId:'ses_A',session,endForUpsert:'msg_d',memberMsgIds:['msg_a','msg_d'],segPayload:{},normalizedAnchorForUpsert:'msg_a',upsertNoticeKey:'outer'});
+ vm.runInContext(source.slice(start,end)+';this.merged=mergedInvalidSegments;',context);
+ expect(context.merged).toEqual([expect.objectContaining({noticeKey:'inner',restoreAllowed:true,collapsed:false,mergedInvalidSegments:[expect.objectContaining({noticeKey:'grand'})]})]);
+});

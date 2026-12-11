@@ -5,6 +5,15 @@ stage actual changes, then commit and bind root/anchor/final IDs plus the parent
 checkpoint in one repository-locked operation. No child file attribution analysis runs; declarations are collected by task ID. New entries use `reported-sequential`: Undo processes the selected checkpoint
 range, refusing to overwrite a newer active checkpoint outside that range. Restore
 reapplies the saved checkpoint and clears only the restored Undo receipt flags.
+Nested Undo preserves the full segment tree, including each child's restore eligibility
+and fold state. A new Undo excludes every previously applied segment, not only
+discarded ones. The legacy `mergedInvalidSegments` field stores these nested receipts
+for format compatibility; its children may still be individually restorable.
+Outer Restore excludes all previously reverted descendant message IDs from Git
+selection, reinstates their original placeholders, and clears only the outer receipt.
+An excluded end message cannot become a fallback Git target. A range consisting
+entirely of old nested receipts has no new files to restore.
+
 The detailed legacy workflow below remains for existing maps and V1 compatibility.
 
 

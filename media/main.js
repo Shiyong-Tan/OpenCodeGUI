@@ -6974,7 +6974,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return div;
     }
 
-    function renderNestedInvalidSegmentElement(session, segment) {
+    function renderNestedInvalidSegmentElement(session, segment, ownerSessionId = typeof activeSessionId === 'string' ? activeSessionId : '') {
         const card = document.createElement('div');
         card.className = 'reverted-segment nested-invalid-segment';
 
@@ -7003,29 +7003,51 @@ document.addEventListener('DOMContentLoaded', () => {
             card.appendChild(warning);
         }
 
-        // Keep discarded messages inspectable inside their own range without
-        // reintroducing them into the parent's active message list.
         const toggle = document.createElement('button');
         toggle.type = 'button';
         toggle.className = 'reverted-segment-btn secondary';
-        toggle.textContent = 'Expand';
-        toggle.setAttribute('aria-expanded', 'false');
         header.appendChild(toggle);
         let body = null;
-        toggle.addEventListener('click', () => {
-            if (!body) {
-                body = document.createElement('div');
-                body.className = 'reverted-segment-body';
-                for (const id of window.__ocUndo.segmentDisplayMembers(session, memberMsgIds)) {
+        const showBody = () => {
+            if (body) { body.hidden = false; return; }
+            body = document.createElement('div');
+            body.className = 'reverted-segment-body';
+            const childByMember = new Map();
+            for (const child of segment.mergedInvalidSegments || []) {
+                for (const id of window.__ocUndo.segmentDisplayMembers(session, child.memberMsgIds || [])) childByMember.set(id, child);
+            }
+            const rendered = new Set();
+            for (const id of window.__ocUndo.segmentDisplayMembers(session, memberMsgIds)) {
+                const child = childByMember.get(id);
+                if (child) {
+                    if (!rendered.has(child.noticeKey)) { rendered.add(child.noticeKey); body.appendChild(renderNestedInvalidSegmentElement(session, child, ownerSessionId)); }
+                } else {
                     const message = session?.messagesById?.get(id);
                     if (message) { const node = renderNestedMessageElement(message); if (node) body.appendChild(node); }
                 }
-                card.appendChild(body);
-            } else {
-                body.hidden = !body.hidden;
             }
-            toggle.textContent = body.hidden ? 'Expand' : 'Collapse';
-            toggle.setAttribute('aria-expanded', String(!body.hidden));
+            card.appendChild(body);
+        };
+        const updateToggle = () => {
+            toggle.textContent = segment.collapsed === false ? 'Collapse' : 'Expand';
+            toggle.setAttribute('aria-expanded', String(segment.collapsed === false));
+        };
+        if (segment.collapsed === false) showBody();
+        updateToggle();
+        toggle.addEventListener('click', () => {
+            segment.collapsed = segment.collapsed === false;
+            if (!segment.collapsed) showBody();
+            else if (body) body.hidden = true;
+            updateToggle();
+            const updateSaved = (saved) => {
+                if (saved.noticeKey === segment.noticeKey) { saved.collapsed = segment.collapsed; return true; }
+                return (saved.mergedInvalidSegments || []).some(updateSaved);
+            };
+            for (const saved of session.segmentsByNoticeKey?.values?.() || []) {
+                if (!updateSaved(saved)) continue;
+                if (ownerSessionId && typeof vscode !== 'undefined') vscode.postMessage({type:'undoSegmentUpsert',sessionId:ownerSessionId,segment:saved});
+                break;
+            }
         });
 
         return card;
@@ -17688,7 +17710,7 @@ function appendMessageImages(parentEl, message) {
                                 const oldMemberMsgIds = Array.isArray(oldSeg.memberMsgIds)
                                     ? oldSeg.memberMsgIds.filter((msgId) => typeof msgId === 'string' && msgId.startsWith('msg_'))
                                     : [];
-                                if (oldSeg.restoreAllowed === false) {
+                                if (oldSeg.applied !== false) {
                                     const snapshot = sanitizeMergedSegmentSnapshot(oldSeg);
                                     if (snapshot) {
                                         mergedInvalidSegments.push(snapshot);
@@ -18102,33 +18124,9 @@ function appendMessageImages(parentEl, message) {
                 session.messagesById.delete(placeholderId);
 
                 for (const child of mergedInvalidSegments) {
-                    session.segmentsByNoticeKey.set(child.noticeKey, {
-                        noticeKey: child.noticeKey,
-                        anchorMsgId: child.anchorMsgId,
-                        endMsgId: child.endMsgId,
-                        memberMsgIds: Array.isArray(child.memberMsgIds) ? child.memberMsgIds : [],
-                        mergedInvalidSegments: [],
-                        applied: child.applied ?? true,
-                        restoreAllowed: child.restoreAllowed === false ? false : true,
-                        collapsed: child.collapsed !== false,
-                        createdAt: typeof child.createdAt === 'number' ? child.createdAt : Date.now()
-                    });
+                    session.segmentsByNoticeKey.set(child.noticeKey, child);
                     upsertUndoPlaceholder(session, child.noticeKey, child.anchorMsgId, child.endMsgId, child.applied ?? true);
-                    vscode.postMessage({
-                        type: 'undoSegmentUpsert',
-                        sessionId,
-                        segment: {
-                            noticeKey: child.noticeKey,
-                            anchorMsgId: child.anchorMsgId,
-                            endMsgId: child.endMsgId,
-                            memberMsgIds: Array.isArray(child.memberMsgIds) ? child.memberMsgIds : [],
-                            mergedInvalidSegments: [],
-                            applied: child.applied ?? true,
-                            restoreAllowed: child.restoreAllowed === false ? false : true,
-                            collapsed: child.collapsed !== false,
-                            updatedAt: Date.now()
-                        }
-                    });
+                    vscode.postMessage({type:'undoSegmentUpsert',sessionId,segment:{...child,updatedAt:Date.now()}});
                 }
 
                 // Delete segment locally

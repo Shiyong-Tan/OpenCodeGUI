@@ -144,3 +144,13 @@ describe('OpenCodeClient undo session-scoped message order', () => {
         expect(client.getRevertedSegment('ses_B')?.discarded).toBe(false);
     });
 });
+
+it('Restore never falls back to an excluded nested end message',async()=>{
+ const client=createClient();client.gitUndo.restoreToMessage=jest.fn().mockResolvedValue({conflicts:[],touchedFiles:[],applied:true});
+ client.withIdleUndoWorkspace=jest.fn(async(fn:()=>Promise<unknown>)=>fn());
+ await client.restoreFromMessage('msg_A','msg_B',{sessionId:'ses_A',messageIds:['msg_A','msg_B'],excludedMessageIds:['msg_B']});
+ expect(client.gitUndo.restoreToMessage).toHaveBeenCalledWith('ses_A','msg_A',['msg_A'],false);
+ client.gitUndo.restoreToMessage.mockClear();
+ expect(await client.restoreFromMessage('msg_B','msg_B',{sessionId:'ses_A',messageIds:['msg_B'],excludedMessageIds:['msg_B']})).toMatchObject({applied:true,touchedFiles:[]});
+ expect(client.gitUndo.restoreToMessage).not.toHaveBeenCalled();
+});

@@ -97,3 +97,19 @@ test('discarded nested messages remain inspectable inside their card and can col
   expect(body.childNodes.map(n=>n.textContent)).toEqual(['msg_a','msg_prior','undo:old','msg_d','card_A']);
   expect(f.segment.memberMsgIds).toEqual(['msg_a','msg_b','msg_c','msg_d']);
  });
+
+test('nested fold state and child order persist under the captured session owner',()=>{
+ const grand={noticeKey:'grand',memberMsgIds:['msg_b'],restoreAllowed:false,collapsed:false};
+ const child={noticeKey:'child',memberMsgIds:['msg_a','msg_b'],restoreAllowed:true,collapsed:false,mergedInvalidSegments:[grand]};
+ const saved={noticeKey:'outer',mergedInvalidSegments:[child]};
+ const session={timeline:['msg_a','msg_b'],messagesById:new Map([['msg_a',{id:'msg_a'}],['msg_b',{id:'msg_b'}]]),segmentsByNoticeKey:new Map([['outer',saved]])};
+ const post=jest.fn();const context=vm.createContext({activeSessionId:'ses_A',vscode:{postMessage:post},window:{__ocUndo:{segmentDisplayMembers}},document:{createElement:()=>new Element()},
+ renderNestedMessageElement:(message:{id:string})=>Object.assign(new Element(),{textContent:message.id})});
+ vm.runInContext(`${extractCurrentMainFunction('    function renderNestedInvalidSegmentElement(')} this.render=renderNestedInvalidSegmentElement;`,context);
+ const card:Element=context.render(session,JSON.parse(JSON.stringify(child)));
+ const body=card.childNodes[card.childNodes.length-1];
+ expect(body.childNodes[0].textContent).toBe('msg_a');expect(body.childNodes[1].className).toContain('nested-invalid');expect(body.childNodes).toHaveLength(2);
+ context.activeSessionId='ses_B';const toggle=card.childNodes[0].childNodes[1];toggle.listeners.get('click')!();
+ expect(child.collapsed).toBe(true);expect(grand.collapsed).toBe(false);
+ expect(post).toHaveBeenCalledWith(expect.objectContaining({type:'undoSegmentUpsert',sessionId:'ses_A',segment:saved}));
+});

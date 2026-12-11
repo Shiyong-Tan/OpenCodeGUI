@@ -1,3 +1,4 @@
+import { sanitizeSegmentSnapshot } from '../../undo/UndoSegmentPersistence';
 import * as vscode from 'vscode';
 import type { ConflictDetail, OpenCodeClient } from '../../OpenCodeClient';
 import type { PendingConflict } from '../../session-runtime/PendingConflictStore';
@@ -219,24 +220,8 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                         anchorMsgId: anchorMsgId,
                         endMsgId: seg.endMsgId || anchorMsgId,
                         memberMsgIds: memberMsgIds,
-                        mergedInvalidSegments: Array.isArray(seg.mergedInvalidSegments)
-                            ? seg.mergedInvalidSegments
-                                .filter((child: SegmentState) => child && typeof child.noticeKey === 'string')
-                                .map((child: SegmentState) => ({
-                                    noticeKey: child.noticeKey,
-                                    anchorMsgId: child.anchorMsgId,
-                                    endMsgId: child.endMsgId,
-                                    memberMsgIds: Array.isArray(child.memberMsgIds)
-                                        ? child.memberMsgIds.filter((id: string) => typeof id === 'string' && id.startsWith('msg_'))
-                                        : [],
-                                    restoreAllowed: child.restoreAllowed,
-                                    collapsed: child.collapsed,
-                                    applied: child.applied,
-                                    mergedInvalidSegments: [],
-                                    createdAt: typeof child.createdAt === 'number' ? child.createdAt : Date.now(),
-                                    updatedAt: typeof child.updatedAt === 'number' ? child.updatedAt : Date.now()
-                                }))
-                            : [],
+                        mergedInvalidSegments: (Array.isArray(seg.mergedInvalidSegments) ? seg.mergedInvalidSegments : [])
+                            .map((child: unknown) => sanitizeSegmentSnapshot(child)).filter((child: SegmentState | null): child is SegmentState => !!child),
                         applied: typeof seg.applied === 'boolean' ? seg.applied : undefined,
                         restoreAllowed: nextRestoreAllowed,
                         collapsed: typeof seg.collapsed === 'boolean' ? seg.collapsed : undefined,
@@ -328,9 +313,6 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                         host.uiDebugChannel.appendLine(`[EXT][UNDO_RX] anchorMsgId=${payloadMessageId} resolvedMsgId=${resolvedMessageId} sessionId=${ownerSessionId} opId=${operationId}`);
                         host.clearClientRevertedSegmentIfNonRestorable(ownerSessionId);
                         const previousSegment = host.client.getRevertedSegment(ownerSessionId);
-                        const currentActiveNoticeKey = previousSegment?.startMessageId
-                            ? `system:undo:${previousSegment.startMessageId}`
-                            : undefined;
                         const undoRange = host.client.getUndoRangeForAnchor(resolvedMessageId, ownerSessionId);
                         const extAnchorIndex = typeof undoRange?.startIndex === 'number' ? undoRange.startIndex : -1;
                         const visibleMessageIds = host.sanitizeUndoRangeMessageIds(data?.visibleMessageIds);
@@ -340,7 +322,6 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                             : undefined;
                         const invalidMessageIds = undoRange && undoRange.endIndex >= undoRange.startIndex
                             ? Array.from(host.getInvalidSegmentMessageIds(ownerSessionId, {
-                                currentNoticeKey: currentActiveNoticeKey,
                                 rangeStartIndex: undoRange.startIndex,
                                 rangeEndIndex: undoRange.endIndex
                             }))
@@ -748,13 +729,9 @@ export function createUndoCommandHandler(host: UndoCommandHost): UndoCommandHand
                         if (conflictContext.kind === 'undo' && conflictContext.startMessageId) {
                             host.clearClientRevertedSegmentIfNonRestorable(ownerSessionId);
                             const previousSegment = host.client.getRevertedSegment(ownerSessionId);
-                            const currentActiveNoticeKey = previousSegment?.startMessageId
-                                ? `system:undo:${previousSegment.startMessageId}`
-                                : undefined;
                             const undoRange = host.client.getUndoRangeForAnchor(conflictContext.startMessageId, ownerSessionId);
                             const invalidMessageIds = undoRange && undoRange.endIndex >= undoRange.startIndex
                                 ? Array.from(host.getInvalidSegmentMessageIds(ownerSessionId, {
-                                    currentNoticeKey: currentActiveNoticeKey,
                                     rangeStartIndex: undoRange.startIndex,
                                     rangeEndIndex: undoRange.endIndex
                                 }))

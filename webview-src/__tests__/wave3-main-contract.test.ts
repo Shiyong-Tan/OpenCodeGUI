@@ -416,7 +416,6 @@ describe('merged undo segment ordering and restore isolation', () => {
     expect(mergeBlock).toContain('Array.from(mergedMemberMsgIds)');
     expect(mergeBlock).not.toContain('mergedInvalidSegments =');
     expect(restoreBlock).toContain('for (const child of mergedInvalidSegments)');
-    expect(restoreBlock).toContain('memberMsgIds: Array.isArray(child.memberMsgIds) ? child.memberMsgIds : []');
     expect(restoreBlock).toContain('upsertUndoPlaceholder(session, child.noticeKey, child.anchorMsgId, child.endMsgId');
   });
 });

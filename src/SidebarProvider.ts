@@ -1,3 +1,4 @@
+import { revertedSegmentMembers } from './undo/UndoSegmentPersistence';
 import { parseBackgroundRound } from './background/BackgroundProtocol';
 import { collectedPromptRecord, backgroundSettlementVersion } from './changes/PromptSettlementReceipt';
 import { applyBackgroundRootRepair } from './background/BackgroundRootRepair';
@@ -4862,7 +4863,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=private-task-metadata-v35-task-report-union`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=private-task-metadata-v36-nested-undo`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );
@@ -5808,9 +5809,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         if (segMap) {
             for (const [noticeKey, segment] of segMap.entries()) {
                 if (currentNoticeKey && noticeKey === currentNoticeKey) continue;
-                if (segment.restoreAllowed !== false) continue;
+                if (segment.applied === false) continue;
                 if (!segmentOverlapsRange(segment)) continue;
-                const ids = Array.isArray(segment.memberMsgIds) ? segment.memberMsgIds : [];
+                const ids = revertedSegmentMembers(segment);
                 for (const id of ids) {
                     if (typeof id !== 'string' || !id.startsWith('msg_')) continue;
                     if (candidateSet && !candidateSet.has(id)) continue;
@@ -5836,7 +5837,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         }));
         const mergedInvalidIds = Array.isArray(segment?.mergedInvalidSegments)
             ? segment!.mergedInvalidSegments
-                .flatMap((child) => Array.isArray(child?.memberMsgIds) ? child.memberMsgIds : [])
+                .flatMap(revertedSegmentMembers)
                 .filter((id): id is string => typeof id === 'string' && id.startsWith('msg_'))
             : [];
         const fullInvalidMessageIds = Array.from(new Set([...invalidMessageIds, ...mergedInvalidIds]));
