@@ -1,3 +1,4 @@
+import { segmentDisplayMembers } from '../undo/segment-display-members';
 import fs from 'fs';
 import path from 'path';
 import vm from 'vm';
@@ -186,6 +187,7 @@ describe('undo segment placeholder presentation revisions', () => {
       meta: { kind: 'undoSegmentPlaceholder', noticeKey: 'system:undo:msg-a' },
     };
     const context = vm.createContext({
+      window: { __ocUndo: { segmentDisplayMembers } },
       activeSessionId: 'session-a',
       getAppendItems: () => [],
       canAppendToMessage: () => false,
@@ -198,7 +200,7 @@ describe('undo segment placeholder presentation revisions', () => {
       subagentTextExpandedByKey: new Map(),
     });
     vm.runInContext(`${placeholderPresentation}; ${keyedPresentation}; globalThis.present = getKeyedUnitPresentation;`, context);
-    const session = { segmentsByNoticeKey: new Map([['system:undo:msg-a', segment]]) };
+    const session = { timeline: ['msg-a','msg-b'], messagesById: new Map([['msg-a',{id:'msg-a'}],['msg-b',{id:'msg-b'}]]), segmentsByNoticeKey: new Map([['system:undo:msg-a', segment]]) };
     const unit = { key: message.id, kind: 'message', value: { message } };
 
     const collapsed = JSON.stringify(context.present(session, unit));

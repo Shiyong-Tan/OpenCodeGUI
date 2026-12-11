@@ -3527,8 +3527,8 @@ function isHiddenControlAssistantText(text) {
  * This is the ONLY function that determines which messages are hidden
  * CRITICAL: ALL memberMsgIds are hidden, INCLUDING the anchor
  */
-function rebuildHiddenSetFromTimeline(session) {
-    vscode.postMessage({
+function rebuildHiddenSetFromTimeline(session, quiet = false) {
+    if (!quiet) vscode.postMessage({
         type: 'ui-debug',
         payload: ['[WV][REBUILD_HIDDEN_ENTER]',
             `timelineSize=${session.timeline.length}`,
@@ -3547,7 +3547,7 @@ function rebuildHiddenSetFromTimeline(session) {
             ? segment.memberMsgIds.filter((id) => typeof id === 'string' && id.startsWith('msg_'))
             : [];
         if (memberMsgIds.length === 0) {
-            vscode.postMessage({
+            if (!quiet) vscode.postMessage({
                 type: 'ui-debug',
                 payload: ['[WV][SEG_SKIP_EMPTY_MEMBERS]', `noticeKey=${noticeKey}`]
             });
@@ -3568,6 +3568,8 @@ function rebuildHiddenSetFromTimeline(session) {
         processedCount++;
     }
 
+    for (const id of window.__ocUndo.segmentDisplayMembers(session, [...session.hiddenSet])) session.hiddenSet.add(id);
+
     for (const msgId of session.timeline) {
         if (typeof msgId !== 'string') continue;
         const message = session.messagesById.get(msgId);
@@ -3587,7 +3589,7 @@ function rebuildHiddenSetFromTimeline(session) {
         }
     }
     
-    vscode.postMessage({
+    if (!quiet) vscode.postMessage({
         type: 'ui-debug',
         payload: ['[WV][SEG_REBUILD]', 
             `totalSegments=${session.segmentsByNoticeKey.size}`,
@@ -3605,7 +3607,7 @@ function rebuildHiddenSetFromTimeline(session) {
             anchorHidden = session.hiddenSet.has(firstSegment.anchorMsgId);
         }
     }
-    vscode.postMessage({
+    if (!quiet) vscode.postMessage({
         type: 'ui-debug',
         payload: ['[WV][HIDDEN_SET]',
             `hiddenSetSize=${session.hiddenSet.size}`,
@@ -3613,7 +3615,7 @@ function rebuildHiddenSetFromTimeline(session) {
             `anchorHidden=${anchorHidden === null ? 'null' : anchorHidden}`]
     });
     const hiddenSample = formatList(Array.from(session.hiddenSet).slice(0, 10), 10);
-    vscode.postMessage({
+    if (!quiet) vscode.postMessage({
         type: 'ui-debug',
         payload: ['[WV][REBUILD_HIDDEN_DONE]',
             `hiddenSetSize=${session.hiddenSet.size}`,
@@ -6927,6 +6929,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderNestedMessageElement(message) {
+        if (message.meta?.kind === 'changeList') return changeListRenderer.render(message);
         const safeShellDiff = renderSafeShellDiffMessage(getSessionOrNull(activeSessionId), { key: keyedUnitKeyOverride, value: { message } }, keyedPresentationSelectionOverride);
         if (safeShellDiff) return safeShellDiff;
         const messageType = message.role === 'assistant'
@@ -7013,9 +7016,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!body) {
                 body = document.createElement('div');
                 body.className = 'reverted-segment-body';
-                for (const id of memberMsgIds) {
+                for (const id of window.__ocUndo.segmentDisplayMembers(session, memberMsgIds)) {
                     const message = session?.messagesById?.get(id);
-                    if (message) body.appendChild(renderNestedMessageElement(message));
+                    if (message) { const node = renderNestedMessageElement(message); if (node) body.appendChild(node); }
                 }
                 card.appendChild(body);
             } else {
@@ -7061,6 +7064,7 @@ const renderMessageElementHost = Object.freeze({
     get renderAssistantMarkdown() { return renderAssistantMarkdown; },
     get renderMarkdownInto() { return renderMarkdownInto; },
     get renderNestedInvalidSegmentElement() { return renderNestedInvalidSegmentElement; },
+    get segmentDisplayMembers() { return window.__ocUndo.segmentDisplayMembers; },
     get renderNestedMessageElement() { return renderNestedMessageElement; },
     get renderUserMarkdown() { return renderUserMarkdown; },
     get requestRerender() { return (reason) => window.__oc?.renderFromState?.(reason); },
@@ -8013,48 +8017,12 @@ function shouldHideDcpUiMessage(message) {
                         ? segment.memberMsgIds.filter((id) => typeof id === 'string' && id.startsWith('msg_'))
                         : []
                 );
-            const orderedMemberIds = [];
-            const seenMemberIds = new Set();
-            for (const id of session.timeline) {
-                if (!memberIdSet.has(id) || seenMemberIds.has(id)) continue;
-                orderedMemberIds.push(id);
-                seenMemberIds.add(id);
-            }
-            for (const id of memberIdSet) {
-                if (seenMemberIds.has(id)) continue;
-                orderedMemberIds.push(id);
-                seenMemberIds.add(id);
-            }
-            for (const id of orderedMemberIds) {
+            for (const id of window.__ocUndo.segmentDisplayMembers(session, [...memberIdSet])) {
                 const msg = session.messagesById.get(id);
-                if (!msg) continue;
-                const entry = document.createElement('div');
-                const isUser = msg.role === 'user';
-                const isSystem = msg.role === 'system' || msg.role === 'tool';
-                entry.className = `message ${isUser ? 'user' : isSystem ? 'system' : 'bot'} in-segment`;
-                if (msg.meta?.isThinking === true) {
-                    entry.classList.add('thinking');
-                }
-                if (renderedSet.has(msg.id)) {
-                    console.warn('[Render] duplicate message skipped', msg.id);
-                    continue;
-                }
-                renderedSet.add(msg.id);
-                const content = document.createElement('div');
-                content.className = 'message-content';
-                if (msg.role === 'assistant') {
-                    renderAssistantMarkdown(content, msg);
-                } else {
-                    const rawText = msg.text || '';
-                    const trimmedText = isUser ? stripSystemInjections(rawText.replace(/^(\r?\n)+/, '')) : rawText;
-                    if (isUser) {
-                        renderUserMarkdown(content, trimmedText);
-                    } else {
-                        content.textContent = trimmedText;
-                    }
-                }
-                entry.appendChild(content);
-                body.appendChild(entry);
+                if (!msg || renderedSet.has(id)) continue;
+                renderedSet.add(id);
+                const entry = renderNestedMessageElement(msg);
+                if (entry) body.appendChild(entry);
             }
             container.appendChild(body);
         }
@@ -8750,6 +8718,7 @@ function shouldHideDcpUiMessage(message) {
         return {
             noticeKey,
             collapsed: segment.collapsed !== false,
+            displayMessages: segment.collapsed === false ? window.__ocUndo.segmentDisplayMembers(session, segment.memberMsgIds || []).map(id => session.messagesById.get(id)) : [],
             restoreAllowed: segment.restoreAllowed,
             anchorMsgId: segment.anchorMsgId,
             endMsgId: segment.endMsgId,
@@ -8776,6 +8745,7 @@ function shouldHideDcpUiMessage(message) {
                 restoreAllowed: segment?.restoreAllowed, anchorMsgId: segment?.anchorMsgId,
                 endMsgId: segment?.endMsgId,
                 memberMsgIds: Array.isArray(segment?.memberMsgIds) ? segment.memberMsgIds : Array.from(segment?.memberIds || []),
+                displayMessages: segment?.isExpanded ? window.__ocUndo.segmentDisplayMembers(session, segment.memberMsgIds || [...segment.memberIds || []]).map(id => session.messagesById.get(id)) : [],
                 mergedInvalidSegments: segment?.mergedInvalidSegments || []
             };
         }
@@ -12963,6 +12933,7 @@ function shouldHideDcpUiMessage(message) {
         try {
             renderPendingCount();
             const session = getSessionOrNull(activeSessionId);
+            if (session?.segmentsByNoticeKey?.size) rebuildHiddenSetFromTimeline(session, true);
             const units = window.__ocRendering.deriveRenderUnits(buildKeyedRenderCandidates(session));
             stage = 'transaction';
             const chatWindowRoute = applyChatWindowOrWave2(session, units);
@@ -13047,6 +13018,7 @@ function shouldHideDcpUiMessage(message) {
 
         const timeline = Array.isArray(session.timeline) ? session.timeline : [];
         const segments = Array.from(session.segmentsByNoticeKey.values());
+        if (session?.segmentsByNoticeKey?.size) rebuildHiddenSetFromTimeline(session, true);
         const derivedHiddenSet = session.hiddenSet; // Already computed by rebuildHiddenSetFromTimeline
         const appendChildPresentationIndex = buildAppendChildPresentationIndex(session);
 

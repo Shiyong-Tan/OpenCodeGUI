@@ -105,6 +105,7 @@ export interface MessageRendererHost {
     readonly renderAssistantMarkdown: (container: RenderElement, message: Message) => void;
     readonly renderMarkdownInto: (container: RenderElement, markdown: string) => void;
     readonly renderNestedInvalidSegmentElement: (session: SessionState, segment: Message) => RenderElement;
+    readonly segmentDisplayMembers?: (session: SessionState, members: string[]) => string[];
     readonly renderNestedMessageElement: (message: Message) => RenderElement;
     readonly renderUserMarkdown: (container: RenderElement, markdown: string) => void;
     readonly requestRerender: (reason?: string) => void;
@@ -272,12 +273,12 @@ export function renderMessageElement(
                     : [];
                 const childByMember = new Map<string, { noticeKey: string; memberMsgIds?: string[] }>();
                 for (const child of mergedInvalidSegments) {
-                    for (const id of child.memberMsgIds || []) {
+                    for (const id of host.segmentDisplayMembers?.(session, child.memberMsgIds || []) || child.memberMsgIds || []) {
                         if (!childByMember.has(id)) childByMember.set(id, child);
                     }
                 }
                 const renderedChildren = new Set<string>();
-                for (const id of memberMsgIds) {
+                for (const id of host.segmentDisplayMembers?.(session, memberMsgIds) || memberMsgIds) {
                     const child = childByMember.get(id);
                     if (child) {
                         if (!renderedChildren.has(child.noticeKey)) {
@@ -287,7 +288,7 @@ export function renderMessageElement(
                         continue;
                     }
                     const msg = session.messagesById.get(id);
-                    if (msg) nestedWrap.appendChild(host.renderNestedMessageElement(msg));
+                    if (msg) { const node = host.renderNestedMessageElement(msg); if (node) nestedWrap.appendChild(node); }
                 }
                 if (nestedWrap.childNodes.length > 0) {
                     card.appendChild(nestedWrap);

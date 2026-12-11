@@ -1456,7 +1456,7 @@ describe('A1S.6 explicit reverted-segment safe shell main contract', () => {
     expect(detached.indexOf('renderSafeShellSegment')).toBeLessThan(detached.indexOf('renderMessageElement(unit.value.message, renderedSet);'));
     expect(messageOwner).toContain('renderNestedMessageElement(msg)');
     expect(messageOwner).toContain('renderNestedInvalidSegmentElement(session, child)');
-    expect(segmentOwner).toContain('renderAssistantMarkdown(content, msg)');
+    expect(segmentOwner).toContain('renderNestedMessageElement(msg)');
 
     const harness = createHarness();
     const direct = { id: 'seg:direct', noticeKey: 'notice-direct', memberMsgIds: ['msg-1'], memberIds: new Set(['msg-1']), state: 'restorable', anchorMsgId: 'msg-1', endMsgId: 'msg-1', isExpanded: true };

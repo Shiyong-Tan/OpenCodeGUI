@@ -11,7 +11,7 @@ const capabilityNames: Array<keyof MessageRendererHost> = [
   'getAppendItems', 'getSessionOrNull', 'getSessionState', 'gitUndoEnabled', 'handleRestoreSegment',
   'handleUndoToMessage', 'invalidateKeyedChatUnitPresentation', 'isBusy',
   'keyedFollowingTurnDividerOverride', 'logSessionState', 'pickMode', 'renderAssistantMarkdown',
-  'renderMarkdownInto', 'renderNestedInvalidSegmentElement', 'renderNestedMessageElement',
+  'segmentDisplayMembers', 'renderMarkdownInto', 'renderNestedInvalidSegmentElement', 'renderNestedMessageElement',
   'renderUserMarkdown', 'requestRerender', 'logWarning', 'sanitizeMergedSegmentSnapshot', 'scheduleClearAppendHover', 'selectedMode',
   'setAppendHoverActive', 'shouldShowBackgroundSubagentIndicator', 'stripAttachmentManifest',
   'stripSystemInjections', 'subagentTextExpandedByKey', 'toggleUndoSegmentPlaceholder', 'vscode',
@@ -39,7 +39,7 @@ describe('message renderer host facade', () => {
       handleUndoToMessage: callable, invalidateKeyedChatUnitPresentation: callable, isBusy: true,
       keyedFollowingTurnDividerOverride: null, logSessionState: callable, logWarning: callable, pickMode: callable,
       renderAssistantMarkdown: callable, renderMarkdownInto: callable, renderNestedInvalidSegmentElement: callable,
-      renderNestedMessageElement: callable, renderUserMarkdown: callable, window: { __oc: { renderFromState: callable } },
+      renderNestedMessageElement: callable, renderUserMarkdown: callable, window: { __ocUndo: { segmentDisplayMembers: callable }, __oc: { renderFromState: callable } },
       sanitizeMergedSegmentSnapshot: callable,
       scheduleClearAppendHover: callable, selectedMode: 'build', setAppendHoverActive: callable,
       shouldShowBackgroundSubagentIndicator: callable, stripAttachmentManifest: callable,
@@ -50,6 +50,7 @@ describe('message renderer host facade', () => {
     const host = (context as any).host as MessageRendererHost;
 
     expect(Object.keys(host).sort()).toEqual([...capabilityNames].sort());
+    expect(host.segmentDisplayMembers).toBe(callable);
     expect(host.appendMessageToChat).toBe(callable);
     expect(host.getSessionState).toBe(callable);
     expect(host.vscode.postMessage).toBe(callable);

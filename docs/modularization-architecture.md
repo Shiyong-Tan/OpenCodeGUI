@@ -1204,3 +1204,10 @@ duplicate top-level display. Hydration restores only verified, visible scopes.
 The continuation bundle budget is 69 KiB raw / 20 KiB gzip (measured around 67 / 19
 KiB), including bounded receipt validation and persistence/display adapters. Other
 bundle budgets are unchanged.
+
+Reverted segments retain native message members as the Undo/Restore authority. The
+Undo presentation module derives additional display members from explicit background
+round identities, persisted reply receipts and change-list anchors. Hidden-set
+reconstruction and expanded segment renderers share this closure, including after
+hydration and late card arrival. Display containment never widens the native file
+rollback range or persists extra segment members.

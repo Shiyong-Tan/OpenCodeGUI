@@ -1,3 +1,4 @@
+import { segmentDisplayMembers } from '../undo/segment-display-members';
 import { renderMessageElement, MessageRendererHost } from '../rendering/message-renderer';
 import * as vm from 'vm';
 const { extractCurrentMainFunction } = require('../../scripts/chat-window-adaptive-range-harness');
@@ -66,11 +67,11 @@ test('active turns disable restore while keeping segment expansion available', (
 });
 
 test('discarded nested messages remain inspectable inside their card and can collapse again', () => {
-  const context = vm.createContext({ document: { createElement: () => new Element() },
+  const context = vm.createContext({ window: { __ocUndo: { segmentDisplayMembers } }, document: { createElement: () => new Element() },
     renderNestedMessageElement: (message: { id: string }) => Object.assign(new Element(), { textContent: message.id }) });
   vm.runInContext(`${extractCurrentMainFunction('    function renderNestedInvalidSegmentElement(')}
     this.render = renderNestedInvalidSegmentElement;`, context);
-  const card: Element = context.render({ messagesById: new Map([['msg_a', { id: 'msg_a' }], ['msg_b', { id: 'msg_b' }]]) },
+  const card: Element = context.render({ timeline: ['msg_a', 'msg_b'], messagesById: new Map([['msg_a', { id: 'msg_a' }], ['msg_b', { id: 'msg_b' }]]) },
     { memberMsgIds: ['msg_a', 'msg_b'], restoreAllowed: false });
   const toggle = card.childNodes[0].childNodes[1];
   expect(toggle.attributes.get('aria-expanded')).toBe('false');
@@ -84,3 +85,15 @@ test('discarded nested messages remain inspectable inside their card and can col
   expect(body.hidden).toBe(false);
   expect(body.childNodes).toHaveLength(2);
 });
+
+ test('expanded segments include derived reply artifacts without leaking interleaved tasks', () => {
+  const f = fixture();
+  Object.assign(f.session, { timeline: ['msg_a', 'msg_prior', 'msg_b', 'msg_c', 'msg_d', 'card_A', 'msg_foreign'],
+    backgroundRounds: [{rootId:'msg_a',anchorId:'msg_prior',replyId:'msg_d'}] });
+  for (const id of ['msg_prior', 'card_A', 'msg_foreign']) f.session.messagesById.set(id, { id });
+  Object.assign(f.session.messagesById.get('card_A')!, {meta:{kind:'changeList',rootUserMessageId:'msg_a'}});
+  Object.assign(f.host, {segmentDisplayMembers});
+  const body=f.render().childNodes[0].childNodes[0].childNodes.find(n=>n.className==='reverted-segment-body')!;
+  expect(body.childNodes.map(n=>n.textContent)).toEqual(['msg_a','msg_prior','undo:old','msg_d','card_A']);
+  expect(f.segment.memberMsgIds).toEqual(['msg_a','msg_b','msg_c','msg_d']);
+ });

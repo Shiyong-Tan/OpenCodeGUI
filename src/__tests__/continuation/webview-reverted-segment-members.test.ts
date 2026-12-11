@@ -1,3 +1,4 @@
+const { segmentDisplayMembers } = require('../../../webview-src/undo/segment-display-members');
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vm from 'vm';
@@ -29,6 +30,7 @@ function loadSegmentHarness() {
             postMessage: (message: any) => posts.push(message),
         },
         window: {
+            __ocUndo: { segmentDisplayMembers },
             __oc: {
                 renderFromState: jest.fn(),
             },
