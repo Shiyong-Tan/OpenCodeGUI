@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Query native child changes per proven execution turn, retain every dispatch/follow-up in file evidence, and stop treating child reuse or historical file-name overlap as automatic conflict. Keep incomplete evidence pending without importing the whole child history or blocking new prompts. Require timely earlier Git checkpoints for sequential shared-path Undo, preserve existing safety fences, and recheck old unverified settlement receipts.
+
 - Expand the selected excerpt when opening Side questions or switching discussions, and delete discussions with a single trash-button click.
 
 - Keep task bookmarks visible at the main chat edge when Side questions opens in split view; restore their window-edge position when it closes.

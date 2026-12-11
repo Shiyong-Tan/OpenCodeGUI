@@ -46,3 +46,13 @@ test('a legacy commit with a pending fence is not accepted as completed settleme
  f.p.client={settleNativePromptChanges:jest.fn(async()=>undefined)};
  expect(await f.p.settleBackgroundPromptChanges(f.scope)).toBe(false);expect(f.p.client.settleNativePromptChanges).toHaveBeenCalledTimes(1);
 });
+
+
+test('an old unverified no-commit receipt is rechecked rather than accepted as successful settlement',async()=>{
+ const f=fixture();f.records.push({id:'system:changeList:prompt:msg_root',rootUserMessageId:'msg_root',anchorMessageId:'msg_anchor',promptOwned:true,files:['old.py'],sharedFiles:['old.py'],unverifiedFiles:['old.py'],commitHead:'',settledReplyId:'msg_final'});
+ f.p.client={settleNativePromptChanges:jest.fn(async()=>({files:[],shared:[],evidencePending:true,settlementPending:true}))};
+ expect(await f.p.settleBackgroundPromptChanges(f.scope)).toBe(false);
+ expect(f.p.client.settleNativePromptChanges).toHaveBeenCalledTimes(1);
+ expect(f.records[0]).toMatchObject({settlementPending:true,fileEvidenceVersion:2});
+ expect(f.records[0].settledReplyId).toBeUndefined();
+});

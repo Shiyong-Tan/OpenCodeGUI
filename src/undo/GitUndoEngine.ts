@@ -514,11 +514,22 @@ export class GitUndoEngine {
         const repo=await this.repoManager.resolveRepo(sessionId,rootId);
         return (await this.mapStore.loadSessionMap(sessionId,repo.repoId)).pendingPromptChanges?.includes(rootId)===true;
     }
-    public async mergePromptFileConflicts(sessionId:string,rootId:string,claims:readonly {rootId:string;shared:string[]}[]):Promise<string[]>{
+    public async mergePromptFileConflicts(sessionId:string,rootId:string,claims:readonly {rootId:string;shared:string[];supersededFiles?:string[];predecessors?:Record<string,Array<{rootId:string;before:number}>>}[]):Promise<string[]>{
         const repo=await this.repoManager.resolveRepo(sessionId,rootId);
         return this.lockManager.withRepoLock(repo,this.logger,async()=>{
             const map=await this.mapStore.loadSessionMap(sessionId,repo.repoId),blockedUndo={...map.blockedUndo};
-            for(const claim of claims)if(claim.shared.length)blockedUndo[claim.rootId]=unique([...(blockedUndo[claim.rootId]||[]),...claim.shared]);
+            const samePath=(a:string,b:string)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
+            for(const claim of claims){
+                const shared=unique([...claim.shared,...(claim.rootId===rootId?claim.supersededFiles||[]:[])]);
+                for(const [file,previous] of Object.entries(claim.predecessors||{})){
+                    // Sequential edits are separable only if the earlier file version
+                    // was actually checkpointed before this execution began.
+                    if(previous.some(p=>!map.entries.some(e=>e.turnKey===p.rootId&&e.commitHash===map.msgToCommit[p.rootId]&&
+                        e.timestamp<=p.before&&e.touchedFiles.some(f=>samePath(f,file)))||
+                        map.pendingPromptChanges?.includes(p.rootId)||map.blockedUndo?.[p.rootId]?.some(f=>samePath(f,file))))shared.push(file);
+                }
+                if(shared.length)blockedUndo[claim.rootId]=unique([...(blockedUndo[claim.rootId]||[]),...shared]);
+            }
             await this.mapStore.saveSessionMap(sessionId,{...map,blockedUndo});
             return blockedUndo[rootId]||[];
         });

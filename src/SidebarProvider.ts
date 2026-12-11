@@ -749,7 +749,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             if(!await visible())return false;
             const repo=result.commitHead?await this.resolveInternalRepo(scope.sessionId):null;
             const statsByPath=repo&&result.commitBase&&result.commitHead?await this.getInternalDiffStats(repo,result.commitBase,result.commitHead):{};
-            const record:ChangeListRecord={id:`system:changeList:prompt:${scope.rootId}`,files:result.files,sharedFiles:result.shared,unverifiedFiles:result.unverified||[],settlementPending:result.settlementPending===true,settledReplyId:result.settlementPending?undefined:replyId,promptOwned:true,
+            const record:ChangeListRecord={id:`system:changeList:prompt:${scope.rootId}`,files:result.files,sharedFiles:result.shared,unverifiedFiles:result.unverified||[],fileEvidenceVersion:2,settlementPending:result.settlementPending===true,settledReplyId:result.settlementPending?undefined:replyId,promptOwned:true,
                 commitHead:result.commitHead||'',commitBase:result.commitBase||'',statsByPath,anchorMessageId:scope.anchorId,
                 rootUserMessageId:scope.rootId,userMessageId:scope.rootId,assistantMessageId:scope.anchorId,createdAt:Date.now()};
             const previous=(await this.readChangeLists(scope.sessionId)).find(r=>r.id===record.id);
@@ -4844,7 +4844,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         });
         this.client.setStorage(this._context.globalState);
         this.uiDebugChannel = vscode.window.createOutputChannel('OpenCode UI Debug');
-        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=side-excerpt-default-v23`);
+        this.uiDebugChannel.appendLine(`EXT: gui.build | packageVersion=${this._context?.extension?.packageJSON?.version||'unknown'} | backgroundDelivery=native-file-turns-v24`);
         this.appendSnapshotMetaStore = new AppendSnapshotMetaStore(
             (line) => this.uiDebugChannel.appendLine(line)
         );

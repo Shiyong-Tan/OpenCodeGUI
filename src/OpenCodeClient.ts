@@ -5492,22 +5492,23 @@ export class OpenCodeClient {
             const claims=await readPromptFileClaims(backend,scope.sessionId,proof!,paths=>normalizeTouchedFiles(this.workspaceRoot,paths));
             const claim=claims.find(c=>c.rootId===scope.rootId);
             if(!claim||binding!==this.protocolBinding||!binding.isCurrent())return;
-            if(publishFiles){await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);if(!await publishFiles({...claim,shared:claim.files,settlementPending:true}))return;}
-            if(!initiallyQuiet){
+            if(publishFiles){await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);if(!await publishFiles({...claim,settlementPending:true}))return;}
+            if(claim.evidencePending||!initiallyQuiet){
                 if(!publishFiles)await this.deferNativePromptChanges(scope.sessionId,scope.rootId,scope.anchorId);
-                return {...claim,shared:claim.files,settlementPending:true};
+                return {...claim,settlementPending:true};
             }
-            if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return {...claim,shared:claim.files};
+            if(!this.gitUndoAvailable||!this.gitUndo||!this.isSessionUndoEnabled(scope.sessionId))return {...claim};
             if(!await quiet())return;
             const gitUndo=this.gitUndo;
             return gate.commit(revision,async()=>{
                 if(binding!==this.protocolBinding||!binding.isCurrent()||this.turnStateBySession.has(scope.sessionId))return;
+                const nativeShared=claim.shared.length;
                 const shared=await gitUndo.mergePromptFileConflicts(scope.sessionId,scope.rootId,claims);
                 claim.shared=[...new Set([...claim.shared,...shared])].filter(f=>claim.files.includes(f));
                 const exclusive=claim.files.filter(f=>!claim.shared.includes(f));
                 const changes=await this.buildValidatedAuthoritativeChangeSpecs(scope.sessionId,scope.rootId,exclusive);
                 const committed=await gitUndo.commitPromptChanges(scope.sessionId,scope.rootId,scope.anchorId,changes,claim.shared,replyId?[replyId]:[]);
-                this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | commit=${committed.commitHash||'none'}`);
+                this.logUiDebug(`EXT: background.changes | sessionId=${scope.sessionId} | rootId=${scope.rootId} | files=${claim.files.length} | shared=${claim.shared.length} | nativeShared=${nativeShared} | commit=${committed.commitHash||'none'}`);
                 return {files:claim.files,shared:claim.shared,...(claim.unverified?{unverified:claim.unverified}:{}),commitHead:committed.commitHash,commitBase:committed.baseCommit};
             });
         });

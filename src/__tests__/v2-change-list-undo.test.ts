@@ -26,6 +26,43 @@ import { GitUndoEngine } from '../undo/GitUndoEngine';
 import * as gitRunner from '../undo/GitRunner';
 import { V2Backend } from '../transport/protocol/V2Backend';
 import { V2Transport } from '../transport/protocol/V2Transport';
+import {readPromptFileClaims} from '../background/NativePromptChanges';
+import {message as nativeMessage} from '../transport/protocol/V2Codec';
+
+test('a sequential reused-child file is independently reversible only with a prior timely checkpoint',async()=>{
+    const parent=path.join(process.cwd(),'.lab','prompt-ownership');await fs.promises.mkdir(parent,{recursive:true});
+    const root=await fs.promises.mkdtemp(path.join(parent,'sequential-child-'));
+    const file=path.join(root,'viewer.py');await fs.promises.writeFile(file,'original\n');
+    cp.execFileSync('git',['init','--quiet'],{cwd:root,windowsHide:true});
+    cp.execFileSync('git',['add','viewer.py'],{cwd:root,windowsHide:true});
+    const userIndex=await fs.promises.readFile(path.join(root,'.git','index'));
+    const engine=new GitUndoEngine(root,()=>undefined);(engine as any).capabilities={gitAvailable:true};
+    expect((await engine.ensureBaselineReady('ses_reused','initial')).ok).toBe(true);
+    await fs.promises.writeFile(file,'colour update\n');
+    await engine.commitPromptChanges('ses_reused','msg_A','msg_anchorA',[{type:'update',path:'viewer.py'}],[]);
+    const start=Date.now()+1000;
+    const row=(id:string,type:string,created:number)=>nativeMessage({id,type,time:{created},...(type==='idle'?{outcome:'succeeded'}:{})},'ses_child');
+    const backend={transport:{connection:{directory:root}},controls:{changedFiles:async()=>['viewer.py']},sessions:{
+        getSession:async()=>({parentId:'ses_reused',location:{directory:root}}),
+        messages:async()=>({items:[row('msg_inputA','user',start-500),row('msg_idleA','idle',start-400),row('msg_inputB','user',start+1),row('msg_idleB','idle',start+100)]}),
+    }} as unknown as V2Backend;
+    const claims=await readPromptFileClaims(backend,'ses_reused',{records:[],owners:new Map(),children:[
+        {childId:'ses_child',rootId:'msg_A',fresh:true,ambiguous:false,startedAt:start-501,completedAt:start-499},
+        {childId:'ses_child',rootId:'msg_B',fresh:false,ambiguous:false,startedAt:start,completedAt:start+2},
+    ]},files=>files);
+    expect(await engine.mergePromptFileConflicts('ses_reused','msg_B',claims)).toEqual([]);
+    await fs.promises.writeFile(file,'colour and acceleration\n');
+    await engine.commitPromptChanges('ses_reused','msg_B','msg_anchorB',[{type:'update',path:'viewer.py'}],[]);
+    const undone=await engine.undoFromMessage('ses_reused','msg_B',['msg_B','msg_anchorB']);
+    expect(undone.applied).toBe(true);expect(await fs.promises.readFile(file,'utf8')).toBe('colour update\n');
+    expect((await engine.restoreAll('ses_reused',undone.restoreCommit!,undone.fileSet!,undone.undoTargetCommit!)).applied).toBe(true);
+    expect(await fs.promises.readFile(file,'utf8')).toBe('colour and acceleration\n');
+    // A late old settlement must not capture B's current contents.
+    expect(await engine.mergePromptFileConflicts('ses_reused','msg_A',claims)).toEqual(['viewer.py']);
+    expect(await engine.undoFromMessage('ses_reused','msg_A',['msg_A'],true)).toMatchObject({applied:false,reason:'shared-prompt-file-ownership'});
+    expect(await engine.mergePromptFileConflicts('ses_reused','msg_unknown',[{rootId:'msg_unknown',shared:[],predecessors:{'viewer.py':[{rootId:'msg_notCheckpointed',before:start}]}}])).toEqual(['viewer.py']);
+    expect(await fs.promises.readFile(path.join(root,'.git','index'))).toEqual(userIndex);
+});
 
 test('out-of-order background commits support selective Undo/Restore without touching another prompt or user Git index',async()=>{
     const parent=path.join(process.cwd(),'.lab','prompt-ownership');await fs.promises.mkdir(parent,{recursive:true});

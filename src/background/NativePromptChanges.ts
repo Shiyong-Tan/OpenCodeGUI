@@ -1,13 +1,14 @@
-import { BackendOperationError, type BackendMessage } from '../transport/protocol/BackendContract';
+import type { BackendMessage } from '../transport/protocol/BackendContract';
+import { childFileInputs, nativeFileTurns, readChildFileRecords, type ChildFileInvocation } from './NativeChildFileRanges';
 import type { V2Backend } from '../transport/protocol/V2Backend';
 
 export interface PromptChangeProof {
     records: readonly BackendMessage[];
     owners: ReadonlyMap<string,string>;
-    children: readonly {childId:string;rootId:string;ambiguous:boolean}[];
+    children: readonly ChildFileInvocation[];
 }
-export interface NativePromptFileList { files:string[];shared:string[];unverified?:string[];settlementPending?:boolean;commitHead?:string;commitBase?:string }
-export interface PromptFileClaim extends NativePromptFileList { rootId:string }
+export interface NativePromptFileList { files:string[];shared:string[];unverified?:string[];settlementPending?:boolean;evidencePending?:boolean;commitHead?:string;commitBase?:string }
+export interface PromptFileClaim extends NativePromptFileList { rootId:string; predecessors?:Record<string,Array<{rootId:string;before:number}>>;supersededFiles?:string[] }
 const directoryKey=(value:unknown)=>{if(typeof value!=='string')return '';const key=value.replace(/\\/g,'/').replace(/\/+$/,'');return /^[a-z]:/i.test(key)?key.toLowerCase():key;};
 /** File provenance uses native ranges and original invocation ownership, never the visible turn. */
 export async function readPromptFileClaims(backend:V2Backend,sessionId:string,proof:PromptChangeProof,
@@ -18,52 +19,64 @@ export async function readPromptFileClaims(backend:V2Backend,sessionId:string,pr
         for(const path of normalize(paths))set.add(path);
         if(set.size>10000)throw Error('Prompt file claim bound exceeded');
     };
-    // V2 /diff accepts USER boundaries, inclusively. Assistant/idle/synthetic
-    // records are not valid endpoints, even when they close an owned execution.
-    const ranges:Array<{root:string;from:string}>=[];
-    for(const row of proof.records){
-        if(row.kind==='user'){const root=proof.owners.get(row.id);if(root)ranges.push({root,from:row.id});}
+    const pathKey=(file:string)=>process.platform==='win32'?file.toLowerCase():file;
+    const intervals=new Map<string,Map<string,Array<{start:number;end:number}>>>();
+    let rangeFiles=0;
+    const pending=new Set<string>(),unknownRanges=new Map<string,Array<{start:number;end:number}>>();
+    const addRange=(root:string,paths:string[],start:number,end:number)=>{
+        const files=normalize(paths);if((rangeFiles+=files.length)>50000)throw Error('Prompt file evidence bound exceeded');add(root,files);
+        const byFile=intervals.get(root)||new Map<string,Array<{start:number;end:number}>>();intervals.set(root,byFile);
+        for(const file of files){const key=pathKey(file),spans=byFile.get(key)||[];spans.push({start,end});byFile.set(key,spans);}
+    };
+    const parentTurns=nativeFileTurns(proof.records);
+    let rangeCount=0;
+    for(const turn of parentTurns)for(const user of turn.users){
+        const root=proof.owners.get(user.id);if(!root)continue;
+        if(++rangeCount>256)throw Error('Prompt change range bound exceeded');
+        addRange(root,await backend.controls.changedFiles(sessionId,user.id),turn.start,turn.end);
     }
-    if(ranges.length>256)throw Error('Prompt change range bound exceeded');
-    for(const range of ranges)add(range.root,await backend.controls.changedFiles(sessionId,range.from));
-    const children=new Map<string,{roots:Set<string>;uncertain:boolean}>();
-    const unverified=new Map<string,Set<string>>();
-    for(const call of proof.children){
-        const entry=children.get(call.childId)||{roots:new Set<string>(),uncertain:false};entry.roots.add(call.rootId);entry.uncertain ||= call.ambiguous;children.set(call.childId,entry);
-    }
-    if(children.size>128)throw Error('Prompt child change bound exceeded');
-    for(const [id,{roots,uncertain}] of children){
-        // Full-session files from a reused child are related evidence, never an
-        // exclusive per-prompt change range. Keep them visible behind Undo fences.
-        const child=await backend.sessions.getSession(id);
-        if(child.parentId!==sessionId||!directoryKey(child.location.directory)||directoryKey(child.location.directory)!==directoryKey(backend.transport.connection.directory))throw Error('Child change ancestry mismatch');
-        const boundary=async(order:'asc'|'desc')=>{
-            let cursor:string|undefined,count=0,limit=6;
-            for(;;){
-                let page;
-                for(;;)try{page=await backend.sessions.messages(id,{order,limit,cursor});break;}
-                catch(error){if(!(error instanceof BackendOperationError)||error.operation!=='V2 response bound'||limit===1)throw error;limit=Math.max(1,Math.floor(limit/2));}
-                if(page.items.some(r=>r.sessionId!==id)||(count+=page.items.length)>4096||page.next&&page.next===cursor)throw Error('Child user boundary unavailable');
-                const user=page.items.find(r=>r.kind==='user');if(user)return user.id;
-                if(!page.next)throw Error('Child user boundary unavailable');cursor=page.next;
-            }
-        };
-        const files=normalize(await backend.controls.changedFiles(id,await boundary('asc'),await boundary('desc')));
-        for(const root of roots){
-            add(root,files);
-            if(uncertain||roots.size!==1){const paths=unverified.get(root)||new Set<string>();for(const file of files)paths.add(file);unverified.set(root,paths);}
+    // Resumed synthetic work can follow the original user's idle boundary.
+    // Its own persisted step file record remains scoped by native ancestry.
+    for(const row of proof.records)if(row.kind==='assistant'){
+        const root=proof.owners.get(row.id),snapshot=row.native.snapshot as {files?:unknown}|undefined;
+        if(root&&Array.isArray(snapshot?.files)){
+            const end=(row.native.time as {completed?:unknown}|undefined)?.completed;
+            addRange(root,snapshot.files.filter((p):p is string=>typeof p==='string'),row.createdAt,typeof end==='number'&&Number.isFinite(end)&&end>=row.createdAt?end:Infinity);
         }
     }
-    return partitionPromptFileClaims(claims).map(claim=>{
-        const paths=[...(unverified.get(claim.rootId)||[])].sort();
-        return paths.length?{...claim,unverified:paths,shared:[...new Set([...claim.shared,...paths])].sort()}:claim;
+    const children=new Map<string,ChildFileInvocation[]>();
+    for(const call of proof.children){const calls=children.get(call.childId)||[];calls.push(call);children.set(call.childId,calls);add(call.rootId,[]);}
+    if(children.size>128)throw Error('Prompt child change bound exceeded');
+    for(const [id,calls] of children){
+        const child=await backend.sessions.getSession(id);
+        if(child.parentId!==sessionId||!directoryKey(child.location.directory)||directoryKey(child.location.directory)!==directoryKey(backend.transport.connection.directory))throw Error('Child change ancestry mismatch');
+        const records=await readChildFileRecords(backend,id),owners=childFileInputs(records,calls);
+        if(!owners){for(const call of calls){pending.add(call.rootId);unknownRanges.set(call.rootId,nativeFileTurns(records));}continue;}
+        for(const turn of nativeFileTurns(records)){
+            const roots=new Set(turn.users.map(user=>owners.get(user.id)).filter((root):root is string=>!!root));
+            if(!roots.size)continue;
+            const files=await backend.controls.changedFiles(id,turn.users[0].id);
+            for(const root of roots)addRange(root,files,turn.start,turn.end);
+        }
+    }
+    const overlaps=(a:{start:number;end:number},b:{start:number;end:number})=>a.start<=b.end&&b.start<=a.end;
+    return [...claims].map(([rootId,files])=>{
+        const shared:string[]=[],supersededFiles:string[]=[],predecessors:NonNullable<PromptFileClaim['predecessors']>={};
+        for(const file of files){
+            const own=intervals.get(rootId)?.get(pathKey(file))||[];
+            let uncertain=[...unknownRanges].some(([other,spans])=>other!==rootId&&own.some(a=>spans.some(b=>overlaps(a,b))));
+            for(const [other,byFile] of intervals){
+                if(other===rootId)continue;const spans=byFile.get(pathKey(file))||[];if(!spans.length)continue;
+                if(own.some(a=>spans.some(b=>overlaps(a,b))))uncertain=true;
+                else if(spans.every(b=>own.every(a=>b.end<a.start))){
+                    (predecessors[file]??=[]).push({rootId:other,before:Math.min(...own.map(a=>a.start))});
+                }else if(spans.some(b=>own.some(a=>b.start>a.end)))supersededFiles.push(file);
+            }
+            if(uncertain)shared.push(file);
+        }
+        return {rootId,files:[...files].sort(),shared:shared.sort(),
+            ...(Object.keys(predecessors).length?{predecessors}:{}),
+            ...(supersededFiles.length?{supersededFiles:[...new Set(supersededFiles)].sort()}:{}),
+            ...(pending.has(rootId)?{evidencePending:true}:{})};
     });
-}
-
-export function partitionPromptFileClaims(claims:ReadonlyMap<string,ReadonlySet<string>>):PromptFileClaim[]{
-    const owners=new Map<string,Set<string>>();
-    // normalizeTouchedFiles has already normalized separators; Windows is case insensitive.
-    const key=(path:string)=>process.platform==='win32'?path.toLowerCase():path;
-    for(const [root,files] of claims)for(const file of files){const set=owners.get(key(file))||new Set<string>();set.add(root);owners.set(key(file),set);}
-    return [...claims].map(([rootId,files])=>({rootId,files:[...files].sort(),shared:[...files].filter(f=>owners.get(key(f))!.size>1).sort()}));
 }

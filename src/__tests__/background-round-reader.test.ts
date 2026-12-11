@@ -153,7 +153,7 @@ test('a new execution after the previous idle report belongs to its own prompt i
     f.push(f.record('msg_B','user'),followup,f.assistant('msg_anchorB','B running'),f.record('msg_idleB','idle',{outcome:'succeeded'}));f.active({ses_childA:'running'});
     const [a,b]=await reader.read(f.backend,[scope,other]);expect(a).toMatchObject({phase:'complete',text:'A ready'});expect(b.phase).toBe('working');
     expect(reader.reportRoot('ses_parent','ses_childA')).toBe('msg_B');
-    expect(reader.changeProof('ses_parent')?.children.filter(c=>c.childId==='ses_childA').every(c=>c.ambiguous)).toBe(true);
+    expect(reader.changeProof('ses_parent')?.children.filter(c=>c.childId==='ses_childA').map(c=>[c.rootId,c.fresh])).toEqual([['msg_A',true],['msg_B',false]]);
     f.push(f.report('msg_reportB','ses_childA'),f.assistant('msg_readyB','B ready'),f.record('msg_doneB','idle',{outcome:'succeeded'}));f.active({});
     const finals=await reader.read(f.backend,[scope,other]);expect(finals[0].text).toBe('A ready');expect(finals[1]).toMatchObject({phase:'complete',text:'B ready'});
 });
@@ -372,4 +372,12 @@ test('a dispatch awaiting returned child identity cannot be mistaken for a foreg
  expect(await reader.read(f.backend,[scope])).toEqual([]);expect(reader.foregroundComplete(scope)).toBe(false);
  f.rows()[1]=f.record('msg_startA','assistant',{content:[{type:'tool',id:'unconfirmed',name:'subagent',state:{status:'error',input:{},metadata:{},content:[]}}]});
  expect(await reader.read(f.backend,[scope])).toEqual([]);expect(reader.foregroundComplete(scope)).toBe(true);
+});
+
+
+test.each(['error','mismatched-request'])('file evidence cannot treat %s child results as a proven creation',async kind=>{
+ const f=fixture(),reader=new BackgroundRoundReader();
+ f.rows()[1]=f.record('msg_startA','assistant',{content:[{type:'tool',id:'call_ses_childA',name:'subagent',state:{status:kind==='error'?'error':'completed',input:kind==='error'?{}:{sessionID:'ses_other'},metadata:{sessionID:'ses_childA',status:'running'},content:[]}}]});
+ await reader.read(f.backend,[scope]);
+ expect(reader.changeProof(scope.sessionId)?.children[0].ambiguous).toBe(true);
 });

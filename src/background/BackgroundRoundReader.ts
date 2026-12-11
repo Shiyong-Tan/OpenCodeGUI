@@ -69,6 +69,7 @@ export class BackgroundRoundReader {
         const ensureGroup=(root:string)=>{let group=groups.get(root);if(!group){group={reported:false,children:new Set(),links:new Set()};groups.set(root,group);}return group;};
         for(const root of roots)ensureGroup(root);
         const pendingAtAnchor=new Map<string,boolean>(),parents=new Map<string,string>();
+        const fileCalls:PromptChangeProof['children'][number][]=[];
         const completedLegacyRoots=new Set<string>(),pendingDispatchRoots=new Set<string>();
         const pending=(root:string,seen=new Set<string>()):boolean=>{
             if(seen.has(root))return true;seen.add(root);
@@ -123,6 +124,12 @@ export class BackgroundRoundReader {
                     const childId=backgroundChild(tool);if(!childId)continue;
                     const key=record.id+':'+tool.callId,old=calls.get(childId);
                     if(old?.callId===key)continue;
+                    const timing=tool.native.time as {ran?:number;completed?:number}|undefined;
+                    const requested=((tool.native.state as {input?:{sessionID?:unknown}}|undefined)?.input)?.sessionID;
+                    fileCalls.push({childId,rootId:owner,ambiguous:tool.status!=='completed'||
+                        tool.name==='subagent'&&typeof requested==='string'&&!!requested&&requested!==childId,
+                        fresh:tool.name==='subagent'&&!requested,
+                        startedAt:timing?.ran,completedAt:timing?.completed});
                     // Native subagent(sessionID) sends a follow-up into the existing
                     // running session; its idle report covers that shared work, not
                     // one independent execution per parent tool call.
@@ -170,7 +177,7 @@ export class BackgroundRoundReader {
         const childIds=[...new Set([...relevant].flatMap(root=>[...groups.get(root)!.children]))];
         if(childIds.length>128)throw Error('Background child bound exceeded');
         if(!childIds.length&&!scopes.some(s=>completedLegacyRoots.has(s.rootId))){
-            this.rememberChangeProof(sessionId,records,owners,[]);
+            this.rememberChangeProof(sessionId,records,owners,fileCalls);
             return foregroundRounds;
         }
         for(let i=0;i<childIds.length;i+=4)await Promise.all(childIds.slice(i,i+4).map(async id=>{
@@ -191,8 +198,7 @@ export class BackgroundRoundReader {
         if(epoch!==this.epoch)throw Error('Background observation binding changed');
         for(const [id,root] of owners)this.messageRoots.set(sessionId+':'+id,root);
         for(const call of calls.values())this.reportRoots.set(sessionId+':'+call.childId,call.ambiguous?'unknown':call.rootId);
-        const allInvocations=[...invocations.values()];
-        this.rememberChangeProof(sessionId,records,owners,allInvocations);
+        this.rememberChangeProof(sessionId,records,owners,fileCalls);
         while(this.messageRoots.size>4096)this.messageRoots.delete(this.messageRoots.keys().next().value!);
         while(this.reportRoots.size>128)this.reportRoots.delete(this.reportRoots.keys().next().value!);
         const childrenFor=(root:string)=>runtime.children.filter(c=>{
@@ -230,11 +236,8 @@ export class BackgroundRoundReader {
         }
         return result;
     }
-    private rememberChangeProof(sessionId:string,records:BackendMessage[],owners:ReadonlyMap<string,string>,calls:Invocation[]):void {
-        // Every known prompt participates in conflict detection, even when only one
-        // bubble was requested. Narrowing this proof could falsely grant exclusive Undo.
-        this.changeProofs.set(sessionId,{records,owners:new Map(owners),children:calls.map(call=>({
-            ...call,ambiguous:call.ambiguous||call.reused===true||calls.some(other=>other.childId===call.childId&&other.rootId!==call.rootId)}))});
+    private rememberChangeProof(sessionId:string,records:BackendMessage[],owners:ReadonlyMap<string,string>,calls:PromptChangeProof['children']):void {
+        this.changeProofs.set(sessionId,{records,owners:new Map(owners),children:calls.map(call=>({...call}))});
         while(this.changeProofs.size>8)this.changeProofs.delete(this.changeProofs.keys().next().value!);
     }
     /** Read hints for the specific pre-v16 ownership bug; never imports arbitrary remote users. */

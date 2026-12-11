@@ -29,7 +29,7 @@ test('a background result commits to explicit A identities without borrowing or 
 test('any writer in the workspace defers snapshots, and a new writer after provenance reads prevents commit',async()=>{
     for(const calls of [0,1]){
         const f=fixture();f.active.mockImplementation(async():Promise<Record<string,string>>=>f.active.mock.calls.length>calls?{ses_writer:'running'}:{});
-        const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');if(calls===0)expect(result).toMatchObject({files:['a.py'],shared:['a.py'],settlementPending:true});else expect(result).toBeUndefined();expect(f.commitPromptChanges).not.toHaveBeenCalled();
+        const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');if(calls===0)expect(result).toMatchObject({files:['a.py'],shared:[],settlementPending:true});else expect(result).toBeUndefined();expect(f.commitPromptChanges).not.toHaveBeenCalled();
     }
 });
 
@@ -52,7 +52,7 @@ test('overlap fences survive the other prompt leaving the monitor before this pr
 test('a read-only file preview is published before Git settlement and survives a commit failure',async()=>{
  const f=fixture(),preview=jest.fn(async()=>{expect(f.client.gitUndo.markPromptChangesPending).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA');return true;});f.commitPromptChanges.mockRejectedValue(Error('git unavailable'));
  await expect(f.client.settleNativePromptChanges(f.scope,'msg_finalA',preview)).rejects.toThrow('git unavailable');
- expect(preview).toHaveBeenCalledWith(expect.objectContaining({files:['a.py'],shared:['a.py'],settlementPending:true}));
+ expect(preview).toHaveBeenCalledWith(expect.objectContaining({files:['a.py'],shared:[],settlementPending:true}));
  expect(preview.mock.invocationCallOrder[0]).toBeLessThan(f.commitPromptChanges.mock.invocationCallOrder[0]);
 });
 test('retiring a message during file discovery prevents later Git settlement',async()=>{
@@ -64,8 +64,8 @@ test('unverified reused-child files never reach the exclusive commit specificati
  f.client.backgroundReader.changeProof=()=>({records:[row],owners:new Map([['msg_A','msg_A'],['msg_anchorA','msg_A'],['msg_finalA','msg_A']]),children:[{childId:'ses_reused',rootId:'msg_A',ambiguous:true}]});
  f.backend.sessions.getSession.mockResolvedValue({parentId:'ses_parent',location:{directory:'D:/workspace'}} as any);
  (f.backend.sessions as any).messages=async(id:string)=>({items:[message({id:'msg_child',type:'user',time:{created:100}},id)]});
- const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');expect(result).toMatchObject({files:['a.py'],unverified:['a.py'],shared:['a.py']});
- expect(f.commitPromptChanges).toHaveBeenCalledWith('ses_parent','msg_A','msg_anchorA',[],['a.py'],['msg_finalA']);
+ const result=await f.client.settleNativePromptChanges(f.scope,'msg_finalA');expect(result).toMatchObject({files:['a.py'],evidencePending:true,shared:[],settlementPending:true});
+ expect(f.commitPromptChanges).not.toHaveBeenCalled();
 });
 
 test('settlement after reload re-proves the original prompt without requiring another final publication',async()=>{

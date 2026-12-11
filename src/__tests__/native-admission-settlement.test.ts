@@ -63,3 +63,16 @@ test('an append rechecks eligibility after a real Git write rather than binding 
  const append=f.client.appendPrompt('ses_B','extra',{clientMessageId:'local_B'});const result=expect(append).rejects.toThrow('no longer');
  await Promise.resolve();eligible=false;gate.resolve();await old;await result;expect(f.admit).not.toHaveBeenCalled();expect(pending).not.toHaveProperty('serverMsgId');
 });
+
+
+test('a slow reused-child file transcript cannot hold admission for another prompt',async()=>{
+ const f=fixture(),gate=deferred(),entered=deferred(),proof=f.client.backgroundReader.changeProof();
+ f.client.backgroundReader.changeProof=()=>({...proof,children:[{childId:'ses_child',rootId:'msg_A',ambiguous:false,fresh:true}]});
+ const backend=f.client.protocolBinding.native;
+ backend.sessions.getSession=async()=>({parentId:'ses_A',location:{directory:'D:/workspace'}});
+ backend.sessions.messages=async()=>{entered.resolve();await gate.promise;return {items:[message({id:'msg_childInput',type:'user',time:{created:100}},'ses_child')]};};
+ const settlement=f.client.settleNativePromptChanges(f.scope,'msg_finalA');await entered.promise;
+ try{expect(await bounded(f.client.chat('another prompt',{sessionId:'ses_B'}))).not.toBe('blocked');}
+ finally{gate.resolve();await settlement;}
+ expect(f.commit).not.toHaveBeenCalled();
+});

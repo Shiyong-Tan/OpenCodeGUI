@@ -136,3 +136,41 @@ Escape, a changed active session or a changed Undo verdict aborts dispatch. Cont
 uses the unchanged Undo checks and never grants force permission or bypasses the
 Git ownership fences. Existing reverted notices and file/diff routing stay intact.
 Normal bubbles and the bounded safe-shell view use the same confirmation module.
+
+
+## Native file turns and conservative dispatch evidence
+
+File evidence retains every confirmed dispatch and follow-up independently of the
+completion dependency owner. A follow-up can therefore retain the original result
+owner without losing its own input evidence. File reads validate child ancestry and
+workspace, then page its transcript with identity, cursor and record bounds.
+
+A fresh single-input child has one confirmed owner. Reused inputs are associated
+only when the native executed-tool intervals contain exactly one distinct input
+each, every input and call is accounted for, and the creation origin is present.
+An isolated timed invocation can also establish a single-input child. Missing or
+overlapping intervals, extra direct inputs or truncated origins do not guess an
+owner. This uses native dispatch/admission facts, never prompt wording, nearest
+time, current foreground selection or positional pairing.
+
+Each proven native idle-delimited turn is queried separately with its user ID.
+Legacy transcripts without idle markers retain the native next-user fallback.
+Inputs joined into one busy period share that turn's file evidence. Historical
+file-name equality alone does not establish concurrent ownership; file evidence
+compares execution intervals. Unknown child intervals still fence potentially
+overlapping work. Owned parent step file records also retain resumed synthetic
+work beyond the original user's idle boundary.
+
+Sequential same-path changes need an actual earlier file checkpoint, bound to the
+earlier root and saved before the later execution starts. Otherwise the later
+root remains fenced. An older settlement with a newer writer cannot capture the
+new writer's current contents. Existing persisted fences are never automatically
+cleared by this change; legacy ambiguous history requires separate review.
+
+Incomplete evidence keeps settlement pending and cannot produce a successful
+receipt. Pending preview files are not automatically labelled as shared: the
+existing pending-Undo fence protects them while ordinary file viewing remains
+available. Old unverified receipts without the current evidence version are
+rechecked. File reads remain outside the admission/mutation gate, so stalled
+child reads cannot delay chat, append or baseline admission. Git write protection,
+service-generation checks, stale-proof rejection and user-index isolation remain.

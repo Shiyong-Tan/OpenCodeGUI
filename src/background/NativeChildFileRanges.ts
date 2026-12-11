@@ -1,0 +1,55 @@
+import { BackendOperationError, type BackendMessage } from '../transport/protocol/BackendContract';
+import type { V2Backend } from '../transport/protocol/V2Backend';
+
+export interface ChildFileInvocation {
+    childId:string; rootId:string; ambiguous:boolean;
+    fresh?:boolean; startedAt?:number; completedAt?:number;
+}
+export interface NativeFileTurn {users:BackendMessage[];start:number;end:number}
+/** Native idle boundaries, rather than assistant completion or visible bubbles. */
+export function nativeFileTurns(records:readonly BackendMessage[]):NativeFileTurn[]{
+    const turns:NativeFileTurn[]=[];
+    if(!records.some(r=>r.kind==='idle')){
+        const users=records.filter(r=>r.kind==='user');
+        return users.map((user,index)=>({users:[user],start:user.createdAt,end:users[index+1]?.createdAt??Infinity}));
+    }
+    let users:BackendMessage[]=[];
+    for(const row of records){
+        if(row.kind==='user')users.push(row);
+        if(row.kind==='idle'&&users.length){turns.push({users,start:users[0].createdAt,end:row.createdAt});users=[];}
+    }
+    if(users.length)turns.push({users,start:users[0].createdAt,end:Infinity});
+    return turns;
+}
+export async function readChildFileRecords(backend:V2Backend,id:string):Promise<BackendMessage[]>{
+    const rows:BackendMessage[]=[],seen=new Set<string>(),cursors=new Set<string>();let cursor:string|undefined,limit=8,pages=0;
+    for(;;){
+        if(++pages>4096)throw Error('Child file page bound exceeded');
+        let page;
+        for(;;)try{page=await backend.sessions.messages(id,{order:'asc',limit,cursor});break;}
+        catch(error){if(!(error instanceof BackendOperationError)||error.operation!=='V2 response bound'||limit===1)throw error;limit=Math.max(1,Math.floor(limit/2));}
+        for(const row of page.items){
+            if(row.sessionId!==id||seen.has(row.id)||seen.size>=4096)throw Error('Child file transcript identity or bound mismatch');
+            seen.add(row.id);
+            if(row.kind==='user'||row.kind==='idle')rows.push({...row,native:{},tools:[]});
+        }
+        if(!page.next)return rows;
+        if(cursors.has(page.next))throw Error('Child file cursor did not advance');cursors.add(page.next);cursor=page.next;
+    }
+}
+/** A complete one-to-one dispatch/admission receipt. No wording or nearest-time guessing. */
+export function childFileInputs(records:readonly BackendMessage[],calls:readonly ChildFileInvocation[]):Map<string,string>|undefined{
+    const users=records.filter(r=>r.kind==='user');
+    if(!users.length||users.length!==calls.length||calls.some(c=>c.ambiguous))return;
+    // Without a confirmed creation call, earlier child inputs may be outside the parent proof.
+    if(calls.length>1&&!calls.some(c=>c.fresh===true))return;
+    const owners=new Map<string,string>();
+    for(const call of calls){
+        const candidates=calls.length===1&&call.fresh?users:users.filter(user=>
+            Number.isFinite(call.startedAt)&&Number.isFinite(call.completedAt)&&
+            user.createdAt>=call.startedAt!&&user.createdAt<=call.completedAt!);
+        if(candidates.length!==1||owners.has(candidates[0].id))return;
+        owners.set(candidates[0].id,call.rootId);
+    }
+    return owners;
+}

@@ -22,6 +22,7 @@ export type ChangeListRecord = {
     sharedFiles?: string[];
     unverifiedFiles?: string[];
     settlementPending?: boolean;
+    fileEvidenceVersion?: number;
     settledReplyId?: string;
     promptOwned?: boolean;
 };

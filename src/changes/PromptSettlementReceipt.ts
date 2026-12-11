@@ -8,7 +8,7 @@ export function ownedSettlementRecord(record:ChangeListRecord|undefined,scope:Ba
 }
 /** Explicit successful publication, including empty/read-only results, is durable. */
 export function settledPromptRecord(record:ChangeListRecord|undefined,scope:BackgroundScope,replyId:string):boolean {
-    return ownedSettlementRecord(record,scope)&&record.settlementPending!==true&&record.settledReplyId===replyId;
+    return ownedSettlementRecord(record,scope)&&record.settlementPending!==true&&record.settledReplyId===replyId&&(!record.unverifiedFiles?.length||record.fileEvidenceVersion===2);
 }
 /** Old versions need persisted Git proof; a file list or commit name alone is insufficient. */
 export function legacyPromptSettlement(record:ChangeListRecord|undefined,scope:BackgroundScope,replyId:string,map:SessionMap|null):boolean {
