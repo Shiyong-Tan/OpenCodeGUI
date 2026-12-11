@@ -11,6 +11,7 @@ type ChangeListRow = Readonly<{
   shared: boolean;
   unverified?: boolean;
   highlightExcluded:boolean;
+  checkpointBound:boolean;
 }>;
 
 export type ChangeListPresentation = Readonly<{
@@ -28,11 +29,13 @@ export type ChangeListPresentation = Readonly<{
 
 export function deriveChangeListPresentation(message: any): ChangeListPresentation | null {
   if (message?.meta?.kind !== 'changeList') return null;
-  const files = Array.isArray(message.meta.files) ? message.meta.files : [];
+  const meta=message.meta;
+  const files = Array.isArray(meta.files) ? meta.files : [];
   if (!files.length) return null;
-  const statsByPath = message.meta.statsByPath && typeof message.meta.statsByPath === 'object'
-    ? message.meta.statsByPath as Record<string, ChangeStats>
+  const statsByPath = meta.statsByPath && typeof meta.statsByPath === 'object'
+    ? meta.statsByPath as Record<string, ChangeStats>
     : {};
+  const hasBoundCheckpoint=[meta.commitHead,meta.commitBase].every(value=>typeof value==='string'&&value.trim().length>0)&&meta.settlementPending!==true;
   let maxStatDigits = 1;
   for (const rawPath of files) {
     if (typeof rawPath !== 'string' || !rawPath.length) continue;
@@ -49,7 +52,8 @@ export function deriveChangeListPresentation(message: any): ChangeListPresentati
     const parts = normalizedPath.split('/');
     const base = parts.pop() || normalizedPath;
     const directory = parts.length ? `${parts.join('/')}/` : '';
-    const uncertain=Array.isArray(message.meta.unverifiedFiles)&&message.meta.unverifiedFiles.includes(rawPath);
+    const uncertain=Array.isArray(meta.unverifiedFiles)&&meta.unverifiedFiles.includes(rawPath);
+    const shared=uncertain||Array.isArray(meta.sharedFiles)&&meta.sharedFiles.includes(rawPath);
     const stats = uncertain?undefined:statsByPath[normalizedPath];
     return [{
       normalizedPath,
@@ -59,21 +63,23 @@ export function deriveChangeListPresentation(message: any): ChangeListPresentati
       additions: stats?.additions,
       deletions: stats?.deletions,
       showStats: Boolean(stats && (Number.isFinite(stats.additions) || Number.isFinite(stats.deletions))),
-      shared: uncertain||Array.isArray(message.meta.sharedFiles)&&message.meta.sharedFiles.includes(rawPath),
+      shared,
       unverified:uncertain,
-      highlightExcluded:message.meta.promptOwned!==true&&(uncertain||Array.isArray(message.meta.sharedFiles)&&message.meta.sharedFiles.includes(rawPath)),
+      checkpointBound:hasBoundCheckpoint&&
+        !shared,
+      highlightExcluded:meta.promptOwned!==true&&shared,
     }];
   });
   return Object.freeze({
     messageId: message.id,
     fileCount: files.length,
-    reverted: message.meta.reverted === true,
-    commitHead: typeof message.meta.commitHead === 'string' ? message.meta.commitHead : undefined,
-    commitBase: typeof message.meta.commitBase === 'string' ? message.meta.commitBase : undefined,
+    reverted: meta.reverted === true,
+    commitHead: typeof meta.commitHead === 'string' ? meta.commitHead : undefined,
+    commitBase: typeof meta.commitBase === 'string' ? meta.commitBase : undefined,
     deltaColumnWidth: `${maxStatDigits + 1}ch`,
-    shared: Array.isArray(message.meta.sharedFiles)&&message.meta.sharedFiles.length>0,
-    unverified:Array.isArray(message.meta.unverifiedFiles)&&message.meta.unverifiedFiles.length>0,
-    settlementPending:message.meta.settlementPending===true,
+    shared: Array.isArray(meta.sharedFiles)&&meta.sharedFiles.length>0,
+    unverified:Array.isArray(meta.unverifiedFiles)&&meta.unverifiedFiles.length>0,
+    settlementPending:meta.settlementPending===true,
     rows: Object.freeze(rows.map((row) => Object.freeze(row))),
   });
 }
@@ -137,6 +143,8 @@ export function createChangeListRenderer(options: {
         if (row.markdown||row.shared||!presentation.commitHead||!presentation.commitBase) options.openFile(row.normalizedPath, sessionId);
         else options.openDiff(row.normalizedPath, sessionId, presentation.commitHead, presentation.commitBase);
       });
+      summary.className=row.checkpointBound?'git-bound':'';
+      summary.title=row.checkpointBound?'Git commit bound':'No bound Git commit';
       const nameWrap = options.document.createElement('span');
       nameWrap.className = 'conflict-card-name';
       const baseSpan = options.document.createElement('span');

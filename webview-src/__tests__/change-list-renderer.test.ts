@@ -41,3 +41,13 @@ test('task-reported files use normal colors while Undo and prompt-diff exclusion
  expect(p.rows.every(r=>r.shared)).toBe(true);
  expect(p.unverified).toBe(true);expect(p.shared).toBe(true);
 });
+
+test('checkpoint status is file-specific and survives saved-card reload without promoting excluded files',()=>{
+ const message={id:'list-A',meta:{kind:'changeList',promptOwned:true,files:['saved.py','shared.py','unverified.py'],commitHead:'head',commitBase:'base',sharedFiles:['shared.py'],unverifiedFiles:['unverified.py']}};
+ const rows=deriveChangeListPresentation(JSON.parse(JSON.stringify(message)))!.rows;
+ expect(rows.map(r=>r.checkpointBound)).toEqual([true,false,false]);
+ for(const missing of [{commitHead:''},{commitBase:''},{commitHead:123},{commitHead:' '},{settlementPending:true}]){
+  expect(deriveChangeListPresentation({...message,meta:{...message.meta,...missing}})!.rows.every(r=>!r.checkpointBound)).toBe(true);
+ }
+ expect(rows.every(r=>!r.highlightExcluded)).toBe(true);
+});

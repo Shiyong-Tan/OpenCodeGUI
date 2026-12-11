@@ -304,3 +304,9 @@ retains only that validated declaration, not the raw internal prompt. Missing or
 conflicting markers, failed calls, ambiguous windows and extra unaccounted inputs
 remain unverified. This does not alter result ownership or grant exclusive Undo
 when multiple prompts share a busy child turn.
+
+The file-row dot projects checkpoint state without changing ownership: green needs
+both bound commit/base IDs, no pending settlement and no per-file shared/unverified
+exclusion; amber means no bound checkpoint for that file. A mixed card can therefore
+show different dot colors. The persisted card is the source across reload; no Git
+poll or additional collection is introduced. File names retain normal link colors.

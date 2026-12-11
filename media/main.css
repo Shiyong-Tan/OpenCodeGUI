@@ -1721,6 +1721,13 @@ body {
     opacity: 0.9;
 }
 
+.change-list-card .conflict-card-item summary::before {
+    background: var(--vscode-editorWarning-foreground, #cca700);
+}
+.change-list-card .conflict-card-item summary.git-bound::before {
+    background: var(--vscode-testing-iconPassed, #73c991);
+}
+
 .change-list-stats {
     margin-left: auto;
     font-size: 0.85em;
