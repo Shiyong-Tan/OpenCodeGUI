@@ -41,9 +41,8 @@ function mount(){
             button.onclick=()=>{host!.reveal(tag.sessionId,tag.anchorId);model.click(tag);persist();last='';draw();};container!.append(button);
         }
         if(all.length>3){
-            const toggle=document.createElement('button');toggle.type='button';toggle.className='task-tags-expand';
-            const label=document.createElement('span');label.textContent=model.expanded?'Less':'More';toggle.append(label);
-            if(!model.expanded){const count=document.createElement('span');count.className='task-tags-expand-count';count.textContent=String(all.length-3);toggle.append(count);}
+            const toggle=document.createElement('button');toggle.type='button';toggle.className='prompt-task-tag task-tags-expand';
+            const label=document.createElement('span');label.textContent=model.expanded?'Less':`${all.length-3} more`;toggle.append(label);
             const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 16 16');icon.setAttribute('aria-hidden','true');
             const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',model.expanded?'M4 10l4-4 4 4':'M4 6l4 4 4-4');icon.append(path);toggle.append(icon);
             toggle.setAttribute('aria-expanded',String(model.expanded));toggle.setAttribute('aria-label',model.expanded?'Show fewer tasks':`Show ${all.length-3} more tasks`);
