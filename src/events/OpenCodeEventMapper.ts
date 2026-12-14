@@ -99,7 +99,7 @@ export function mapServerEventToChatEvents(
             host.logUiDebug(`EXT: event.normalized | type=${normalized.type} | lane=${normalized.lane} | sessionId=${normalized.sessionId} | messageId=${normalized.messageId || 'null'} | parentId=${normalized.parentId || 'null'} | finish=${normalized.finish || 'null'} | partType=${normalized.partType || 'null'} | source=${normalized.source}`);
         }
         if (source === 'sse' && sessionId) {
-            const pulseRoute = host.resolveBackgroundPulseTarget(sessionId, normalized.lane);
+            const pulseRoute = host.resolveBackgroundPulseTarget(sessionId, normalized.lane, normalized.messageId);
             if (pulseRoute) {
                 events.push({
                     type: 'backgroundActivityPulse',
@@ -108,6 +108,7 @@ export function mapServerEventToChatEvents(
                     agentSessionId: pulseRoute.agentSessionId,
                     displayTarget: pulseRoute.displayTarget,
                     assistantMsgId: pulseRoute.anchorAssistantId,
+                    promptScoped: pulseRoute.promptScoped,
                     source,
                     lane: normalized.lane
                 });

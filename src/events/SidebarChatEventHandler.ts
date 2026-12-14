@@ -557,6 +557,7 @@ export async function handleSidebarChatEvent(
                 agentSessionId: event.agentSessionId,
                 displayTarget: event.displayTarget,
                 assistantMsgId: event.assistantMsgId,
+                promptScoped: event.promptScoped,
                 ts: Date.now()
             });
             return;

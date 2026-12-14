@@ -1222,3 +1222,13 @@ The global Append send gate calls the canonical append snapshot controller direc
 Composer-local wrappers live inside DOMContentLoaded and are not a global API.
 Send-path regressions must preserve that lexical boundary, rather than extracting
 both sets of functions into a single test scope.
+
+Background activity pulses are ephemeral per-assistant projections on the owning
+session (`backgroundActivityByAssistant`), not a session-wide latest-final marker.
+V2 transport resolves child/message ownership through the accepted background
+reader; the Webview accepts only a unique visible pending round and its anchor.
+Unknown/reused ambiguous children never fall back to the latest prompt. Independent
+three-second pulse windows coexist while another foreground prompt is thinking;
+local DOM patches and full renders use the same predicate. Hidden/completed rounds
+reject stale pulses, and inactive-session updates cannot patch the visible session.
+The explicit prompt-scoped flag preserves the original V1 compatibility path.

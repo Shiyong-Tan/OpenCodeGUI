@@ -1869,10 +1869,27 @@ function requestBackgroundPulseRender(sessionId) {
     requestThrottledBackgroundFallbackRender(sessionId || activeSessionId, 'background-pulse', ['source=requestBackgroundPulseRender']);
 }
 
+// Background rounds are the existing task owner; this map stores only ephemeral visual pulses.
+function resolveOwnedActivityAnchor(session, agentSessionId, assistantId) {
+    const pending=(session?.backgroundRounds || []).filter(round => ['working','summarizing'].includes(round.phase)
+        && session.timeline.includes(round.rootId) && session.timeline.includes(round.anchorId) && !session.hiddenSet?.has(round.anchorId) && !session.hiddenSet?.has(round.rootId));
+    const candidates=pending.filter(round => agentSessionId ? round.childIds?.includes(agentSessionId)
+        && (!assistantId || round.anchorId === assistantId || round.replyId === assistantId)
+        : assistantId && (round.anchorId === assistantId || round.replyId === assistantId));
+    const anchors=new Set(candidates.map(round => round.anchorId));
+    return anchors.size === 1 ? [...anchors][0] : null;
+}
+
+function ownedActivityVisible(session, assistantId) {
+    const pulse=session?.backgroundActivityByAssistant?.get(assistantId);
+    return !!pulse && pulse.until > Date.now() && resolveOwnedActivityAnchor(session,null,assistantId) === assistantId;
+}
+
 function shouldShowBackgroundSubagentIndicator(session, message) {
     if (!session || !message || message.role !== 'assistant') {
         return false;
     }
+    if (session.backgroundActivityByAssistant instanceof Map) return ownedActivityVisible(session,message.id);
     if (message.meta?.isThinking === true) {
         return false;
     }
@@ -1903,6 +1920,18 @@ function applyBackgroundSubagentIndicator(session) {
     }
     const chatContainer = document.getElementById('chat');
     if (!chatContainer) return { applied: false, reason: 'missing-chat-container' };
+    if (session?.backgroundActivityByAssistant instanceof Map) {
+        for (const bubble of chatContainer.querySelectorAll('.message.bot[data-message-id]')) {
+            const visible=ownedActivityVisible(session,bubble.dataset.messageId);
+            const existing=bubble.querySelector('.message-background-subagent-indicator');
+            bubble.classList.toggle('has-background-subagent-indicator',visible);
+            if (!visible) { existing?.remove(); continue; }
+            if (existing) continue;
+            const indicator=document.createElement('span');indicator.className='message-background-subagent-indicator';
+            indicator.title='Background task activity';indicator.setAttribute('aria-label',indicator.title);bubble.appendChild(indicator);
+        }
+        return {applied:true,reason:'owned-activity'};
+    }
     for (const existing of chatContainer.querySelectorAll('.message-background-subagent-indicator')) {
         existing.remove();
     }
@@ -2024,9 +2053,23 @@ function removeMessageFromSession(session, messageId) {
     }
 }
 
-function armBackgroundSubagentIndicator(sessionId, anchorAssistantId, source = 'backgroundActivityPulse') {
+function armBackgroundSubagentIndicator(sessionId, anchorAssistantId, source = 'backgroundActivityPulse', agentSessionId = null, promptScoped = false) {
     const session = getSessionState(sessionId, true);
     if (!session) return;
+    if (promptScoped || session.backgroundRounds?.length) {
+        const anchor=resolveOwnedActivityAnchor(session,agentSessionId,anchorAssistantId);
+        if (!anchor) return;
+        const pulses=session.backgroundActivityByAssistant ||= new Map();
+        if (pulses.get(anchor)?.until > Date.now()) return;
+        const pulse={until:Date.now()+3000};pulses.set(anchor,pulse);
+        setTimeout(() => {
+            if (getSessionState(sessionId) !== session || pulses.get(anchor) !== pulse) return;
+            pulses.delete(anchor);
+            handleBackgroundIndicatorPatchResult(sessionId,applyBackgroundSubagentIndicator(session),source);
+        },3000);
+        handleBackgroundIndicatorPatchResult(sessionId,applyBackgroundSubagentIndicator(session),source);
+        return;
+    }
     if (session.backgroundSubagentIndicatorVisible) {
         const existingBackgroundPulseNoopState = getBackgroundPulseNoActiveIndicatorNoopState(sessionId, session, source);
         if (existingBackgroundPulseNoopState) {
@@ -15669,7 +15712,7 @@ function appendMessageImages(parentEl, message) {
                 break;
               }
               const anchorAssistantId = typeof message.assistantMsgId === 'string' ? message.assistantMsgId : null;
-              armBackgroundSubagentIndicator(sessionId, anchorAssistantId, 'backgroundActivityPulse');
+              armBackgroundSubagentIndicator(sessionId, anchorAssistantId, 'backgroundActivityPulse', route.agentSessionId, message.promptScoped === true);
               break;
             }
             case 'subagentStateDelta': {

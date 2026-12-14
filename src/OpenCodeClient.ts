@@ -275,6 +275,7 @@ export type ChatEvent = {
     parentSessionId?: string;
     agentSessionId?: string;
     displayTarget?: 'parent' | 'agent-lane';
+    promptScoped?: boolean;
     files?: FileSnapshot[];
     messageId?: string;
     messageIndex?: number;
@@ -6500,7 +6501,7 @@ export class OpenCodeClient {
         return '';
     }
 
-    private resolveBackgroundPulseTarget(sessionId: string, lane: EventLane): { targetSessionId: string; parentSessionId: string; agentSessionId?: string; anchorAssistantId: string | undefined; displayTarget: 'parent' } | undefined {
+    private resolveBackgroundPulseTarget(sessionId: string, lane: EventLane, messageId?: string): { targetSessionId: string; parentSessionId: string; agentSessionId?: string; anchorAssistantId: string | undefined; displayTarget: 'parent'; promptScoped: boolean } | undefined {
         const mappedParent = this.stablePulseRootSessionBySubagent.get(sessionId)
             || this.subagentToParentSessionMap.get(sessionId);
         const isKnownSubagent = lane === 'subagent' || this.subagentToParentSessionMap.has(sessionId) || this.stablePulseRootSessionBySubagent.has(sessionId);
@@ -6513,17 +6514,21 @@ export class OpenCodeClient {
             return undefined;
         }
         const targetSessionId = mappedParent || sessionId;
-        const anchorAssistantId = this.postFinalWatchStateBySession.get(targetSessionId)?.ownerMsgId
+        const nativeRoot = this.nativeBackend ? (mappedParent ? this.backgroundReader.reportRoot(targetSessionId,sessionId)
+            : messageId ? this.backgroundReader.messageRoot(targetSessionId,messageId) : undefined) : undefined;
+        const nativeAnchor = nativeRoot && nativeRoot !== 'unknown' ? this.backgroundReader.pendingScope(targetSessionId,nativeRoot)?.anchorId : undefined;
+        const anchorAssistantId = this.nativeBackend ? nativeAnchor : (this.postFinalWatchStateBySession.get(targetSessionId)?.ownerMsgId
             || this.turnFinalMsgIdBySession.get(targetSessionId)
             || this.finalizingMsgIdBySession.get(targetSessionId)
             || this.currentTurnAssistantMsgIdBySession.get(targetSessionId)
             || this.turnStateBySession.get(targetSessionId)?.assistantMsgId
-            || undefined;
+            || undefined);
         const route = {
             targetSessionId,
             parentSessionId: targetSessionId,
             agentSessionId: mappedParent ? sessionId : undefined,
             anchorAssistantId,
+            promptScoped: !!this.nativeBackend,
             displayTarget: 'parent' as const
         };
         this.logUiDebug(`[EXT][SUBAGENT_ROUTE] phase=pulse parentSessionId=${route.parentSessionId} agentSessionId=${route.agentSessionId || 'null'} displayTarget=parent reason=resolved`);
