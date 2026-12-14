@@ -60,16 +60,15 @@ const actions: Array<[RegExp,string]> = [
 ];
 export function taskCaption(prompt:string, titles:readonly string[]=[]):{label:string;locked:boolean} {
     const body=prompt.split('\n').filter(line=>!line.trim().startsWith('>')).join('\n');
-    const own=taskLabel(body);
     // A dispatch title is already scoped by the accepted background round. It
-    // fills in short confirmations; never consult a neighbouring prompt.
-    const title=titles.slice(0,16).find(t=>taskLabel(t)!=='Task');
-    const source=own==='Task'?title||prompt:body;
+    // supplies every caption; the prompt is provisional until a title arrives.
+    const title=titles.slice(0,16).find(t=>! /^(?:background task|subagent report|task)$/i.test(t.trim())&&taskLabel(t)!=='Task');
+    const source=title||body||prompt;
     let label=taskLabel(source);
     const action=actions.find(([pattern])=>pattern.test(clean(source)));
     if(action&&!/[\u3400-\u9fff]/.test(label)){
         const subject=label.split(' ').filter(word=>!actions.some(([pattern])=>pattern.test(word))).join(' ');
         label=subject?`${subject} ${action[1]}`:label;
     }
-    return {label:label.slice(0,48),locked:own!=='Task'||!!title};
+    return {label:label.slice(0,48),locked:!!title};
 }

@@ -16,7 +16,7 @@ export class TaskTags {
         if(Array.isArray(v?.entries))for(const value of v.entries.slice(-256)){
             const t=value as TaskTag;if(!t||!['sessionId','rootId','anchorId','label'].every(k=>typeof t[k as keyof TaskTag]==='string'&&String(t[k as keyof TaskTag]).length<=512)||!['running','complete','attention'].includes(t.phase))continue;
             const source=typeof t.labelSource==='string'?t.labelSource.slice(0,4096):typeof t.title==='string'?t.title:t.label;
-            this.entries.set(this.key(t.sessionId,t.rootId),{...t,title:typeof t.title==='string'?t.title.slice(0,512):t.label,labelSource:source,label:t.captionVersion===2?t.label:taskCaption(source).label,captionVersion:2,labelLocked:t.captionVersion===2?t.labelLocked===true:false,terminal:t.terminal===true,acknowledged:t.acknowledged===true});
+            this.entries.set(this.key(t.sessionId,t.rootId),{...t,title:typeof t.title==='string'?t.title.slice(0,512):t.label,labelSource:source,label:t.captionVersion===3?t.label:taskCaption(source).label,captionVersion:3,labelLocked:t.captionVersion===3?t.labelLocked===true:false,terminal:t.terminal===true,acknowledged:t.acknowledged===true});
         }
     }
     start(sessionId:string,rootId:string,anchorId:string,text:string,titles:readonly string[]=[]){
@@ -24,8 +24,8 @@ export class TaskTags {
         const key=this.key(sessionId,rootId),old=this.entries.get(key);
         const labelSource=text.slice(0,4096),caption=taskCaption(text,titles);
         const title=labelSource.split('\n').filter(s=>s.trim()&&!s.trim().startsWith('>')).join(' ').replace(/[*_`#]/g,'').replace(/\s+/g,' ').trim().slice(0,512)||taskLabel(text);
-        if(old){if(!old.background){old.background=true;old.terminal=false;old.phase='running';}old.anchorId=anchorId;if(!old.labelLocked){old.label=caption.label;old.labelLocked=caption.locked;old.captionVersion=2;}if(text!=='Task'&&old.labelSource!==labelSource){old.labelSource=labelSource;old.title=title;}return;}
-        this.entries.set(key,{sessionId,rootId,anchorId,label:caption.label,labelSource,title,captionVersion:2,labelLocked:caption.locked,phase:'running',terminal:false,acknowledged:false,background:true});
+        if(old){if(!old.background){old.background=true;old.terminal=false;old.phase='running';}old.anchorId=anchorId;if(!old.labelLocked){old.label=caption.label;old.labelLocked=caption.locked;old.captionVersion=3;}if(text!=='Task'&&old.labelSource!==labelSource){old.labelSource=labelSource;old.title=title;}return;}
+        this.entries.set(key,{sessionId,rootId,anchorId,label:caption.label,labelSource,title,captionVersion:3,labelLocked:caption.locked,phase:'running',terminal:false,acknowledged:false,background:true});
         while(this.entries.size>256)this.entries.delete(this.entries.keys().next().value!);
     }
     migrate(session:string,from:string,to:string){

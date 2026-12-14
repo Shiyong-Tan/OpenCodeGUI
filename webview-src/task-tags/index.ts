@@ -33,11 +33,11 @@ function mount(){
             const open=document.createElement('button');open.type='button';open.className='task-tag-open';button.append(open);
             const viewport=document.createElement('span');viewport.className='task-tag-viewport';open.append(viewport);
             const label=document.createElement('span');label.className='task-tag-label';label.textContent=tag.label;viewport.append(label);
-            const fullName=tag.title||tag.label;button.title=fullName+'\n'+(tag.terminal?'Result ready — click to view':tag.phase==='attention'?'Observation unavailable':'Task active');
+            const fullName=tag.title||tag.label;
             const enter=()=>{label.textContent=fullName;const distance=Math.max(0,label.scrollWidth-container!.clientWidth*2+54);if(distance){label.style.setProperty('--task-tag-distance',-distance+'px');label.style.animationDuration=Math.max(1,distance/36)+'s';label.classList.add('task-tag-marquee');}};
             const leave=()=>{label.classList.remove('task-tag-marquee');label.textContent=tag.label;};
             button.onpointerenter=enter;button.onpointerleave=leave;button.addEventListener('focusin',enter);button.addEventListener('focusout',event=>{if(!button.contains(event.relatedTarget as Node|null))leave();});
-            button.dataset.terminal=String(tag.terminal);open.setAttribute('aria-label',button.title);
+            button.dataset.terminal=String(tag.terminal);open.setAttribute('aria-label',fullName);
             const close=document.createElement('button');close.type='button';close.className='task-tag-close';close.textContent='\u00d7';close.title='Stop following this task (does not cancel it)';close.setAttribute('aria-label','Stop following '+fullName);close.onclick=event=>{event.stopPropagation();model.dismiss(tag);persist();last='';draw();};button.append(close);
             button.onclick=()=>{host!.reveal(tag.sessionId,tag.anchorId);model.click(tag);persist();last='';draw();};container!.append(button);
         }

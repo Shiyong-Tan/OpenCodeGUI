@@ -5,10 +5,11 @@ Live virtual-owner handoffs retain previous geometry as provisional estimates ac
 Task bookmarks share the Side question split layout variable `--sq-width`: while split view is active, their right edge follows the main chat boundary. This is a CSS projection only; opening or resizing the panel does not change task ownership or visibility state.
 
 Bookmark captions are local presentation metadata owned by TaskTags, keyed by
-session and canonical prompt root. Short confirmations can acquire a subject from
+session and canonical prompt root. Every prompt prefers a subject from
 child titles in that prompt's accepted background round, restricted to its child
-IDs. Captions retain distinguishing actions, then freeze across updates and reload;
-the original prompt remains the hover text. Legacy captions migrate once. Caption
+IDs. Prompt-derived captions stay provisional until a meaningful child title arrives.
+Captions retain distinguishing actions, then freeze across updates and reload;
+the original prompt remains the expanding hover marquee without a duplicate popup. Legacy captions migrate once. Caption
 text never supplies ownership evidence and makes no model requests.
 
 Chat viewport follow intent remains owned by `autoScrollPinnedToBottom`. Sending a new prompt or explicitly jumping to the bottom enables following. Upward wheel input cancels queued alignment immediately; passive layout events cannot re-enable following after that input expires. Direct navigation back to the bottom can resume it. Tool status patches use ordinary follow-aware scrolling.

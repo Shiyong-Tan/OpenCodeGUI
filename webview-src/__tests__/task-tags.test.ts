@@ -14,6 +14,26 @@ test('actions distinguish requests about the same artifact',()=>{
  expect(taskCaption('Please derive the K/L recurrence.').label).toBe('K/L derive');
 });
 
+test('every prompt prefers its scoped child title, including after provisional caption reload',()=>{
+ const prompt='Please make the PDF concise.';
+ expect(taskCaption(prompt,['Prepare HPC metadata']).label).toBe('HPC metadata');
+ let m=new TaskTags(undefined);m.start('A','msg_A','reply',prompt);
+ expect(m.visible('A')[0]).toMatchObject({label:'PDF shorten',labelLocked:false});
+ m=new TaskTags(m.save());m.start('A','msg_A','reply2',prompt,['Prepare HPC metadata']);
+ expect(m.visible('A')[0]).toMatchObject({label:'HPC metadata',labelLocked:true,title:prompt});
+ m.start('A','msg_A','reply3',prompt,['Prepare segmentation masks']);
+ expect(m.visible('A')[0].label).toBe('HPC metadata');
+});
+
+test('old frozen prompt captions can upgrade and placeholder child titles do not freeze a caption',()=>{
+ const saved={entries:[{sessionId:'A',rootId:'msg_A',anchorId:'reply',label:'PDF shorten',labelSource:'Please make the PDF concise.',captionVersion:2,labelLocked:true,background:true,phase:'running',terminal:false,acknowledged:false}]};
+ const m=new TaskTags(saved);
+ m.start('A','msg_A','reply','Please make the PDF concise.',['Background task','Subagent report']);
+ expect(m.visible('A')[0].labelLocked).toBe(false);
+ m.start('A','msg_A','reply','Please make the PDF concise.',['Prepare HPC metadata']);
+ expect(m.visible('A')[0].label).toBe('HPC metadata');
+});
+
 test('task captions enrich once, survive reload and canonical rekey, and keep the original hover prompt',()=>{
  let m=new TaskTags(undefined);
  m.start('A','local','reply','Go ahead');
