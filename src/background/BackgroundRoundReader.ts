@@ -234,7 +234,7 @@ export class BackgroundRoundReader {
             if(pendingDispatchRoots.has(root)||owned.some(c=>!c.reported||c.ambiguous))return;
             if(!owned.length&&dependencies.length&&group.idle)return {at:Math.max(group.idle.createdAt,...dependencies.map(d=>d!.at)),failed:dependencies.some(d=>d!.failed),missing:dependencies.some(d=>d!.missing)};
             const freshSummary=group.reported&&group.latest&&replyPhase(group.latest)!=='commentary'&&
-                !scopes.some(s=>s.rootId===root&&(group.latest!.id===s.anchorId||group.latest!.id===s.waitingReplyId&&!group.forwarded));
+                !scopes.some(s=>s.rootId===root&&(group.latest!.id===s.anchorId&&pendingAtAnchor.get(s.anchorId)||group.latest!.id===s.waitingReplyId&&!group.forwarded));
             if(freshSummary&&(group.idle||group.finalBoundaryAt!==undefined))return {at:Math.max(group.idle?.createdAt??group.finalBoundaryAt!,...dependencies.map(d=>d!.at)),failed:!!group.idle&&group.idle.outcome!=='succeeded'||dependencies.some(d=>d!.failed)};
             if(quiescent&&group.reportIdle&&group.reports?.size&&owned.length)return {at:group.reportIdle.createdAt,failed:false,missing:true};
         };
@@ -247,11 +247,15 @@ export class BackgroundRoundReader {
         for(const scope of scopes){
             const group=groups.get(scope.rootId),anchor=records.find(r=>r.id===scope.anchorId);
             const legacyFinal=completedLegacyRoots.has(scope.rootId)&&group?.children.size===0&&group.idle&&group.latest?.id===scope.anchorId;
-            if((!legacyFinal&&(!pendingAtAnchor.get(scope.anchorId)||!group?.children.size))||!group?.latest||anchor?.kind!=='assistant'||owners.get(scope.anchorId)!==scope.rootId)continue;
+            if(!group?.latest||anchor?.kind!=='assistant'||owners.get(scope.anchorId)!==scope.rootId)continue;
+            const closed=legacyFinal?{at:group.idle!.createdAt,failed:group.idle!.outcome!=='succeeded'}:completion(scope.rootId);
+            // Finalization can register the last summary after every child report.
+            // Pending-at-anchor is then false, but the proven terminal receipt must
+            // still reach the monitor instead of leaving the handoff waiting forever.
+            if(!legacyFinal&&(!group.children.size||!pendingAtAnchor.get(scope.anchorId)&&!closed))continue;
             const direct=[...group.children],children=childrenFor(scope.rootId),ids=[...new Set([...direct,...children.map(c=>c.sessionId)])];
             if(scope.waitingReplyId&&owners.get(scope.waitingReplyId)!==scope.rootId)throw Error('Background waiting reply ownership mismatch');
             const unresolved=pending(scope.rootId)||[...invocations.values()].some(c=>c.rootId===scope.rootId&&c.ambiguous);
-            const closed=legacyFinal?{at:group.idle!.createdAt,failed:group.idle!.outcome!=='succeeded'}:completion(scope.rootId);
             const missing=closed&&'missing' in closed&&closed.missing;
             const alias=!!closed&&![...invocations.values()].some(c=>c.rootId===scope.rootId);
             const reply=alias?anchor:group.latest;

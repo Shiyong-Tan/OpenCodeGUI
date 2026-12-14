@@ -135,6 +135,13 @@ remain rejected. Existing streamed backing text is never rewritten by projection
 Task bookmarks reconcile from the accepted session receipt used by the bubble;
 a separate completion notice cannot finalize a bookmark while that receipt is pending.
 
+When foreground finalization registers an anchor after all owned child reports,
+the reader still publishes its proven terminal receipt. Such an anchor was never
+pending at its own native position; that fact must not suppress completion or
+disqualify its post-report summary. Active children, undelivered reports and
+ownership checks retain their existing completion fences. This also applies to
+the first read after reload and does not create a running background task.
+
 The native caches share one stable-prefix predicate: no unfinished assistant or
 running dispatch may enter the retained prefix. Mutable records behind a later
 text record are re-read. A running dispatch without a returned child identity remains unconfirmed instead of

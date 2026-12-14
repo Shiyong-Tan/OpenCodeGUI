@@ -20,6 +20,18 @@ function fixture(){
     const backend={transport:{connection:{directory:'D:/workspace'}},sessions:{getSession,messages},controls:{active:async()=>active}} as unknown as V2Backend;
     return {backend,record,assistant,report,getSession,messages,rows:()=>rows,push:(...items:typeof rows)=>rows.push(...items),active:(value:typeof active)=>active=value};
 }
+
+test('a final anchor after the child report still publishes a terminal receipt on first observation and reload',async()=>{
+    const f=fixture();
+    f.push(f.report('msg_reportA','ses_childA'),f.assistant('msg_result','Verified final summary'),f.record('msg_lastIdle','idle',{outcome:'succeeded'}));
+    f.active({});
+    const finalScope={...scope,anchorId:'msg_result'};
+    for(const reader of [new BackgroundRoundReader(),new BackgroundRoundReader()]){
+        expect(await reader.read(f.backend,[finalScope],new Map([['msg_result','msg_A']]))).toEqual([
+            expect.objectContaining({rootId:'msg_A',anchorId:'msg_result',replyId:'msg_result',phase:'complete',text:'Verified final summary',children:[]})
+        ]);
+    }
+});
 test('an early final remains a background projection while a later prompt keeps its independent native owner',async()=>{
     const f=fixture(),reader=new BackgroundRoundReader();
     const first=(await reader.read(f.backend,[scope]))[0];expect(first).toMatchObject({phase:'working',anchorId:'msg_anchorA',replyId:'msg_anchorA',children:[{sessionId:'ses_childA'}]});
@@ -89,10 +101,10 @@ test('a child report or tool-only execution cannot seal an older waiting message
     f.push(f.record('msg_toolOnly','assistant'),f.record('msg_idleAgain','idle',{outcome:'succeeded'}));
     expect((await reader.read(f.backend,[scope]))[0].phase).not.toBe('complete');
 });
-test('already completed child work before the anchor, ordinary unrelated roots and foreign children do not establish a background task',async()=>{
+test('completed child work before the anchor produces only a terminal receipt; unrelated roots and foreign children stay rejected',async()=>{
     const f=fixture(),reader=new BackgroundRoundReader();
     const last=f.rows().splice(2);f.push(f.report('msg_beforeAnchor','ses_childA'),...last);f.active({});
-    expect(await reader.read(f.backend,[scope])).toEqual([]);
+    expect(await reader.read(f.backend,[scope])).toEqual([expect.objectContaining({anchorId:scope.anchorId,replyId:scope.anchorId,phase:'complete',children:[]})]);
     await expect(reader.read(f.backend,[{...scope,anchorId:'msg_wrong'}])).resolves.toEqual([]);
     const foreign=fixture();foreign.getSession.mockImplementation(async(id:string)=>({id,parentId:'ses_foreign',location:{directory:'D:/workspace'},native:{time:{updated:1}},title:id}));
     await expect(new BackgroundRoundReader().read(foreign.backend,[scope])).rejects.toThrow('ancestry');
