@@ -1,7 +1,7 @@
 import {TaskTags,acceptsTaskNotice} from './model';
 declare const vscode:{getState():Record<string,unknown>|undefined;setState(v:unknown):void;postMessage(v:unknown):void};
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,unknown>}
-interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;thinkingId?:string;lastTurnUserId?:string;clientKeyToServerId?:Map<string,string>;backgroundRounds?:Array<{rootId:string;anchorId:string;phase:string;childIds?:string[]}>}
+interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;thinkingId?:string;lastTurnUserId?:string;clientKeyToServerId?:Map<string,string>;backgroundRounds?:Array<{rootId:string;anchorId:string;phase:string;completionNotice?:string;childIds?:string[];children?:Array<{sessionId:string;title:string}>;reports?:Array<{sessionId:string;title?:string}>}>}
 interface Host {read(sessionId?:string):{id:string;session?:Session};reveal(session:string,anchor:string):void}
 const target=window as unknown as {__ocTaskTagsHost?:Host;__ocTaskTags?:{refresh():void}};
 function mount(){
@@ -13,7 +13,8 @@ function mount(){
         for(const t of [...model.entries.values()])if(t.sessionId===id)model.migrate(id,t.rootId,resolve(session,t.rootId));
         for(const r of session.backgroundRounds||[]){
             if(!session.timeline.includes(r.rootId)||session.hiddenSet?.has(r.rootId))continue;
-            if(!['complete','failed'].includes(r.phase))model.start(id,r.rootId,r.anchorId,session.messagesById.get(r.rootId)?.text||'Task');
+            const titles=[...(r.children||[]),...(r.reports||[])].filter(child=>r.childIds?.includes(child.sessionId)).map(child=>child.title||'');
+            if(!['complete','failed'].includes(r.phase)||model.entries.get(model.key(id,r.rootId))?.background===true)model.start(id,r.rootId,r.anchorId,session.messagesById.get(r.rootId)?.text||'Task',titles);
             else if(r.childIds?.length){const existing=model.entries.get(model.key(id,r.rootId));if(existing)existing.background=true;}
             model.reconcile(id,r.rootId,r.anchorId,r.completionNotice||r.phase==='failed'?'attention':r.phase==='complete'?'complete':'running',['complete','failed'].includes(r.phase));
         }

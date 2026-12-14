@@ -1,4 +1,30 @@
 import {TaskTags,taskLabel,acceptsTaskNotice} from '../task-tags/model';
+import {taskCaption} from '../task-tags/label';
+
+test('short confirmations acquire a title only from their supplied task context',()=>{
+ expect(taskCaption('Go ahead')).toEqual({label:'Task',locked:false});
+ expect(taskCaption('Go ahead',['Build consolidated HPC header collector'])).toEqual({label:'HPC header',locked:true});
+ expect(taskCaption('Please continue',['Derive two-sphere K/L recurrence']).label).toContain('K/L');
+ expect(taskCaption('Please work on it',['Prepare segmentation masks']).label).toBe('segmentation masks');
+});
+
+test('actions distinguish requests about the same artifact',()=>{
+ expect(taskCaption('Please make the PDF concise.').label).toBe('PDF shorten');
+ expect(taskCaption('Please change the PDF font.').label).toBe('PDF fonts');
+ expect(taskCaption('Please derive the K/L recurrence.').label).toBe('K/L derive');
+});
+
+test('task captions enrich once, survive reload and canonical rekey, and keep the original hover prompt',()=>{
+ let m=new TaskTags(undefined);
+ m.start('A','local','reply','Go ahead');
+ expect(m.visible('A')[0].label).toBe('Task');
+ m.start('B','msg_B','replyB','Go ahead',['Prepare segmentation masks']);
+ m.start('A','local','reply','Go ahead',['Build consolidated HPC header collector']);
+ m.migrate('A','local','msg_A');m=new TaskTags(m.save());
+ m.start('A','msg_A','reply2','Go ahead',['Verify unrelated PDF fonts']);
+ expect(m.visible('A')[0]).toMatchObject({label:'HPC header',title:'Go ahead',anchorId:'reply2'});
+ expect(m.visible('B')[0].label).toBe('segmentation masks');
+});
 
 test('completion notices cannot outrun bubble acceptance and stale cached completion yields to the accepted receipt',()=>{
  const rounds=[{rootId:'msg_A',anchorId:'msg_replyA',phase:'working'}];
@@ -35,7 +61,7 @@ test('multiline task labels survive reload without losing their source or changi
  const m=new TaskTags(undefined),prompt='Please help me with this.\n\nFix ACDC cache persistence.';
  m.start('A','msg_A','reply_A',prompt);m.status('A','msg_A','reply_A','complete',true);
  const restored=new TaskTags(m.save()).visible('A')[0];
- expect(restored).toMatchObject({label:'ACDC cache',rootId:'msg_A',anchorId:'reply_A',terminal:true,phase:'complete',acknowledged:false});
+ expect(restored).toMatchObject({label:'ACDC cache save/load',rootId:'msg_A',anchorId:'reply_A',terminal:true,phase:'complete',acknowledged:false});
 });
 test('one prompt has one persistent tag despite multiple children and canonical rekey',()=>{
     const m=new TaskTags(undefined);m.start('ses_A','local-A','tmp:A','Please prepare HPC code');m.migrate('ses_A','local-A','msg_A');
