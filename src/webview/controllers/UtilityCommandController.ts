@@ -195,7 +195,13 @@ export class UtilityCommandController {
                 await this.host.applyVariantSelection(data.value);
                 return true;
             case 'setSupervisorEnabled':
-                await updateSupervisorSetting(data.enabled, activeWebview, this.host.enableSupervisor, this.host.assertSupervisorSwitchIdle);
+                await updateSupervisorSetting(data.enabled, activeWebview, this.host.enableSupervisor, async () => {
+                    try { await this.host.assertSupervisorSwitchIdle?.(); }
+                    catch (error) {
+                        this.host.log?.(`EXT: supervisor.switch.rejected | reason=${error instanceof Error ? error.message : 'activity_unverified'}`);
+                        throw error;
+                    }
+                });
                 return true;
             case 'refreshModels':
                 await this.host.refreshModels(activeWebview);

@@ -1,3 +1,4 @@
+import { SupervisorReader } from '../SupervisorReader';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { NormalSupervisorIntegration } from '../NormalSupervisorIntegration';
@@ -103,7 +104,7 @@ describe('normal supervisor enable and durable classification boundary', () => {
         owner.dispose();
     });
 
-    test('an overlapping reader is busy without declaring the authenticated connection disconnected', async () => {
+    test('overlapping reads share fresh evidence without declaring the authenticated connection disconnected', async () => {
         const { owner, fetcher } = await setup();
         const original = fetcher.getMockImplementation()!;
         let started!: () => void, release!: (response: Response) => void;
@@ -114,10 +115,17 @@ describe('normal supervisor enable and durable classification boundary', () => {
         });
         owner.setEnabled(true);
         const pending = owner.read('ses_A'); await reading;
-        expect(await owner.read('ses_A')).toEqual({ status: 'unavailable', reason: 'busy' });
+        let joined!: () => void;
+        const joining = new Promise<void>(resolve => { joined = resolve; });
+        const originalRead = SupervisorReader.prototype.read;
+        const readSpy = jest.spyOn(SupervisorReader.prototype, 'read').mockImplementation(function (this: SupervisorReader, id: string) { joined(); return originalRead.call(this, id); });
+        const overlapping = owner.read('ses_A');
+        await joining;
+        readSpy.mockRestore();
         expect(owner.status()).toBe('connected');
         release(await original('http://127.0.0.1:54321/v1/snapshot?parentSessionId=ses_A'));
         expect((await pending).status).toBe('observed');
+        expect((await overlapping).status).toBe('observed');
         owner.dispose();
     });
 

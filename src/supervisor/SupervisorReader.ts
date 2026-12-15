@@ -9,6 +9,7 @@ export type SupervisorReadResult =
 export class SupervisorReader {
     private disposed = false;
     private readonly active = new Map<string, AbortController>();
+    private readonly pending = new Map<string, Promise<SupervisorReadResult>>();
     private readonly cache = new Map<string, SupervisorView>();
     private readonly failures = new Map<string, { count: number; nextAt: number }>();
     constructor(private readonly connection: IsolatedSupervisorConnection,
@@ -16,7 +17,20 @@ export class SupervisorReader {
         private readonly now: () => number = Date.now,
         private readonly parse: (value: unknown) => SupervisorView = parseSupervisorView) { this.connection = { ...connection }; }
 
-    async read(parentSessionId: string): Promise<SupervisorReadResult> {
+    read(parentSessionId: string): Promise<SupervisorReadResult> {
+        if (this.disposed) return Promise.resolve({ status: 'unavailable', reason: 'disposed' });
+        let pending = this.pending.get(parentSessionId);
+        if (!pending) {
+            pending = this.readOnce(parentSessionId);
+            this.pending.set(parentSessionId, pending);
+            const captured = pending;
+            void pending.finally(() => { if (this.pending.get(parentSessionId) === captured) this.pending.delete(parentSessionId); }).catch(() => undefined);
+        }
+        // Coalesced callers receive independent projections, not shared mutable cache entries.
+        return pending.then(result => structuredClone(result));
+    }
+
+    private async readOnce(parentSessionId: string): Promise<SupervisorReadResult> {
         if (this.disposed) return { status: 'unavailable', reason: 'disposed' };
         if (!/^ses_[A-Za-z0-9_-]{1,160}$/.test(parentSessionId)) return { status: 'unavailable', reason: 'read_failed' };
         if (this.active.has(parentSessionId) || this.active.size >= 2) return { status: 'unavailable', reason: 'busy' };

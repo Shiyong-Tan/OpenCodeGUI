@@ -5,7 +5,8 @@ export function mountSupervisorSwitch(document: Document, send: (message: unknow
     const button = document.createElement('button'); button.id = 'supervisor-enable'; button.type = 'button';
     const label = document.createElement('span'); label.textContent = 'Supervisor';
     const description = document.createElement('small'); description.id = 'supervisor-enable-description';
-    description.textContent = 'Monitor subtasks and processes. Enabling may restart the idle OpenCode service. Locked while tasks are running.';
+    const help = 'Monitor subtasks and processes. Enabling may restart the idle OpenCode service. Locked while tasks are running.';
+    description.textContent = help;
     label.append(description); button.append(label);
     button.setAttribute('role', 'switch'); button.setAttribute('aria-checked', 'false');
     button.setAttribute('aria-label', 'Supervisor'); button.setAttribute('aria-describedby', description.id);
@@ -13,16 +14,22 @@ export function mountSupervisorSwitch(document: Document, send: (message: unknow
     slot.append(button);
     let enabled = false;
     let busy = false, pending = false;
+    let lastError: string | undefined;
+    const renderLock = () => {
+        button.disabled = busy || pending;
+        button.title = lastError || (busy ? 'Supervisor settings are locked while tasks are running' : enabled ? 'Disable task supervision' : 'Enable Supervisor and restart the idle GUI-owned OpenCode service');
+    };
     button.addEventListener('click', () => {
         if (button.disabled) return;
+        lastError = undefined; description.textContent = 'Checking service activity...';
         pending = true; button.disabled = true;
         send({ type: 'setSupervisorEnabled', enabled: !enabled });
     });
     const update = (value: boolean, error?: string, acknowledged = true) => {
-        enabled = value; if (acknowledged) pending = false; button.hidden = false; button.disabled = busy || pending;
+        if (acknowledged) lastError = error;
+        description.textContent = lastError || (pending && !acknowledged ? 'Checking service activity...' : help);
+        enabled = value; if (acknowledged) pending = false; button.hidden = false; renderLock();
         button.setAttribute('aria-checked', String(enabled));
-        button.title = busy ? 'Supervisor settings are locked while tasks are running' : error || (enabled ? 'Disable task supervision' : 'Enable Supervisor and restart the idle GUI-owned OpenCode service');
     };
-    return Object.assign(update, { setBusy(value: boolean) { busy = value; button.disabled = pending || busy;
-        button.title = busy ? 'Supervisor settings are locked while tasks are running' : enabled ? 'Disable task supervision' : 'Enable Supervisor and restart the idle GUI-owned OpenCode service'; } });
+    return Object.assign(update, { setBusy(value: boolean) { busy = value; renderLock(); } });
 }

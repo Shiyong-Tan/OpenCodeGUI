@@ -5375,8 +5375,9 @@ export class OpenCodeClient {
         await this.bindBackend();
         if (await queryServiceActivity(connection, fetch, this.nativeBackend) !== 'idle') throw new Error('Supervisor settings are locked while tasks or approval requests are active.');
         if (this.getSupervisorStatus() === 'connected' && parentSessionId) {
-            const observed = await this.readSupervisorState(parentSessionId);
-            if (observed.status !== 'observed') throw new Error('Supervisor task activity could not be verified; settings are locked.');
+            // Message attribution and display-title hydration are not restart safety evidence.
+            const observed = await this.supervisorIntegration?.read(parentSessionId);
+            if (!observed || observed.status !== 'observed') throw new Error(`Supervisor process activity could not be verified (${observed?.reason ?? 'unavailable'}). Retry after observations recover.`);
             if (supervisorSwitchBlocked(observed.view, Boolean(this.nativeBackend))) {
                 throw new Error('Supervisor settings are locked while supervised tasks or processes are active.');
             }

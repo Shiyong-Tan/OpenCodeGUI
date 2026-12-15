@@ -67,4 +67,5 @@ test('active or unverified task activity blocks both switch directions before an
     for (const value of [true, false]) await updateSupervisorSetting(value, webview, activate, guard);
     expect(update).not.toHaveBeenCalled(); expect(activate).not.toHaveBeenCalled();
     expect(postMessage).toHaveBeenLastCalledWith({ type: 'supervisorToggleResult', enabled: false, busy: true, error: 'Tasks are active' });
+    expect(vscode.window.showErrorMessage).toHaveBeenCalledWith('Tasks are active');
 });

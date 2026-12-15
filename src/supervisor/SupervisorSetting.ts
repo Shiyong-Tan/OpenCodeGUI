@@ -13,6 +13,7 @@ export async function updateSupervisorSetting(value: unknown, webview: vscode.We
         catch (cause) {
             error = cause instanceof Error ? cause.message : 'Task activity could not be verified; Supervisor settings are locked.';
             await webview.postMessage({ type: 'supervisorToggleResult', enabled: previous, busy: true, error });
+            void vscode.window.showErrorMessage(error);
             return;
         }
         try {

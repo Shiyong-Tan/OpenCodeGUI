@@ -6,6 +6,7 @@ function harness() {
  const host = Object.create(OpenCodeClient.prototype) as any;
  host.bindBackend = jest.fn(async () => undefined);
  Object.assign(host,{ workspaceRoot:'workspace', currentSessionId:'A', turnFinalWaitersBySession:new Map(), manualCompactions:new Map(), getServerConn:jest.fn(async()=>({port:42000,lock:{password:'fixture'}})),checkServerHealth:jest.fn(async()=>'ok'),getSupervisorStatus:jest.fn(()=>'disabled'),readSupervisorState:jest.fn() });
+ Object.defineProperty(host,'supervisorIntegration',{value:{read:host.readSupervisorState},configurable:true});
  return host;
 }
 beforeEach(()=>jest.clearAllMocks());
@@ -63,4 +64,18 @@ test('a pre-launch failure is idle but uncertain launches and renewed activity r
  execution.cancelOutcomeUnknown=false;
  (queryServiceActivity as jest.Mock).mockResolvedValueOnce('idle').mockResolvedValueOnce('active');
  await expect(host.assertSupervisorSwitchIdle()).rejects.toThrow('locked');
+});
+
+
+test('display ownership blockers do not replace the raw process safety read', async () => {
+ const host=harness();Object.defineProperty(host,'nativeBackend',{value:{}});
+ host.getSupervisorStatus.mockReturnValue('connected');
+ (queryServiceActivity as jest.Mock).mockResolvedValue('idle');
+ const read=jest.fn(async()=>({status:'observed',view:{tasks:[],executions:[]}}));
+ Object.defineProperty(host,'supervisorIntegration',{value:{read}});
+ host.readSupervisorState.mockResolvedValue({status:'unavailable',reason:'read_failed'});
+ await expect(host.assertSupervisorSwitchIdle()).resolves.toBeUndefined();
+ expect(read).toHaveBeenCalledWith('A');expect(host.readSupervisorState).not.toHaveBeenCalled();
+ read.mockResolvedValueOnce({status:'unavailable',reason:'busy'} as never);
+ await expect(host.assertSupervisorSwitchIdle()).rejects.toThrow('(busy)');
 });

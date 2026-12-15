@@ -89,3 +89,18 @@ describe('isolated supervisor read boundary', () => {
         } finally { reader.dispose(); jest.useRealTimers(); }
     });
 });
+
+
+test('panel polling and switch verification share one bounded read without sharing mutable results', async () => {
+ let resolve!: (response:Response)=>void;
+ const fetcher=jest.fn(()=>new Promise<Response>(done=>{resolve=done;}));
+ const reader=new SupervisorReader(parseIsolatedSupervisorConnection(descriptor()),fetcher as typeof fetch);
+ try {
+  const panel=reader.read('ses_A'), guard=reader.read('ses_A');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  resolve(Response.json(view()));
+  const [a,b]=await Promise.all([panel,guard]);
+  expect(a.status).toBe('observed');expect(b.status).toBe('observed');expect(a).not.toBe(b);
+  if(a.status==='observed'&&b.status==='observed'){a.view.revision=99;expect(b.view.revision).toBe(1);}
+ } finally {reader.dispose();}
+});

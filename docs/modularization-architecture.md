@@ -1248,3 +1248,10 @@ For native services, ledger task phase is diagnostic history, while native activ
 own runtime activity. Tracked processes (including uncertain launches) still prevent restart.
 The guard rechecks service activity after reading process evidence. Isolated experimental
 panels retain their snapshot lock, dropping it on selection/observation invalidation.
+
+Supervisor switch admission reads the authenticated raw process projection directly,
+independently of message-attribution fences or title hydration. Same-session concurrent
+snapshot reads coalesce within SupervisorReader's existing deadline and capacity limits;
+callers receive separate projections. A rejected switch action returns its original flag,
+shows its reason in the settings row and VS Code notification, and retains that explanation
+across unrelated heartbeat updates until another action acknowledgement or retry.

@@ -20,7 +20,7 @@ test('todo snapshots are optional for old plugins and reject foreign session own
     expect(() => parseSupervisorView({ ...view, todos: { ...todos, sessionId: 'ses_other' } })).toThrow();
 });
 class Element {
-    id = ''; private text = ''; hidden = false; disabled = false; open = false; scrollTop = 0; className = ''; style = { cssText: '' };
+    title = ''; id = ''; private text = ''; hidden = false; disabled = false; open = false; scrollTop = 0; className = ''; style = { cssText: '' };
     parent?: Element;
     get parentNode() { return this.parent; }
     get nextSibling(): Element | null { return this.parent?.children[this.parent.children.indexOf(this) + 1] ?? null; }
@@ -418,4 +418,23 @@ test('isolated snapshot locks reset on selection and lost observations, with for
  receive({type:'supervisorState',sessionId:'ses_A',status:'observed',view:snapshot()});
  receive({type:'supervisorState',sessionId:'ses_A',status:'unavailable'});
  expect(toggle.disabled).toBe(false);
+});
+
+
+test('rejected switch action explains itself and survives unrelated connection and busy heartbeats', () => {
+ const body=new Element(),settings=new Element();let receive!: (message:unknown)=>void;const send=jest.fn();
+ mountSupervisorPanel({body,createElement:()=>new Element(),querySelector:(selector:string)=>selector==='#supervisor-settings-slot'?settings:null} as unknown as Document,
+  callback=>{receive=callback;},send);
+ const toggle=settings.children[0];
+ receive({type:'supervisorConnectionStatus',mode:'normal',status:'connected'});
+ toggle.click();expect(toggle.textContent).toContain('Checking service activity');
+ receive({type:'supervisorToggleResult',enabled:true,busy:true,error:'Process activity could not be verified (busy)'});
+ receive({type:'supervisorSwitchState',busy:false});
+ receive({type:'supervisorConnectionStatus',mode:'normal',status:'disconnected'});
+ expect(toggle.textContent).toContain('Process activity could not be verified (busy)');
+ expect(toggle.title).toContain('Process activity could not be verified (busy)');
+ toggle.click();expect(toggle.textContent).not.toContain('could not be verified');
+ receive({type:'supervisorToggleResult',enabled:false});
+ expect(toggle.attributes.get('aria-checked')).toBe('false');
+ expect(toggle.textContent).toContain('Monitor subtasks');
 });
