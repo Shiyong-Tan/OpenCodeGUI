@@ -428,13 +428,14 @@ test('a reviewed native question rejection supplies explicit feedback so the chi
     expect((native as any).interactions.cancelForm).toHaveBeenCalledWith('ses_child', 'frm_question', 'User rejected this question.');
 });
 
-test.each(['settled', 'queue', 'permission', 'form', 'active', 'shutdown', 'stale'])(
+test.each(['settled', 'append', 'queue', 'permission', 'form', 'active', 'shutdown', 'stale'])(
     'native interruption without idle requires fresh settled evidence: %s', async condition => {
         const { client, native } = harness();
         const turn: { terminalError?: string } = {};
         client.turnStateBySession.set('ses_A', turn);
         client.currentTurnStartedAtBySession.set('ses_A', 100);
         client.currentTurnUserMsgIdBySession.set('ses_A', 'msg_user');
+        if (condition === 'append') client.nativeAppendRootsBySession.set('ses_A',new Map([['msg_user','msg_root']]));
         (native as any).projection = jest.fn(async () => ({ outcome: undefined, active: condition === 'active', controls: [],
             messages: [{ info: { id: 'msg_user', role: 'user' }, parts: [] }] }));
         (native.sessions as any).inbox = jest.fn(async () => condition === 'queue' ? [{}] : []);
@@ -446,7 +447,7 @@ test.each(['settled', 'queue', 'permission', 'form', 'active', 'shutdown', 'stal
         const event = decodeV2Event({ id: 'evt_stop', type: 'session.execution.interrupted',
             created: condition === 'stale' ? 99 : 101, data: { sessionID: 'ses_A', reason: condition === 'shutdown' ? 'shutdown' : 'user' } });
         await client.reconcileNativeExecution('ses_A', event);
-        if (condition === 'settled') {
+        if (condition === 'settled' || condition === 'append') {
             expect(turn.terminalError).toMatch(/interrupted/);
             expect(client.resolveTurnFinal).toHaveBeenCalledWith('ses_A', 'session-error-abort');
         } else expect(client.resolveTurnFinal).not.toHaveBeenCalled();
@@ -691,4 +692,33 @@ test('Goal identity fence discards a child observation when the native goal chan
 test('failed runtime reads preserve native Goal state as observation unavailable', async () => {
     const { client, native } = goalObservationFixture(); native.controls.active.mockRejectedValue(new Error('offline'));
     expect(await client.readGoal('ses_A')).toMatchObject({ goal: { status: 'active' }, runtime: { available: false } });
+});
+
+test.each(['complete','missing-input','superseded','pending','queued','multiple'])('native append replay scopes the latest root reply to the delivered input: %s', async mode => {
+    const { client, native } = harness();
+    client.turnStateBySession.set('ses_A', { turnMessageIds:new Set(), assistantMessageIds:new Set() });
+    client.currentTurnUserMsgIdBySession.set('ses_A','msg_append');
+    client.nativeAppendRootsBySession.set('ses_A',new Map([['msg_append','msg_root']]));
+    if(mode==='queued'||mode==='multiple'){
+        client.nativeAppendRootsBySession.get('ses_A').set('msg_next','msg_root');
+        client.appendTurnStateBySession.set('ses_A',{rootUserMsgId:'msg_root',appendUserMsgIds:new Set(['msg_append','msg_next'])});
+    }
+    const input=(id:string)=>({info:{role:'user',id},parts:[]});
+    const reply=(id:string,parentID:string,finish?:string)=>({info:{role:'assistant',id,parentID,finish},parts:[]});
+    (native as any).executionProjection=jest.fn(async()=>{
+        if(mode==='superseded')client.currentTurnUserMsgIdBySession.set('ses_A','msg_next');
+        return { outcome:'succeeded', messages:[
+            input('msg_root'),reply('msg_old','msg_root','stop'),
+            ...(mode==='missing-input'?[]:[input('msg_append')]),
+            reply('msg_progress','msg_root'),reply('msg_foreign','msg_other','stop'),
+            ...(mode==='pending'?[]:[reply('msg_answer','msg_root','stop')]),
+            ...(mode==='multiple'?[input('msg_next'),reply('msg_latest','msg_root','stop')]:[])
+        ]};
+    });
+    client.handleClassifiedServerEvent=jest.fn();client.markTurnFinal=jest.fn();client.resolveTurnFinal=jest.fn();
+    await client.reconcileNativeExecution('ses_A');
+    expect((native as any).executionProjection).toHaveBeenCalledWith('ses_A','msg_root');
+    expect(client.markTurnFinal.mock.calls.map((args:any[])=>args[1])).toEqual(mode==='complete'?['msg_answer']:mode==='multiple'?['msg_latest']:[]);
+    expect(client.resolveTurnFinal).toHaveBeenCalledTimes(mode==='complete'||mode==='multiple'?1:0);
+    expect(client.handleClassifiedServerEvent.mock.calls.some(([,p]:any[])=>['msg_old','msg_foreign'].includes(p.info.id))).toBe(false);
 });

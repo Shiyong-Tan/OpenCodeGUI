@@ -129,3 +129,14 @@ test('an explicit follow-up to a pending child keeps history on the original pro
  const follow=native('msg_follow','assistant',{content:[{type:'tool',id:'follow',name:'subagent',state:{status:'completed',input:{sessionID:'ses_child'},metadata:{sessionID:'ses_child'}}}]});
  expect(projectHistory('ses_A',[user,dispatch(),other,follow,report,assistant],false).messages.at(-1)!.info.parentID).toBe('msg_user');
 });
+
+test('a verified foreign notification seals only a completed formal frame without session idle',()=>{
+    const other=native('msg_B','user',{text:'Second'});
+    const answer=native('msg_B_final','assistant',{finish:'stop',time:{created:10,completed:11},
+        content:[{type:'text',text:'Answer',native:{phase:'final_answer'}}]});
+    const frame=[user,dispatch(),other,answer];
+    expect(projectHistory('ses_A',[...frame,report],true).messages.at(-1)?.info)
+        .toMatchObject({parentID:'msg_B',finish:'stop',time:{completed:11}});
+    for(const records of [frame,[other,answer,report],[user,dispatch(),answer,report]])
+        expect(projectHistory('ses_A',records,true).messages.at(-1)?.info.finish).toBeUndefined();
+});

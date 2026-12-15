@@ -265,6 +265,9 @@ service-generation checks, stale-proof rejection and user-index isolation remain
 ## Missing main-agent summaries and bounded status reviews
 
 A delivered terminal child report does not itself become a main-agent final.
+The summary must follow the latest owned terminal report and delivered append
+in transcript order, even when another prompt retains the active tool frame.
+Agent and model selection records after idle do not start a new execution.
 When every invocation is resolved, no owned descendant is active, the parent has
 an explicit native idle after delivery and its current inbox is empty, an absent
 main summary can close waiting with `completionNotice: missing_summary`.
@@ -291,6 +294,12 @@ eligibility are rechecked at admission. Missing original task metadata cannot be
 safely reviewed automatically. Native Goal control inputs retain their native path.
 A provider stuck inside an unresponsive call may not consume even a steered input;
 this feature does not terminate that call or promise a fabricated final.
+
+Foreground replay uses the original prompt for ancestry and the latest delivered
+append for the start of the eligible reply range. All registered foreground
+appends must be present before a reply can close that generation. A completed
+tool-free native final_answer followed by a proven different prompt's child
+notification can seal the prior frame without a session-wide idle.
 
 Foreground append now records root ownership before admission, as background append
 already did. Definite rejection removes the receipt; uncertain admission retains it

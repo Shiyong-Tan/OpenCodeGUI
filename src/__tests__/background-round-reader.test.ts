@@ -361,7 +361,11 @@ test('three interleaved prompts keep their tool frames, formal replies and indep
  // A completion is consumed while B is in the middle of a confirmed tool round.
  f.push(f.report('msg_A_check_report','ses_checkA'),tools(f.assistant('msg_B_start','B','ses_childB')),formalRecord(f.assistant('msg_B_anchor','B underway')),f.record('msg_B_idle','idle',{outcome:'succeeded'}));
  f.push(f.report('msg_B_report','ses_childB'),formalRecord(f.assistant('msg_B_final','B findings')),f.record('msg_final_idle','idle',{outcome:'succeeded'}));f.active({});
+ // A's explanation predates its final check. Only idle plus an empty inbox
+ // can close it, and that explanation cannot summarize the later report.
+ (f.backend.sessions as any).inbox=async()=>[];
  const reader=new BackgroundRoundReader(),rounds=await reader.read(f.backend,[scope,middle,last]);
+ expect(rounds[0].completionNotice).toBe('missing_summary');
  expect(rounds.map(r=>r.phase)).toEqual(['complete','complete','complete']);
  expect(rounds[0]).toMatchObject({replyId:'msg_A_final',childIds:['ses_childA','ses_checkA'],finalAnswers:[{messageId:'msg_anchorA',text:'Working in background'},{messageId:'msg_A_final',text:'A complete explanation'}]});
  expect(rounds[1]).toMatchObject({replyId:'msg_C_final',childIds:['ses_childC']});
@@ -449,4 +453,22 @@ test('ignored original reports also close dependent progress requests with the s
  f.push(f.report('msg_report','ses_childA'),f.record('msg_no_summary','idle',{outcome:'succeeded'}));f.active({});
  const rounds=await new BackgroundRoundReader().read(f.backend,[scope,{...scope,rootId:'msg_B',anchorId:'msg_anchorB'}]);
  expect(rounds).toHaveLength(2);expect(rounds.map(r=>[r.phase,r.completionNotice])).toEqual([['complete','missing_summary'],['complete','missing_summary']]);
+});
+
+test('a report delivered during another prompt tool frame invalidates the earlier review update',async()=>{
+    const f=fixture(),reader=new BackgroundRoundReader();
+    (f.backend.sessions as any).inbox=async()=>[];
+    const formal=(id:string,text:string)=>f.record(id,'assistant',{finish:'stop',time:{created:200,completed:201},
+        content:[{type:'text',text,native:{phase:'final_answer'}}]});
+    f.push(f.report('msg_first','ses_childA'),f.assistant('msg_review','Review','ses_review'),
+        formal('msg_reviewing','Under review'),f.record('msg_idle_review','idle',{outcome:'succeeded'}),
+        f.record('msg_B','user'),f.record('msg_tools','assistant',{finish:'tool-calls',time:{created:210,completed:220}}),
+        f.report('msg_lastReport','ses_review'),formal('msg_B_answer','B answer'),f.record('msg_idleB','idle',{outcome:'succeeded'}));
+    f.active({});
+    const result=(await reader.read(f.backend,[scope]))[0];
+    expect(result).toMatchObject({phase:'complete',completionNotice:'missing_summary',replyId:'msg_reviewing'});
+    expect(result.reports?.map(r=>r.messageId)).toContain('msg_lastReport');
+    expect(reader.messageRoot(scope.sessionId,'msg_B_answer')).toBe('msg_B');
+    f.push(f.record('msg_switch','agent-switched'));
+    expect((await reader.read(f.backend,[scope]))[0].completionNotice).toBe('missing_summary');
 });

@@ -5880,10 +5880,33 @@ export class OpenCodeClient {
         const binding = this.protocolBinding, turn = this.turnStateBySession.get(sessionId), backend = binding?.native;
         const childParent = this.subagentToParentSessionMap.get(sessionId);
         if (!backend) return;
-        const root = this.currentTurnUserMsgIdBySession.get(sessionId);
+        const input = this.currentTurnUserMsgIdBySession.get(sessionId);
+        const root = childParent ? input : this.foregroundPromptRoot(sessionId);
         const projection = root && typeof backend.executionProjection === 'function'
             ? await backend.executionProjection(sessionId, root) : await backend.projection(sessionId);
-        const messages = projection.messages;
+        // The canonical root proves ownership. The delivered input fences this
+        // generation, including when an append arrives during the history read.
+        if (input !== this.currentTurnUserMsgIdBySession.get(sessionId)) return;
+        let messages = projection.messages;
+        if (!childParent && root && input) {
+            const appendRoots = this.nativeAppendRootsBySession.get(sessionId);
+            const required = new Set<string>();
+            if (input !== root) required.add(input);
+            for (const id of this.appendTurnStateBySession.get(sessionId)?.appendUserMsgIds || []) {
+                if (appendRoots?.get(id) === root) required.add(id);
+            }
+            // An admitted append may still be queued, or the delivered SSE event
+            // may lag behind history. Use transcript order across multiple appends.
+            if (required.size) {
+                let boundary = -1;
+                for (const [index, item] of messages.entries()) {
+                    if (item.info.role === 'user' && required.delete(String(item.info.id))) boundary = index;
+                }
+                if (required.size || boundary < 0) return;
+                // Retain the user record for native interruption verification.
+                messages = messages.slice(boundary);
+            }
+        }
         if (!binding.isCurrent() || binding !== this.protocolBinding || turn !== this.turnStateBySession.get(sessionId)) return;
         if (childParent !== this.subagentToParentSessionMap.get(sessionId)) return;
         // Supervisor-created children have no GUI-admitted turn. Recover their native
@@ -5910,12 +5933,12 @@ export class OpenCodeClient {
         }
         let acceptedTerminal = false;
         const latestAssistantId = [...messages].reverse().find(item => item.info.role === 'assistant')?.info.id;
-        for (const item of messages) {
-            if (item.info.role !== 'assistant' || !this.shouldReplayResyncMessage(sessionId, item.info)) continue;
+        const owned = messages.filter(item => item.info.role === 'assistant' && this.shouldReplayResyncMessage(sessionId, item.info));
+        for (const item of owned) {
             const info = item.info;
             this.handleClassifiedServerEvent('message.updated', { info: { ...info, finish: undefined, time: { created: (info.time as any)?.created } } }, 'sse', 0);
             for (const part of item.parts) this.handleClassifiedServerEvent('message.part.updated', { part: publicProtocolValue(part) }, 'sse', 0);
-            if (info.finish === 'stop' || info.error) {
+            if ((childParent || item === owned.at(-1)) && (info.finish === 'stop' || info.error)) {
                 acceptedTerminal = true;
                 this.handleClassifiedServerEvent('message.updated', { info }, 'sse', 0);
                 if (childParent && info.id === latestAssistantId
@@ -7157,8 +7180,8 @@ export class OpenCodeClient {
             return false;
         }
 
-        // Main-session logic (unchanged)
-        const userMsgId = this.currentTurnUserMsgIdBySession.get(sessionId);
+        const userMsgId = this.nativeBackend ? this.foregroundPromptRoot(sessionId)
+            : this.currentTurnUserMsgIdBySession.get(sessionId);
         const parentId = info?.parentID;
         if (userMsgId && parentId === userMsgId) return true;
         // Explicit ancestry outranks temporal proximity. A previous background

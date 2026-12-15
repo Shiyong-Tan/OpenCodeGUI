@@ -2,6 +2,7 @@ import { stripReplyMetadata, publicProtocolValue } from '../../association/Reply
 import { reviewTask } from '../../background/PromptWatchdog';
 import type { BackendMessage, BackendRecord, BackendSession } from './BackendContract';
 import { array, object, text } from './V2Codec';
+import { completedFinalBoundary } from './NativeFrameBoundary';
 import { nativeInputRoots } from './V2InputOwnership';
 import type { MessageAssociations } from '../../association/NativeMessageAssociations';
 
@@ -15,12 +16,24 @@ export function projectSession(session: BackendSession): Record<string, unknown>
 }
 function objectOrEmpty(value: unknown): BackendRecord { return value === undefined ? {} : object(value); }
 
-/** Project a complete ordered transcript. Only a native execution outcome establishes finality. */
+/** Project a complete ordered transcript. A proven frame boundary can precede session idle. */
 export function projectHistory(sessionId: string, transcript: readonly BackendMessage[], active: boolean, associations?: MessageAssociations): UiHistoryProjection {
     const messages: UiHistoryMessage[] = [], controls: BackendMessage[] = [];
     const inputRoots = associations?.roots ?? nativeInputRoots(transcript);
     let parentId: string | undefined, lastAssistant: UiHistoryMessage | undefined, afterIdle = false;
+    let lastFrame: BackendMessage | undefined;
     for (const message of transcript) {
+        // A different prompt can take over without a session-wide idle event.
+        // Unknown notifications and same-task continuations prove no such boundary.
+        if (lastAssistant && lastFrame && message.kind === 'synthetic' &&
+            objectOrEmpty(message.native.metadata).source === 'subagent') {
+            const next = inputRoots.get(message.id), owner = inputRoots.get(lastFrame.id);
+            const completed = completedFinalBoundary(lastFrame);
+            if (owner && next && owner !== next && completed !== undefined) {
+                lastAssistant.info.time = { created: lastFrame.createdAt, completed };
+                lastAssistant.info.finish = 'stop';
+            }
+        }
         const raw = message.native;
         const review=message.kind==='user'?reviewTask(message.id,sessionId,raw.metadata):undefined;
         if(review){parentId=review.taskId;lastAssistant=undefined;afterIdle=false;controls.push(message);continue;}
@@ -32,6 +45,7 @@ export function projectHistory(sessionId: string, transcript: readonly BackendMe
                     ...(raw.files === undefined ? [] : array(raw.files).map(item => { const file = object(item); return {
                         ...file, url: file.uri, filename: file.name, type: 'file', messageID: message.id, sessionID: sessionId }; })) ] });
         } else if (message.kind === 'assistant') {
+            lastFrame = message;
             const ref = objectOrEmpty(raw.model), content = array(publicProtocolValue(raw.content)).map(object);
             // Native text/reasoning ordinals are per kind, not content-array positions.
             // Replay must address the same part as its live delta/full-value boundary.
@@ -55,7 +69,7 @@ export function projectHistory(sessionId: string, transcript: readonly BackendMe
         } else {
             controls.push(message);
             if (message.kind === 'synthetic' && !goalSynthetic) { parentId = message.id; lastAssistant = undefined; }
-            if (message.kind === 'idle') afterIdle = true;
+            if (message.kind === 'idle') { afterIdle = true; lastFrame = undefined; }
             if (message.kind === 'idle' && lastAssistant) {
                 // Active snapshot suppresses only the latest execution's old terminal boundary below.
                 lastAssistant.info.time = { created: object(lastAssistant.info.time).created, completed: message.createdAt };

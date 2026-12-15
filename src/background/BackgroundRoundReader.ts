@@ -70,7 +70,7 @@ export class BackgroundRoundReader {
             if(records.slice(end+1).find(r=>['assistant','user','idle'].includes(r.kind))?.kind==='idle')anchorBindings.set(scope.anchorId,scope.rootId);
         }
         const roots=new Set(scopes.map(s=>s.rootId)),owners=new Map<string,string>(),calls=new Map<string,Invocation>(),invocations=new Map<string,Invocation>();
-        const groups=new Map<string,{latest?:BackendMessage;lastAssistant?:string;idle?:BackendMessage;finalBoundaryAt?:number;reported:boolean;reportIdle?:BackendMessage;reports?:Map<string,BackgroundReport>;forwarded?:boolean;children:Set<string>;links:Set<string>}>();
+        const groups=new Map<string,{latest?:BackendMessage;lastAssistant?:string;idle?:BackendMessage;finalBoundaryAt?:number;reported:boolean;summaryAfterInput?:boolean;reportIdle?:BackendMessage;reports?:Map<string,BackgroundReport>;forwarded?:boolean;children:Set<string>;links:Set<string>}>();
         const ensureGroup=(root:string)=>{let group=groups.get(root);if(!group){group={reported:false,children:new Set(),links:new Set()};groups.set(root,group);}return group;};
         for(const root of roots)ensureGroup(root);
         const pendingAtAnchor=new Map<string,boolean>(),parents=new Map<string,string>();
@@ -90,7 +90,7 @@ export class BackgroundRoundReader {
         }};
         for(const record of records){
             if(record.kind==='user')sealCompletedReplies();
-            if(record.kind==='user'){previousAssistant=undefined;owner=userRoot(record.id);inputId=record.id;ensureGroup(owner);lastAssistant=undefined;unverifiedAlert=false;}
+            if(record.kind==='user'){previousAssistant=undefined;owner=userRoot(record.id);inputId=record.id;ensureGroup(owner).summaryAfterInput=false;lastAssistant=undefined;unverifiedAlert=false;}
             let notificationOwner:string|undefined;
             if(record.kind==='synthetic'){
                 const meta=record.native.metadata as Record<string,unknown>|undefined;
@@ -110,7 +110,7 @@ export class BackgroundRoundReader {
                 if(call&&notificationOwner){
                     const terminal=['completed','failed','cancelled','succeeded','interrupted'].includes(String(meta?.state));
                     if(terminal)call.reported=true;const g=groups.get(notificationOwner);
-                    if(g&&terminal){g.reported=true;g.reportIdle=undefined;g.reports??=new Map();g.reports.set(call.childId,{messageId:record.id,sessionId:call.childId,title:call.title||'Subagent report',text:stripReplyMetadata(typeof record.native.text==='string'?record.native.text:''),outcome:String(meta?.state)});}
+                    if(g&&terminal){g.reported=true;g.summaryAfterInput=false;g.reportIdle=undefined;g.reports??=new Map();g.reports.set(call.childId,{messageId:record.id,sessionId:call.childId,title:call.title||'Subagent report',text:stripReplyMetadata(typeof record.native.text==='string'?record.native.text:''),outcome:String(meta?.state)});}
                 }
                 if(notificationOwner&&!retainFrame){const g=groups.get(notificationOwner);if(g){g.lastAssistant=undefined;g.idle=undefined;g.finalBoundaryAt=undefined;}}
             }
@@ -128,7 +128,7 @@ export class BackgroundRoundReader {
                 previousAssistant=record;
                 lastAssistant=record.id;
                 if(displayGroup){displayGroup.lastAssistant=record.id;displayGroup.finalBoundaryAt=undefined;}
-                if(displayGroup&&textOf(record).trim()){displayGroup.latest=record;displayGroup.idle=undefined;}
+                if(displayGroup&&textOf(record).trim()){displayGroup.latest=record;displayGroup.summaryAfterInput=true;displayGroup.idle=undefined;}
                 for(const tool of record.tools){
                     if(!owner)continue;
                     if(['subagent','supervisor_dispatch'].includes(tool.name)&&['running','streaming'].includes(tool.status))pendingDispatchRoots.add(owner);
@@ -221,7 +221,10 @@ export class BackgroundRoundReader {
         // Native idle after delivery, current inactivity and an empty inbox are all
         // required. No timeout or absence of a child alone manufactures a result.
         let quiescent=false;
-        if(!runtime.parentRunning&&records.at(-1)?.kind==='idle'&&[...groups.values()].some(g=>g.reportIdle)&&typeof backend.sessions.inbox==='function'){
+        // Agent/model selection changes do not start a new execution.
+        let tail=records.length-1;
+        while(tail>=0&&['agent-switched','model-switched'].includes(records[tail].kind))tail--;
+        if(!runtime.parentRunning&&records[tail]?.kind==='idle'&&[...groups.values()].some(g=>g.reportIdle)&&typeof backend.sessions.inbox==='function'){
             try{quiescent=(await backend.sessions.inbox(sessionId)).length===0;}catch{/* Unknown delivery stays pending. */}
             if(epoch!==this.epoch)throw Error('Background observation binding changed');
         }
@@ -233,7 +236,9 @@ export class BackgroundRoundReader {
             const owned=[...invocations.values()].filter(c=>c.rootId===root);
             if(pendingDispatchRoots.has(root)||owned.some(c=>!c.reported||c.ambiguous))return;
             if(!owned.length&&dependencies.length&&group.idle)return {at:Math.max(group.idle.createdAt,...dependencies.map(d=>d!.at)),failed:dependencies.some(d=>d!.failed),missing:dependencies.some(d=>d!.missing)};
-            const freshSummary=group.reported&&group.latest&&replyPhase(group.latest)!=='commentary'&&
+            // Transcript order matters even when a different prompt retains the tool frame.
+            // A sealed answer from before the latest delivery cannot summarize it.
+            const freshSummary=group.reported&&group.summaryAfterInput&&group.latest&&replyPhase(group.latest)!=='commentary'&&
                 !scopes.some(s=>s.rootId===root&&(group.latest!.id===s.anchorId&&pendingAtAnchor.get(s.anchorId)||group.latest!.id===s.waitingReplyId&&!group.forwarded));
             if(freshSummary&&(group.idle||group.finalBoundaryAt!==undefined))return {at:Math.max(group.idle?.createdAt??group.finalBoundaryAt!,...dependencies.map(d=>d!.at)),failed:!!group.idle&&group.idle.outcome!=='succeeded'||dependencies.some(d=>d!.failed)};
             if(quiescent&&group.reportIdle&&group.reports?.size&&owned.length)return {at:group.reportIdle.createdAt,failed:false,missing:true};
