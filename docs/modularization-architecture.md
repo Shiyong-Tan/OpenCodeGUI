@@ -1240,3 +1240,11 @@ three-second pulse windows coexist while another foreground prompt is thinking;
 local DOM patches and full renders use the same predicate. Hidden/completed rounds
 reject stale pulses, and inactive-session updates cannot patch the visible session.
 The explicit prompt-scoped flag preserves the original V1 compatibility path.
+
+Supervisor settings use local foreground/setup ownership only as an immediate normal-mode
+UI lock. Cached task cards and missed turn events cannot permanently disable the switch;
+a click still passes the host's fresh service-wide activity, approvals and process guard.
+For native services, ledger task phase is diagnostic history, while native active sessions
+own runtime activity. Tracked processes (including uncertain launches) still prevent restart.
+The guard rechecks service activity after reading process evidence. Isolated experimental
+panels retain their snapshot lock, dropping it on selection/observation invalidation.

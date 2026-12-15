@@ -377,3 +377,45 @@ test('only current work remains visible without rewriting cancellation evidence'
     expect(visibleSupervisorTasks(view)).toHaveLength(1);
     expect(supervisorTone(view)).toBe('attention');
 });
+
+
+test('normal switch retries through the live host guard instead of latching cached task or turn state', () => {
+ const body=new Element(),settings=new Element();let receive!: (message:unknown)=>void;const send=jest.fn();
+ mountSupervisorPanel({body,createElement:()=>new Element(),querySelector:(selector:string)=>selector==='#supervisor-settings-slot'?settings:null} as unknown as Document,
+  callback=>{receive=callback;},send);
+ const toggle=settings.children[0];
+ receive({type:'supervisorConnectionStatus',mode:'normal',status:'connected'});
+ receive({type:'supervisorSelection',sessionId:'ses_A'});
+ receive({type:'turnInFlight',sessionId:'ses_old',inFlight:true});
+ expect(toggle.disabled).toBe(true);
+ receive({type:'supervisorSwitchState',busy:false});
+ receive({type:'supervisorState',sessionId:'ses_A',status:'observed',view:snapshot()});
+ expect(toggle.disabled).toBe(false);
+ toggle.click();expect(send).toHaveBeenCalledWith({type:'setSupervisorEnabled',enabled:false});
+ receive({type:'supervisorToggleResult',enabled:true,busy:true,error:'Live tasks are active'});
+ expect(toggle.disabled).toBe(true);
+ receive({type:'supervisorSwitchState',busy:false});
+ expect(toggle.disabled).toBe(false);
+ receive({type:'supervisorSwitchState',busy:true});
+ receive({type:'supervisorSelection',sessionId:'ses_B'});
+ expect(toggle.disabled).toBe(true);
+});
+
+test('isolated snapshot locks reset on selection and lost observations, with foreign snapshots ignored', () => {
+ const body=new Element(),settings=new Element();let receive!: (message:unknown)=>void;
+ mountSupervisorPanel({body,createElement:()=>new Element(),querySelector:(selector:string)=>selector==='#supervisor-settings-slot'?settings:null} as unknown as Document,
+  callback=>{receive=callback;});
+ const toggle=settings.children[0];
+ receive({type:'supervisorToggleResult',enabled:true});
+ receive({type:'supervisorSelection',sessionId:'ses_A'});
+ receive({type:'supervisorState',sessionId:'ses_A',status:'observed',view:snapshot()});
+ expect(toggle.disabled).toBe(true);
+ receive({type:'supervisorSelection',sessionId:'ses_B'});
+ expect(toggle.disabled).toBe(false);
+ receive({type:'supervisorState',sessionId:'ses_A',status:'observed',view:snapshot()});
+ expect(toggle.disabled).toBe(false);
+ receive({type:'supervisorSelection',sessionId:'ses_A'});
+ receive({type:'supervisorState',sessionId:'ses_A',status:'observed',view:snapshot()});
+ receive({type:'supervisorState',sessionId:'ses_A',status:'unavailable'});
+ expect(toggle.disabled).toBe(false);
+});

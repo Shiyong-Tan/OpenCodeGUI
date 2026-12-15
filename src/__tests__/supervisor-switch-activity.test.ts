@@ -38,3 +38,29 @@ test('final releases the local gate but still verifies remote work before unlock
  (queryServiceActivity as jest.Mock).mockResolvedValue('idle');
  await expect(host.assertSupervisorSwitchIdle()).resolves.toBeUndefined();
 });
+
+
+test('native idle sessions can restart despite unfinished ledger rows; legacy and live processes still block', async () => {
+ const host=harness();Object.defineProperty(host,'nativeBackend',{value:{},writable:true});
+ (queryServiceActivity as jest.Mock).mockResolvedValue('idle');host.getSupervisorStatus.mockReturnValue('connected');
+ host.readSupervisorState.mockResolvedValue({status:'observed',view:{tasks:[{phase:'active'}],executions:[]}});
+ await expect(host.assertSupervisorSwitchIdle()).resolves.toBeUndefined();
+ expect(queryServiceActivity).toHaveBeenCalledTimes(2);
+ host.nativeBackend=undefined;
+ await expect(host.assertSupervisorSwitchIdle()).rejects.toThrow('processes are active');
+ host.nativeBackend={};host.readSupervisorState.mockResolvedValue({status:'observed',view:{tasks:[],executions:[{phase:'running'}]}});
+ await expect(host.assertSupervisorSwitchIdle()).rejects.toThrow('processes are active');
+});
+
+test('a pre-launch failure is idle but uncertain launches and renewed activity remain locked', async () => {
+ const host=harness();Object.defineProperty(host,'nativeBackend',{value:{},writable:true});host.getSupervisorStatus.mockReturnValue('connected');
+ (queryServiceActivity as jest.Mock).mockResolvedValue('idle');
+ const execution={phase:'start_failed',rootPid:null,cancelOutcomeUnknown:false};
+ host.readSupervisorState.mockResolvedValue({status:'observed',view:{tasks:[],executions:[execution]}});
+ await expect(host.assertSupervisorSwitchIdle()).resolves.toBeUndefined();
+ execution.cancelOutcomeUnknown=true;
+ await expect(host.assertSupervisorSwitchIdle()).rejects.toThrow('processes are active');
+ execution.cancelOutcomeUnknown=false;
+ (queryServiceActivity as jest.Mock).mockResolvedValueOnce('idle').mockResolvedValueOnce('active');
+ await expect(host.assertSupervisorSwitchIdle()).rejects.toThrow('locked');
+});

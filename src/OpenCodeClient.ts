@@ -1,3 +1,4 @@
+import { supervisorSwitchBlocked } from './supervisor/SwitchActivity';
 import { collectReportedTaskFiles } from './changes/ReportedTaskFiles';
 import { filterWorkspaceGitFiles } from './changes/GitIgnoreFilter';
 import { WorkspaceMutationGate } from './runtime/WorkspaceMutationGate';
@@ -5376,11 +5377,12 @@ export class OpenCodeClient {
         if (this.getSupervisorStatus() === 'connected' && parentSessionId) {
             const observed = await this.readSupervisorState(parentSessionId);
             if (observed.status !== 'observed') throw new Error('Supervisor task activity could not be verified; settings are locked.');
-            if (observed.view.tasks.some(task => task.phase !== 'terminal') || observed.view.executions.some(execution => execution.phase !== 'stopped' && execution.phase !== 'permission_denied')) {
+            if (supervisorSwitchBlocked(observed.view, Boolean(this.nativeBackend))) {
                 throw new Error('Supervisor settings are locked while supervised tasks or processes are active.');
             }
         }
-        if (workspace !== this.workspaceRoot || this.turnFinalWaitersBySession.size) throw new Error('Workspace or task activity changed. Retry when idle.');
+        if (await queryServiceActivity(connection, fetch, this.nativeBackend) !== 'idle') throw new Error('Supervisor settings are locked while tasks or approval requests are active.');
+        if (workspace !== this.workspaceRoot || this.turnFinalWaitersBySession.size || this.manualCompactions?.size) throw new Error('Workspace or task activity changed. Retry when idle.');
     }
     public enableSupervisor(): Promise<void> {
         if (this.supervisorSetup) return this.supervisorSetup;
