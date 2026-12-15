@@ -1,3 +1,4 @@
+import { subagentProcessProgress } from '../events/SubagentTools';
 import { updateSubagentTools, type SubagentToolProgress } from '../events/SubagentTools';
 import type { ChatEvent } from '../OpenCodeClient';
 
@@ -73,4 +74,16 @@ test('bounded settled history does not discard any active parallel call', () => 
     for (let index = 0; index < 80; index++) tools = updateSubagentTools(tools, event(String(index), index % 2 ? 'running' : 'completed'))!;
     expect(tools.filter(item => item.status === 'running')).toHaveLength(40);
     expect(tools.filter(item => item.status === 'completed')).toHaveLength(32);
+});
+
+
+test('fresh native process metadata remains visible through a panel outage, with its original clock', () => {
+ const tools=updateSubagentTools([],event('wait','running',{tool:'Running: supervisor_process_wait',toolState:{status:'running',input:{executionId:'exec_A'},progressText:'CPU 95.0%',progressObservedAt:1000}}),1000)!;
+ expect(subagentProcessProgress(tools[0],undefined,2000)).toMatchObject({progressText:'CPU 95.0%',progressObservedAt:1000});
+ const retained=updateSubagentTools(tools,event('wait','running',{tool:'Running: supervisor_process_wait',toolState:{status:'running'}}),3000)!;
+ expect(retained[0].progressObservedAt).toBe(1000);
+ expect(subagentProcessProgress(retained[0],undefined,6001).progressText).toBe('Observation unavailable');
+ expect(subagentProcessProgress(retained[0],{text:'CPU 50.0%',observedAt:6000},6001)).toMatchObject({progressText:'CPU 50.0%',progressObservedAt:6000});
+ expect(subagentProcessProgress(retained[0],{text:'CPU 50.0%',observedAt:9000},6001).progressText).toBe('Observation unavailable');
+ const done={...retained[0],status:'completed' as const};expect(subagentProcessProgress(done,undefined,9000)).toBe(done);
 });

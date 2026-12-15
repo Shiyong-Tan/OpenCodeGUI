@@ -97,7 +97,7 @@ test('settings switch stays outside composer, hides disabled overlay, and waits 
     const panel = body.children.find(e => e.id === 'supervisor-panel')!;
     expect(toggle.id).toBe('supervisor-enable'); expect(toggle.attributes.get('aria-checked')).toBe('false');
     expect(toggle.textContent).toContain('Monitor subtasks and processes');
-    expect(toggle.textContent).toContain('Locked while tasks are running');
+    expect(toggle.textContent).toContain('Turning off hides monitoring');
     expect(toggle.attributes.get('aria-describedby')).toBe('supervisor-enable-description');
     expect(label.hidden).toBe(true);
     toggle.click(); toggle.click(); expect(send).toHaveBeenCalledTimes(1);
@@ -107,9 +107,9 @@ test('settings switch stays outside composer, hides disabled overlay, and waits 
     expect(toggle.disabled).toBe(false); expect(label.hidden).toBe(false);
     receive({ type: 'supervisorSwitchState', busy: true });
     const before = send.mock.calls.length; toggle.click();
-    expect(toggle.disabled).toBe(true); expect(send.mock.calls.length).toBe(before);
+    expect(toggle.disabled).toBe(true); expect(send.mock.calls.length).toBe(before + 1);
     receive({ type: 'supervisorToggleResult', enabled: true });
-    expect(toggle.disabled).toBe(true);
+    expect(toggle.disabled).toBe(false);
     receive({ type: 'supervisorSwitchState', busy: false });
     expect(toggle.disabled).toBe(false);
     receive({ type: 'supervisorConnectionStatus', mode: 'normal', status: 'connected' });
@@ -379,47 +379,22 @@ test('only current work remains visible without rewriting cancellation evidence'
 });
 
 
-test('normal switch retries through the live host guard instead of latching cached task or turn state', () => {
+test('busy foreground and cached task observations cannot prevent changing display preference', () => {
  const body=new Element(),settings=new Element();let receive!: (message:unknown)=>void;const send=jest.fn();
  mountSupervisorPanel({body,createElement:()=>new Element(),querySelector:(selector:string)=>selector==='#supervisor-settings-slot'?settings:null} as unknown as Document,
   callback=>{receive=callback;},send);
  const toggle=settings.children[0];
  receive({type:'supervisorConnectionStatus',mode:'normal',status:'connected'});
  receive({type:'supervisorSelection',sessionId:'ses_A'});
- receive({type:'turnInFlight',sessionId:'ses_old',inFlight:true});
- expect(toggle.disabled).toBe(true);
- receive({type:'supervisorSwitchState',busy:false});
+ receive({type:'turnInFlight',sessionId:'ses_A',inFlight:true});
+ receive({type:'supervisorSwitchState',busy:true});
  receive({type:'supervisorState',sessionId:'ses_A',status:'observed',view:snapshot()});
  expect(toggle.disabled).toBe(false);
  toggle.click();expect(send).toHaveBeenCalledWith({type:'setSupervisorEnabled',enabled:false});
- receive({type:'supervisorToggleResult',enabled:true,busy:true,error:'Live tasks are active'});
  expect(toggle.disabled).toBe(true);
- receive({type:'supervisorSwitchState',busy:false});
- expect(toggle.disabled).toBe(false);
- receive({type:'supervisorSwitchState',busy:true});
- receive({type:'supervisorSelection',sessionId:'ses_B'});
- expect(toggle.disabled).toBe(true);
+ receive({type:'supervisorToggleResult',enabled:false});
+ expect(toggle.disabled).toBe(false);expect(toggle.attributes.get('aria-checked')).toBe('false');
 });
-
-test('isolated snapshot locks reset on selection and lost observations, with foreign snapshots ignored', () => {
- const body=new Element(),settings=new Element();let receive!: (message:unknown)=>void;
- mountSupervisorPanel({body,createElement:()=>new Element(),querySelector:(selector:string)=>selector==='#supervisor-settings-slot'?settings:null} as unknown as Document,
-  callback=>{receive=callback;});
- const toggle=settings.children[0];
- receive({type:'supervisorToggleResult',enabled:true});
- receive({type:'supervisorSelection',sessionId:'ses_A'});
- receive({type:'supervisorState',sessionId:'ses_A',status:'observed',view:snapshot()});
- expect(toggle.disabled).toBe(true);
- receive({type:'supervisorSelection',sessionId:'ses_B'});
- expect(toggle.disabled).toBe(false);
- receive({type:'supervisorState',sessionId:'ses_A',status:'observed',view:snapshot()});
- expect(toggle.disabled).toBe(false);
- receive({type:'supervisorSelection',sessionId:'ses_A'});
- receive({type:'supervisorState',sessionId:'ses_A',status:'observed',view:snapshot()});
- receive({type:'supervisorState',sessionId:'ses_A',status:'unavailable'});
- expect(toggle.disabled).toBe(false);
-});
-
 
 test('rejected switch action explains itself and survives unrelated connection and busy heartbeats', () => {
  const body=new Element(),settings=new Element();let receive!: (message:unknown)=>void;const send=jest.fn();
@@ -427,7 +402,7 @@ test('rejected switch action explains itself and survives unrelated connection a
   callback=>{receive=callback;},send);
  const toggle=settings.children[0];
  receive({type:'supervisorConnectionStatus',mode:'normal',status:'connected'});
- toggle.click();expect(toggle.textContent).toContain('Checking service activity');
+ toggle.click();expect(toggle.textContent).toContain('Updating Supervisor');
  receive({type:'supervisorToggleResult',enabled:true,busy:true,error:'Process activity could not be verified (busy)'});
  receive({type:'supervisorSwitchState',busy:false});
  receive({type:'supervisorConnectionStatus',mode:'normal',status:'disconnected'});

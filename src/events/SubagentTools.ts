@@ -5,6 +5,7 @@ export interface SubagentToolProgress {
     name: string; input: string; status: 'pending' | 'streaming' | 'running' | 'completed' | 'error';
     settledAt?: number;
     progressText?: string;
+    progressObservedAt?: number;
     executionId?: string;
 }
 const terminal = (status: string) => status === 'completed' || status === 'error';
@@ -23,7 +24,8 @@ export function updateSubagentTools(current: readonly SubagentToolProgress[], ev
         input: typeof display === 'string' ? display.slice(0, 2048) : previous?.input || '', status: status as SubagentToolProgress['status'],
         ...(typeof input?.executionId === 'string' ? { executionId: input.executionId } : previous?.executionId ? { executionId: previous.executionId } : {}),
         ...(typeof event.toolState?.progressText === 'string' && event.toolState.progressText.trim() ?
-            { progressText: event.toolState.progressText.slice(0, 256) } : {}),
+            { progressText: event.toolState.progressText.slice(0, 256), progressObservedAt: event.toolState.progressObservedAt } :
+            previous?.progressText ? { progressText: previous.progressText, progressObservedAt: previous.progressObservedAt } : {}),
         // Dwell only for a locally observed active -> terminal transition. An
         // already-settled record first seen during replay is not a fresh tool.
         ...(terminal(status) && previous ? { settledAt: now } : {}) };
@@ -33,4 +35,14 @@ export function updateSubagentTools(current: readonly SubagentToolProgress[], ev
     let settled = 0;
     const omitted = result.filter(item => terminal(item.status)).length - 32;
     return result.filter(item => !terminal(item.status) || ++settled > omitted);
+}
+
+
+/** Live tool metadata owns its sample clock. A panel outage cannot replace fresh SSE facts. */
+export function subagentProcessProgress(tool: SubagentToolProgress, panel: { text: string; observedAt: number } | undefined, now = Date.now()): SubagentToolProgress {
+    if (tool.status !== 'running' || !tool.executionId) return tool;
+    const fresh = (at: number | undefined) => typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= now && now - at <= 5000;
+    if (tool.progressText && fresh(tool.progressObservedAt)) return tool;
+    if (panel && fresh(panel.observedAt)) return { ...tool, progressText: panel.text, progressObservedAt: panel.observedAt };
+    return { ...tool, progressText: 'Observation unavailable', progressObservedAt: 0 };
 }

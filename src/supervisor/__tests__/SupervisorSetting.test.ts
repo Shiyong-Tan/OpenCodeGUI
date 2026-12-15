@@ -62,10 +62,11 @@ test('saved activation pending survives reload intent and can still be disabled'
     expect(enabled).toBe(false);
 });
 
-test('active or unverified task activity blocks both switch directions before any setting mutation', async () => {
-    const activate = jest.fn(); const guard = jest.fn(async () => { throw new Error('Tasks are active'); });
-    for (const value of [true, false]) await updateSupervisorSetting(value, webview, activate, guard);
-    expect(update).not.toHaveBeenCalled(); expect(activate).not.toHaveBeenCalled();
-    expect(postMessage).toHaveBeenLastCalledWith({ type: 'supervisorToggleResult', enabled: false, busy: true, error: 'Tasks are active' });
-    expect(vscode.window.showErrorMessage).toHaveBeenCalledWith('Tasks are active');
+test('display preference switches immediately; enabling delegates activation once and disabling never activates', async () => {
+    const activate = jest.fn(async () => undefined);
+    await updateSupervisorSetting(true, webview, activate);
+    expect(enabled).toBe(true); expect(activate).toHaveBeenCalledTimes(1);
+    await updateSupervisorSetting(false, webview, activate);
+    expect(enabled).toBe(false); expect(activate).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenLastCalledWith({type:'supervisorToggleResult',enabled:false});
 });

@@ -1,3 +1,4 @@
+import { subagentProcessProgress } from './events/SubagentTools';
 import { revertedSegmentMembers } from './undo/UndoSegmentPersistence';
 import { parseBackgroundRound } from './background/BackgroundProtocol';
 import { collectedPromptRecord, backgroundSettlementVersion } from './changes/PromptSettlementReceipt';
@@ -609,11 +610,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             latestFullText: entry.latestFullText || entry.latestText || '',
             latestTool: entry.latestTool || '',
             latestToolInput: entry.latestToolInput || '',
-            tools: entry.tools?.map(tool => {
-                if (tool.status !== 'running' || !tool.executionId) return tool;
-                const summary = this.supervisorPanel?.processMetrics(entry.parentSessionId, entry.taskId, tool.executionId);
-                return { ...tool, progressText: summary || 'Observation unavailable' };
-            }),
+            tools: entry.tools?.map(tool => subagentProcessProgress(tool, tool.executionId
+                ? this.supervisorPanel?.processMetricSample(entry.parentSessionId, entry.taskId, tool.executionId) : undefined)),
             state: entry.state || (entry.isDone ? 'done' : 'running'),
             isDone: (entry.state || (entry.isDone ? 'done' : 'running')) === 'done'
             };
@@ -4821,7 +4819,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         if (this.client.isSupervisorExperiment() || this.client.hasSupervisorSupport?.()) {
             this.supervisorPanel = new SupervisorPanelController({
                 selection: () => ({ sessionId: this.currentSessionId, epoch: this.sessionSelectionEpoch }),
-                read: sessionId => this.client.readSupervisorState(sessionId),
+                read: sessionId => this.client.readSupervisorProcessState(sessionId),
                 publish: message => { void this._view?.webview.postMessage(message); },
                 refreshTools: () => {
                     if ([...this.subagentProgressBySession.values()].some(entry => entry.tools?.some(tool => tool.status === 'running' && tool.executionId)))
@@ -5044,10 +5042,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             reviewDisplayedChildCards: (scope, ids) => this.client.reviewDisplayedChildCards(scope, ids),
             respondReviewedQuestion: input => this.client.respondReviewedQuestion(input),
             enableSupervisor: () => this.client.enableSupervisor(),
-            assertSupervisorSwitchIdle: async () => {
-                if (this.turnCommandOwnerBySession.size) throw new Error('Supervisor settings are locked while tasks are running.');
-                await this.client.assertSupervisorSwitchIdle();
-            },
             getLiveWebview: (fallback) => this._view?.webview || fallback,
             log: (message) => this.uiDebugChannel.appendLine(message),
             applyModelSelection: (value, webview) => this.applyUtilityModelSelection(value, webview),

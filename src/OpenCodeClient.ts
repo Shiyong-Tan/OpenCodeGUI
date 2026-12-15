@@ -1,3 +1,4 @@
+import { goalProcessMetrics } from './goal/GoalProcessMetrics';
 import { supervisorSwitchBlocked } from './supervisor/SwitchActivity';
 import { collectReportedTaskFiles } from './changes/ReportedTaskFiles';
 import { filterWorkspaceGitFiles } from './changes/GitIgnoreFilter';
@@ -317,7 +318,7 @@ export type ChatEvent = {
     isStatusUpdate?: boolean;
     todos?: Array<{content: string; status: string; priority: string}>;
     tool?: string;
-    toolState?: { status?: string; input?: any; output?: any; progressText?: string };
+    toolState?: { status?: string; input?: any; output?: any; progressText?: string; progressObservedAt?: number };
     mode?: string;
     agent?: string;
     modelID?: string;
@@ -1208,6 +1209,13 @@ export class OpenCodeClient {
         if (this.supervisorReadDiagnostics.size >= 128) this.supervisorReadDiagnostics.clear();
         this.supervisorReadDiagnostics.set(sessionId, key);
         this.logUiDebug(`EXT: supervisor.observation | sessionId=${sessionId} | result=${result} | connection=${state} | stage=${stage} | reason=${reason} | elapsedMs=${Date.now() - started}`);
+    }
+    /** Authenticated process facts do not depend on chat-message attribution. */
+    public async readSupervisorProcessState(sessionId: string) {
+        const started = Date.now();
+        const result = await (this.supervisorIntegration?.read(sessionId) ?? { status: 'unavailable' as const, reason: 'read_failed' as const });
+        this.reportSupervisorRead(sessionId, result.status, result.status === 'observed' ? 'none' : result.reason, started);
+        return result;
     }
     public async readSupervisorState(sessionId: string) {
         const started = Date.now();
@@ -5393,24 +5401,30 @@ export class OpenCodeClient {
         };
         const operation = (async () => {
             if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace before installing Supervisor.');
-            await this.assertSupervisorSwitchIdle();
             // A cold/stopped service has no binding. Discover it before editing; never
             // let undefined silently select the legacy install format after an upgrade.
             await this.ensureServer();
             checkWorkspace();
-            await this.assertSupervisorSwitchIdle();
             const binding = this.protocolBinding;
             if (!binding?.isCurrent()) throw new Error('OpenCode protocol could not be verified. Supervisor configuration was not changed.');
             const changed = await configureSupervisor(workspace, undefined, binding.identity.family);
             checkWorkspace();
-            if (!changed && this.getSupervisorStatus() === 'connected') return;
+            if (!changed) {
+                if (this.getSupervisorStatus() === 'connected') return;
+                this.setNormalSupervisorEnabled(true);
+                await this.readSupervisorProcessState(this.currentSessionId || 'ses_supervisor_setup');
+                checkWorkspace();
+                if (this.getSupervisorStatus() === 'connected') return;
+            }
+            await this.assertSupervisorSwitchIdle();
+            checkWorkspace();
             this.setNormalSupervisorEnabled(true);
             const confirm = async () => false; // Switch activation never interrupts active work.
             await activateSupervisorService(process.platform, {
                 ensure: () => this.ensureServer(), operate: action => this.operateService(action, confirm), checkWorkspace,
             });
             for (let attempt = 0; attempt < 12; attempt++) {
-                await this.readSupervisorState('ses_supervisor_setup');
+                await this.readSupervisorProcessState('ses_supervisor_setup');
                 checkWorkspace();
                 if (this.getSupervisorStatus() === 'connected') return;
                 await new Promise(resolve => setTimeout(resolve, 500));
@@ -5816,7 +5830,13 @@ export class OpenCodeClient {
         if (result.goal.status === 'complete' && replyScope?.goalId !== result.goal.id) return result;
         let runtime: GoalRuntime | undefined, reply: GoalSnapshot['reply'], replyError: string | undefined;
         if (result.goal.status !== 'complete') {
-            try { runtime = await readGoalRuntime(binding.native, sessionId, result.goal.id); }
+            try {
+                runtime = await readGoalRuntime(binding.native, sessionId, result.goal.id);
+                if (runtime.children.some(child => child.tools.some(tool => tool.name === 'supervisor_process_wait' && tool.status === 'running' && tool.executionId))) {
+                    const observed = await this.readSupervisorProcessState(sessionId).catch(() => undefined);
+                    runtime = goalProcessMetrics(runtime, sessionId, observed?.status === 'observed' ? observed.view : undefined);
+                }
+            }
             catch { runtime = { goalId: result.goal.id, observedAt: Date.now(), available: false, parentRunning: false, children: [] }; }
         }
         if (replyScope?.goalId === result.goal.id) {

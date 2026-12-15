@@ -25,7 +25,6 @@ export interface UtilityCommandHost {
     refreshQuestionRequests?(scope: string): Promise<PermissionSnapshot>;
     respondReviewedQuestion?(input: Parameters<import('../../permissions/PermissionReviewService').PermissionReviewService['respond']>[0]): Promise<void>;
     enableSupervisor?(): Promise<void>;
-    assertSupervisorSwitchIdle?(): Promise<void>;
     getLiveWebview(fallback: vscode.Webview): vscode.Webview;
     log(message: string): void;
     applyModelSelection(value: unknown, webview: vscode.Webview): Promise<void>;
@@ -195,13 +194,7 @@ export class UtilityCommandController {
                 await this.host.applyVariantSelection(data.value);
                 return true;
             case 'setSupervisorEnabled':
-                await updateSupervisorSetting(data.enabled, activeWebview, this.host.enableSupervisor, async () => {
-                    try { await this.host.assertSupervisorSwitchIdle?.(); }
-                    catch (error) {
-                        this.host.log?.(`EXT: supervisor.switch.rejected | reason=${error instanceof Error ? error.message : 'activity_unverified'}`);
-                        throw error;
-                    }
-                });
+                await updateSupervisorSetting(data.enabled, activeWebview, this.host.enableSupervisor);
                 return true;
             case 'refreshModels':
                 await this.host.refreshModels(activeWebview);

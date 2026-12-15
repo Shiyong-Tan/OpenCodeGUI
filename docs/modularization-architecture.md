@@ -1241,13 +1241,12 @@ local DOM patches and full renders use the same predicate. Hidden/completed roun
 reject stale pulses, and inactive-session updates cannot patch the visible session.
 The explicit prompt-scoped flag preserves the original V1 compatibility path.
 
-Supervisor settings use local foreground/setup ownership only as an immediate normal-mode
-UI lock. Cached task cards and missed turn events cannot permanently disable the switch;
-a click still passes the host's fresh service-wide activity, approvals and process guard.
-For native services, ledger task phase is diagnostic history, while native active sessions
-own runtime activity. Tracked processes (including uncertain launches) still prevent restart.
-The guard rechecks service activity after reading process evidence. Isolated experimental
-panels retain their snapshot lock, dropping it on selection/observation invalidation.
+Supervisor settings are a display preference, independent of task activity. Disabling
+stops GUI monitoring immediately without stopping processes or waiting for idle. Enabling
+prepares configuration and reuses an already connected plugin directly; only an actual
+service activation passes the single existing live idle/process guard. No task-card,
+foreground or stale observation lock prevents clicking the preference switch. The
+existing service owner still verifies activity and ownership before restarting a service.
 
 Supervisor switch admission reads the authenticated raw process projection directly,
 independently of message-attribution fences or title hydration. Same-session concurrent
@@ -1255,3 +1254,15 @@ snapshot reads coalesce within SupervisorReader's existing deadline and capacity
 callers receive separate projections. A rejected switch action returns its original flag,
 shows its reason in the settings row and VS Code notification, and retains that explanation
 across unrelated heartbeat updates until another action acknowledgement or retry.
+
+Process telemetry is independent of chat-message attribution. The panel reads raw
+authenticated Supervisor observations, while each subagent tool retains its native
+progress timestamp and exact call/execution identity. A panel outage cannot overwrite
+a fresh native tool sample. Panel fallback samples retain their actual observation
+age; neither polling nor repaint renews a sample timestamp. Expired and future-dated
+samples never display live CPU numbers.
+
+Goal runtime cards use that same process telemetry projection. Only running wait tools
+with proven child/message/call/execution IDs join a scoped raw Supervisor snapshot;
+missing panel data retains fresh native progress, and stale metrics expire. This is
+a display enrichment, with no Goal, task, message or process lifecycle transitions.

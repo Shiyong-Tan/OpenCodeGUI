@@ -28,11 +28,16 @@ export class SupervisorPanelController {
         const status = this.host.connectionStatus?.();
         if (status) this.host.publish({ type: 'supervisorConnectionStatus', mode: 'normal', status });
     }
-    processMetrics(parent: string, child: string, executionId: string): string | undefined {
+    processMetricSample(parent: string, child: string, executionId: string): { text: string; observedAt: number } | undefined {
         const selected = this.host.selection(), observation = this.observation;
         if (!this.enabled || this.disposed || !observation || selected.sessionId !== parent || selected.epoch !== observation.epoch ||
             (this.host.connectionStatus && this.host.connectionStatus() !== 'connected')) return undefined;
-        return processWaitMetrics(observation.view, parent, child, executionId, Date.now() - observation.receivedAt);
+        const text = processWaitMetrics(observation.view, parent, child, executionId, Date.now() - observation.receivedAt);
+        const age = observation.view.executions.find(e => e.executionId === executionId && e.childSessionId === child)?.lastObservationAgeMs;
+        return text && typeof age === 'number' ? { text, observedAt: observation.receivedAt - age } : undefined;
+    }
+    processMetrics(parent: string, child: string, executionId: string): string | undefined {
+        return this.processMetricSample(parent, child, executionId)?.text;
     }
     setEnabled(enabled: boolean): void {
         if (this.disposed) return;

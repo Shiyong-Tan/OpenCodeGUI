@@ -1,3 +1,5 @@
+import { goalProcessMetrics } from '../../goal/GoalProcessMetrics';
+import type { GoalRuntime } from '../../goal/GoalProtocol';
 import { parseSupervisorView } from '../protocol';
 import { processWaitMetrics } from '../ProcessMetrics';
 import { SupervisorPanelController } from '../SupervisorPanelController';
@@ -43,4 +45,31 @@ test('panel-owned metrics refresh without tool events, and fail closed on select
         result={status:'unavailable',reason:'read_failed'}; await panel.tick(); expect(summary()).toBeUndefined();
         result={status:'observed',view:snapshot()}; await panel.tick(); panel.setEnabled(false); expect(summary()).toBeUndefined();
     } finally {panel.dispose();jest.useRealTimers();}
+});
+
+
+test('panel fallback reports the sample time rather than renewing it when projected', async () => {
+ jest.useFakeTimers();jest.setSystemTime(10000);
+ const view=snapshot();view.executions[0].lastObservationAgeMs=2000;
+ const panel=new SupervisorPanelController({selection:()=>({sessionId:'ses_parent',epoch:1}),publish:jest.fn(),read:async()=>({status:'observed',view})},60000);
+ try{await panel.tick();expect(panel.processMetricSample('ses_parent','ses_child','exec_A')?.observedAt).toBe(8000);
+ jest.setSystemTime(12000);expect(panel.processMetricSample('ses_parent','ses_child','exec_A')?.observedAt).toBe(8000);
+ expect(panel.processMetricSample('ses_other','ses_child','exec_A')).toBeUndefined();
+ }finally{panel.dispose();jest.useRealTimers();}
+});
+
+
+test('Goal background waits receive scoped panel fallback while preserving fresh native metrics and terminal facts', () => {
+ const now=10000, view=snapshot();view.observedAt=new Date(now).toISOString();
+ const runtime:GoalRuntime={goalId:'goal_A',observedAt:now,available:true,parentRunning:false,children:[{sessionId:'ses_child',title:'child',tools:[{
+  name:'supervisor_process_wait',status:'running',sessionId:'ses_child',assistantMessageId:'msg_child',callId:'call_wait',executionId:'exec_A',progressText:'Observation unavailable',progressObservedAt:0}]}]};
+ const tool=(v:GoalRuntime)=>v.children[0].tools[0];
+ expect(tool(goalProcessMetrics(runtime,'ses_parent',view,now)).progressText).toContain('CPU 95.0%');
+ expect(tool(runtime).progressObservedAt).toBe(0);
+ expect(tool(goalProcessMetrics(runtime,'ses_other',view,now)).progressText).toBe('Observation unavailable');
+ tool(runtime).progressText='CPU 75.0%';tool(runtime).progressObservedAt=9000;
+ expect(tool(goalProcessMetrics(runtime,'ses_parent',undefined,now)).progressText).toBe('CPU 75.0%');
+ expect(tool(goalProcessMetrics(runtime,'ses_parent',undefined,15001)).progressText).toBe('Observation unavailable');
+ tool(runtime).status='completed';
+ expect(tool(goalProcessMetrics(runtime,'ses_parent',view,now))).toBe(tool(runtime));
 });

@@ -2,7 +2,6 @@ import { parseSupervisorView, type SupervisorView } from '../../src/supervisor/p
 import { SupervisorCards, visibleSupervisorTasks } from './cards';
 import { supervisorStyles } from './styles';
 import { mountSupervisorSwitch } from './switch';
-import { supervisorSwitchBlocked } from '../../src/supervisor/SwitchActivity';
 export { supervisorLines } from './diagnostics';
 
 export function supervisorTone(view?: SupervisorView): 'healthy' | 'attention' | 'error' | 'unknown' {
@@ -42,10 +41,6 @@ export function mountSupervisorPanel(document: Document, receive: (handler: (val
     }
     const cards = new SupervisorCards(document, body); cards.reset();
     const updateSwitch = mountSupervisorSwitch(document, send);
-    const busySessions = new Set<string>();
-    let supervisedBusy = false;
-    let hostBusy: boolean | undefined;
-    const refreshSwitchLock = () => updateSwitch?.setBusy((hostBusy ?? busySessions.size > 0) || (!normal && supervisedBusy));
     const showEnabled = (enabled: boolean, error?: string, acknowledged = false) => {
         updateSwitch?.(enabled, error, acknowledged); button.hidden = !enabled;
         if (!enabled) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); }
@@ -67,8 +62,6 @@ export function mountSupervisorPanel(document: Document, receive: (handler: (val
         // A duplicate heartbeat is not a reconnect and must not invalidate task evidence.
         if (normal && status === lastStatus && !selectionChanged) return;
         normal = true; lastStatus = status;
-        // Normal-mode clicks use the host's fresh service/process guard, not this cached view.
-        supervisedBusy = false; refreshSwitchLock();
         showEnabled(status !== 'disabled');
         button.textContent = 'Supervisor · ' + connectionStates[status];
         setIndicator('unknown', connectionStates[status] + (status === 'connected' ? ' - Waiting for observations' : ''));
@@ -83,22 +76,13 @@ export function mountSupervisorPanel(document: Document, receive: (handler: (val
     connectionStatus(document.querySelector('script[data-supervisor-status]')?.getAttribute('data-supervisor-status'));
     const select = (id: string | null) => {
         if (sessionId === id) return;
-        supervisedBusy = false; refreshSwitchLock();
         sessionId = id; current = undefined; previous = undefined; setIndicator('unknown', 'Waiting for observations'); cards.reset(); panel.scrollTop = 0;
         if (normal) connectionStatus(lastStatus, true);
     };
     receive(value => {
         if (!value || typeof value !== 'object') return;
         const message = value as Record<string, unknown>;
-        if (message.type === 'supervisorSwitchState' && typeof message.busy === 'boolean') {
-            hostBusy = message.busy; refreshSwitchLock(); return;
-        }
-        if (message.type === 'turnInFlight' && typeof message.sessionId === 'string') {
-            if (message.inFlight === true) busySessions.add(message.sessionId); else busySessions.delete(message.sessionId);
-            refreshSwitchLock();
-        }
         if (message.type === 'supervisorToggleResult' && typeof message.enabled === 'boolean') {
-            if (message.busy === true) updateSwitch?.setBusy(true);
             showEnabled(message.enabled, typeof message.error === 'string' ? message.error : undefined, true); return;
         }
         if (message.type === 'supervisorConnectionStatus' && message.mode === 'normal') { connectionStatus(message.status); return; }
@@ -106,7 +90,7 @@ export function mountSupervisorPanel(document: Document, receive: (handler: (val
             select(typeof message.sessionId === 'string' ? message.sessionId : null); return;
         }
         if (message.type !== 'supervisorState' || message.sessionId !== sessionId) return;
-        if (message.status !== 'observed') { supervisedBusy = false; refreshSwitchLock(); setIndicator('unknown', 'Observation unavailable'); cards.render(current, previous, true); return; }
+        if (message.status !== 'observed') { setIndicator('unknown', 'Observation unavailable'); cards.render(current, previous, true); return; }
         try {
             const next = parseSupervisorView(message.view);
             if (next.parentSessionId !== sessionId) return;
@@ -116,11 +100,9 @@ export function mountSupervisorPanel(document: Document, receive: (handler: (val
                 cards.render(current, previous, true, 'Instance changed; reload the isolated window'); return;
             }
             current = next;
-            supervisedBusy = supervisorSwitchBlocked(next);
-            refreshSwitchLock();
             const tone = normal && lastStatus !== 'connected' ? 'unknown' : supervisorTone(next);
             setIndicator(tone, { healthy: visibleSupervisorTasks(next).length ? 'Tasks healthy' : 'No active tasks', attention: 'Needs attention', error: 'Task failed', unknown: 'Observation unavailable' }[tone]);
             cards.render(next, previous, normal && lastStatus !== 'connected');
-        } catch { supervisedBusy = false; refreshSwitchLock(); setIndicator('unknown', 'Observation unavailable'); cards.render(current, previous, true, 'Supervisor protocol unavailable; current state unknown'); }
+        } catch { setIndicator('unknown', 'Observation unavailable'); cards.render(current, previous, true, 'Supervisor protocol unavailable; current state unknown'); }
     });
 }
