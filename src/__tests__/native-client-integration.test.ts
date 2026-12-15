@@ -722,3 +722,17 @@ test.each(['complete','missing-input','superseded','pending','queued','multiple'
     expect(client.resolveTurnFinal).toHaveBeenCalledTimes(mode==='complete'||mode==='multiple'?1:0);
     expect(client.handleClassifiedServerEvent.mock.calls.some(([,p]:any[])=>['msg_old','msg_foreign'].includes(p.info.id))).toBe(false);
 });
+
+test.each(['owned','foreign','empty'])('a background success can trigger proof-only reconciliation of an interleaved foreground reply: %s',async kind=>{
+    const {client,native}=harness();
+    client.turnStateBySession.set('ses_A',{turnMessageIds:new Set(),assistantMessageIds:new Set()});
+    client.currentTurnUserMsgIdBySession.set('ses_A','msg_foreground');
+    (native as any).projection=async()=>({outcome:'succeeded',active:false,messages:kind==='empty'?[]:[
+        {info:{role:'assistant',id:'msg_final',parentID:kind==='owned'?'msg_foreground':'msg_background',finish:'stop'},parts:[]}
+    ]});
+    client.handleClassifiedServerEvent=jest.fn();client.markTurnFinal=jest.fn();client.resolveTurnFinal=jest.fn();
+    client.backgroundRouter.accepts=async()=>false;
+    expect(await client.routeNativeEvent({sessionId:'ses_A',type:'session.execution.succeeded'})).toBe(false);
+    expect(client.resolveTurnFinal).toHaveBeenCalledTimes(kind==='owned'?1:0);
+    expect(client.turnStateBySession.get('ses_A').terminalError).toBeUndefined();
+});

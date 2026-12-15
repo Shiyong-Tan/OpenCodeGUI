@@ -325,11 +325,11 @@ test('restore cannot report success after checkout failure or a failed content v
     const repo = { workTree: process.cwd(), gitDir: 'unused', indexFile: 'unused', repoId: 'fixture' };
     const runner = jest.spyOn(gitRunner, 'runGit');
     try {
-        runner.mockResolvedValueOnce({ code: 0, stdout: '', stderr: '' })
+        runner.mockResolvedValueOnce({ code: 0, stdout: '100644 blob hash\ta.txt\0', stderr: '' })
             .mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'checkout rejected' });
         await expect(engine.applyCheckoutToCommit(repo, 'commit', ['a.txt'])).rejects.toThrow('Restore checkout failed');
         expect(runner.mock.calls[1][1]).toEqual(['checkout', 'commit']);
-        runner.mockResolvedValueOnce({ code: 0, stdout: '', stderr: '' })
+        runner.mockResolvedValueOnce({ code: 0, stdout: '100644 blob hash\ta.txt\0', stderr: '' })
             .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '' });
         engine.ensureWorkspaceMatchesCommit = jest.fn().mockResolvedValue([{ path: 'a.txt' }]);
         await expect(engine.applyCheckoutToCommit(repo, 'commit', ['a.txt'])).rejects.toThrow('Restore verification failed');
@@ -341,7 +341,7 @@ test('workspace verification fails closed when Git cannot compare the file', asy
     const engine = new GitUndoEngine(process.cwd(), () => undefined) as any;
     const runner = jest.spyOn(gitRunner, 'runGit');
     try {
-        runner.mockResolvedValueOnce({ code: 0, stdout: '', stderr: '' })
+        runner.mockResolvedValueOnce({ code: 0, stdout: '100644 blob hash\ta.txt\0', stderr: '' })
             .mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'comparison unavailable' });
         await expect(engine.ensureWorkspaceMatchesCommit({ workTree: process.cwd() }, 'commit', ['a.txt']))
             .rejects.toThrow('Workspace verification failed');

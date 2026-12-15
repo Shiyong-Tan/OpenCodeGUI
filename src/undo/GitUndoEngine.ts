@@ -460,7 +460,9 @@ export class GitUndoEngine {
             await stage(['read-tree','HEAD']);
             for (const item of normalizedChanges) {
                 if (item.type === 'delete') {
-                    await stage(['rm','--ignore-unmatch'],[item.path]);
+                    // A delayed deletion receipt must never unlink a recreated file.
+                    if (fs.existsSync(path.join(repo.workTree,item.path))) throw Error('Stale deletion receipt: '+item.path);
+                    await stage(['rm','--cached','--ignore-unmatch'],[item.path]);
                 } else if (item.type === 'rename') {
                     await stage(['add','-A'],[item.oldPath,item.newPath]);
                 } else if (item.type === 'create' || item.type === 'update') {
@@ -473,6 +475,13 @@ export class GitUndoEngine {
             const staged = await runGit(repo, ['diff', '--cached', '--name-only', '--no-renames', '-z']);
             if(staged.code!==0)throw Error(`Git staged diff failed: ${staged.stderr}`);
             const stagedList = staged.stdout;
+            if (reportBinding) {
+                const key = (file:string) => process.platform === 'win32' ? file.toLowerCase() : file;
+                const allowed = new Set(touchedFiles.map(key));
+                if (stagedList.split('\0').some(file => file && !allowed.has(key(file)))) {
+                    throw Error('Checkpoint contains files outside the reported file list.');
+                }
+            }
             if (!stagedList && !reportBinding) {
                 this.logger(`commit.noop | reason=empty-staged sessionId=${sessionId}`);
                 return { touchedFiles };
@@ -486,6 +495,7 @@ export class GitUndoEngine {
             }
             const head = await runGit(repo, ['rev-parse', 'HEAD']);
             const commitHash = head.stdout.trim();
+            if (head.code !== 0 || !commitHash) throw Error('Committed checkpoint identity unavailable');
             const entry: SessionEntry = {
                 turnKey,
                 tmpKey,
@@ -851,7 +861,7 @@ export class GitUndoEngine {
     private getOrderedCommitsForMessages(
         map: { msgToCommit: Record<string, string>; entries: SessionEntry[] },
         messageIds: string[],
-        fallbackCommit: string
+        fallbackCommit?: string
     ): string[] {
         const uniqueMsgIds = Array.isArray(messageIds)
             ? Array.from(new Set(messageIds.filter((id) => typeof id === 'string' && id.startsWith('msg_'))))
@@ -861,7 +871,7 @@ export class GitUndoEngine {
             .filter((id): id is string => typeof id === 'string' && id.length > 0);
         for(const entry of map.entries)if(entry.promptOwned&&entry.turnKey&&uniqueMsgIds.includes(entry.turnKey))commits.push(entry.commitHash);
         if (!commits.length) {
-            return [fallbackCommit];
+            return fallbackCommit ? [fallbackCommit] : [];
         }
         const commitOrder = new Map<string, number>();
         for (let i = 0; i < map.entries.length; i++) {
@@ -884,16 +894,15 @@ export class GitUndoEngine {
     }
 
     private async getCommitParent(repo: GitRepoRef, commitHash: string): Promise<string | null> {
-        const result = await runGit(repo, ['rev-parse', `${commitHash}^`]);
-        if (result.code !== 0) {
-            return null;
-        }
-        const parent = result.stdout.trim();
+        const result = await runGit(repo, ['rev-list', '--parents', '-n', '1', commitHash]);
+        const [head, parent] = result.stdout.trim().split(/\s+/);
+        if (result.code !== 0 || !head || head !== commitHash) throw Error('Git checkpoint ancestry unavailable');
         return parent || null;
     }
 
     private async computeFileSet(repo: GitRepoRef, targetCommit: string, headCommit: string, touchedUnion: string[]): Promise<string[]> {
         const diffResult = await runGit(repo, ['diff', '--name-only', '--no-renames', '-z', `${targetCommit}..${headCommit}`]);
+        if (diffResult.code !== 0) throw Error('Undo checkpoint comparison failed');
         const diffPaths = diffResult.stdout
             .split(/\0|\r?\n/)
             .map((line) => line.trim())
@@ -903,10 +912,35 @@ export class GitUndoEngine {
         return fileSet;
     }
 
+    /** A missing tree or a failed read must never authorize deleting a file. */
+    private async checkpointFiles(repo: GitRepoRef, commit: string, files: string[]): Promise<Set<string>> {
+        for (const file of files) {
+            if (normalizeRepoPath(repo.workTree, file) !== file) throw Error('Invalid checkpoint path: ' + file);
+            let dir = repo.workTree;
+            for (const part of file.split('/').slice(0,-1)) {
+                dir = path.join(dir, part);
+                const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+                if (stat && !stat.isDirectory()) throw Error('Invalid checkpoint directory: ' + dir);
+            }
+        }
+        const result = await runGit(repo, ['ls-tree','-z',commit], {paths:files});
+        if (result.code !== 0) throw Error('Git checkpoint unavailable: ' + commit);
+        const requested = new Set(files), present = new Set<string>();
+        for (const entry of result.stdout.split('\0').filter(Boolean)) {
+            const split = entry.indexOf('\t'), file = entry.slice(split + 1);
+            if (!/^100(644|755) blob /.test(entry) || split < 0 || !requested.has(file)) {
+                throw Error('Unexpected checkpoint entry: ' + file);
+            }
+            present.add(file);
+        }
+        return present;
+    }
+
     private async ensureWorkspaceMatchesCommit(repo: GitRepoRef, commit: string, fileSet: string[], includeDiff = false): Promise<ConflictInfo[]> {
         const conflicts: ConflictInfo[] = [];
+        const present = await this.checkpointFiles(repo, commit, fileSet);
         for (const filePath of fileSet) {
-            const existsInCommit = (await runGit(repo, ['cat-file', '-e', `${commit}:${filePath}`])).code === 0;
+            const existsInCommit = present.has(filePath);
             const absPath = path.join(repo.workTree, filePath);
             const existsInWorkspace = fs.existsSync(absPath);
             if (!existsInCommit && existsInWorkspace) {
@@ -932,8 +966,9 @@ export class GitUndoEngine {
     private async applyCheckoutToCommit(repo: GitRepoRef, commit: string, fileSet: string[]): Promise<{ deleted: string[]; checkedOut: string[] }> {
         const deleted: string[] = [];
         const checkedOut: string[] = [];
+        const present = await this.checkpointFiles(repo, commit, fileSet);
         for (const filePath of fileSet) {
-            const existsInCommit = (await runGit(repo, ['cat-file', '-e', `${commit}:${filePath}`])).code === 0;
+            const existsInCommit = present.has(filePath);
             if (existsInCommit) {
                 // runGit owns the path separator when paths are supplied.
                 const checkout = await runGit(repo, ['checkout', commit], { paths: [filePath] });
@@ -941,7 +976,8 @@ export class GitUndoEngine {
                 checkedOut.push(filePath);
                 continue;
             }
-            await runGit(repo, ['rm', '-f', '--ignore-unmatch'], { paths: [filePath] });
+            const removal = await runGit(repo, ['rm', '-f', '--ignore-unmatch'], { paths: [filePath] });
+            if (removal.code !== 0) throw Error('Restore removal failed for '+filePath);
             const absPath = path.join(repo.workTree, filePath);
             if (fs.existsSync(absPath)) {
                 try {
@@ -969,9 +1005,10 @@ export class GitUndoEngine {
         const touchedFiles: string[] = [];
         const forceOverride = options?.forceOverride === true;
 
+        const present = await this.checkpointFiles(repo, targetCommit, fileSet);
         for (const filePath of fileSet) {
             const absPath = path.join(repo.workTree, filePath);
-            const existsInTarget = (await runGit(repo, ['cat-file', '-e', `${targetCommit}:${filePath}`])).code === 0;
+            const existsInTarget = present.has(filePath);
             const localExists = fs.existsSync(absPath);
             const tracked = (await runGit(repo, ['ls-files', '--error-unmatch'], { paths: [filePath] })).code === 0;
             const untrackedConflict = localExists && !tracked;
@@ -1002,14 +1039,14 @@ export class GitUndoEngine {
                     conflicts.push({ path: filePath, expectedExists: false, currentExists: localExists });
                 } else {
                     const rmResult = await runGit(repo, ['rm', '-f', '--ignore-unmatch'], { paths: [filePath] });
-                    if (fs.existsSync(absPath)) {
+                    if (rmResult.code === 0 && fs.existsSync(absPath)) {
                         try {
                             await fs.promises.unlink(absPath);
                         } catch {
                             // ignore
                         }
                     }
-                    if (rmResult.code === 0 || !fs.existsSync(absPath)) {
+                    if (rmResult.code === 0 && !fs.existsSync(absPath)) {
                         action = 'delete';
                         touchedFiles.push(filePath);
                     } else {
@@ -1244,11 +1281,12 @@ export class GitUndoEngine {
         const ownedEntries = map.entries.filter(e => e.promptOwned && commits.includes(e.commitHash));
         const scoped = commits.length > 0 && commits.every(commit => ownedEntries.some(e => e.commitHash === commit)) &&
             files.every(file => ownedEntries.some(e => e.touchedFiles.includes(file)));
-        if (scoped && ownedEntries.every(e => e.undoPolicy === 'reported-sequential')) return [];
+        const reported = scoped && ownedEntries.every(e => e.undoPolicy === 'reported-sequential');
         const belongs = (id: string) => commits.includes(map.msgToCommit[id]) ||
             map.entries.some(e => commits.includes(e.commitHash) && (e.turnKey === id || e.assistantMsgId === id));
         const pending = map.pendingPromptChanges?.some(id => !scoped || belongs(id));
         const unknown = map.uncheckpointedPromptChanges?.some(id => (!scoped || belongs(id)) && !map.blockedUndo?.[id]?.length);
+        if (reported && !pending && !map.uncheckpointedPromptChanges?.some(belongs)) return [];
         const shared = new Set(Object.values(map.blockedUndo || {}).flat());
         return files.filter(file => pending || unknown || shared.has(file)).map(path => ({
             path, diffText: 'Prompt file ownership is pending or shared; independent restore is unavailable.'
@@ -1292,20 +1330,9 @@ export class GitUndoEngine {
         const repo = await this.repoManager.resolveRepo(sessionId, msgId);
         return this.lockManager.withRepoLock(repo, this.logger, async () => {
             const map = await this.mapStore.loadSessionMap(sessionId, repo.repoId);
-            const uniqueMsgIds = Array.isArray(messageIds)
-                ? Array.from(new Set(messageIds.filter((id) => typeof id === 'string' && id.startsWith('msg_'))))
-                : [];
-            const commits = uniqueMsgIds
-                .map((id) => map.msgToCommit[id])
-                .filter((id): id is string => typeof id === 'string' && id.length > 0);
-            const commitOrder = new Map<string, number>();
-            for (let i = 0; i < map.entries.length; i++) {
-                const entry = map.entries[i];
-                commitOrder.set(entry.commitHash, i);
-            }
-            const orderedCommits = commits.length
-                ? Array.from(new Set(commits)).sort((a, b) => (commitOrder.get(a) ?? Number.MAX_SAFE_INTEGER) - (commitOrder.get(b) ?? Number.MAX_SAFE_INTEGER))
-                : [];
+            // Undo and Restore must see the same history, including earlier
+            // commits when an append advances the root's latest binding.
+            const orderedCommits = this.getOrderedCommitsForMessages(map, messageIds);
             let restoreCommit = orderedCommits.length ? orderedCommits[orderedCommits.length - 1] : map.msgToCommit[msgId];
             let effectiveMsgId = msgId;
             if (!restoreCommit) {
@@ -1341,7 +1368,7 @@ export class GitUndoEngine {
             const effectiveOrderedCommits = orderedCommits.length ? orderedCommits : [restoreCommit];
             this.logger(
                 `restore.trace | sessionId=${sessionId} inputMsgId=${msgId} effectiveMsgId=${effectiveMsgId} ` +
-                `messageCount=${uniqueMsgIds.length} orderedCommits=${effectiveOrderedCommits.join(',')} chosenRestoreCommit=${restoreCommit}`
+                `messageCount=${new Set(messageIds).size} orderedCommits=${effectiveOrderedCommits.join(',')} chosenRestoreCommit=${restoreCommit}`
             );
 
             const firstCommit = effectiveOrderedCommits[0];
@@ -1354,6 +1381,7 @@ export class GitUndoEngine {
                 const parentCommit = await this.getCommitParent(repo, commitHash);
                 if (parentCommit) {
                     const diffResult = await runGit(repo, ['diff', '--name-only', '--no-renames', '-z', `${parentCommit}..${commitHash}`]);
+                    if (diffResult.code !== 0) throw Error('Restore checkpoint comparison failed');
                     const paths = diffResult.stdout
                         .split(/\0|\r?\n/)
                         .map((line) => line.trim())
@@ -1361,6 +1389,7 @@ export class GitUndoEngine {
                     fileSet.push(...paths);
                 } else {
                     const diffResult = await runGit(repo, ['diff', '--name-only', '--no-renames', '-z', commitHash]);
+                    if (diffResult.code !== 0) throw Error('Restore checkpoint comparison failed');
                     const paths = diffResult.stdout
                         .split(/\0|\r?\n/)
                         .map((line) => line.trim())

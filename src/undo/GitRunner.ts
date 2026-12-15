@@ -42,6 +42,8 @@ const runOnce = (repo: GitRepoRef, args: string[], opts?: RunGitOptions): Promis
         const env = {
             ...process.env,
             ...opts?.env,
+            // Concrete workspace names (including brackets) must not expand to siblings.
+            ...(opts?.paths ? { GIT_LITERAL_PATHSPECS: '1' } : {}),
             GIT_INDEX_FILE: repo.indexFile,
             GIT_WORK_TREE: repo.workTree,
             GIT_CONFIG_NOSYSTEM: '1'
@@ -67,6 +69,8 @@ const runOnce = (repo: GitRepoRef, args: string[], opts?: RunGitOptions): Promis
             stderr += `Git command timed out after ${timeout}ms.`;
             child.kill();
         }, timeout);
+        child.stdout?.setEncoding?.('utf8');
+        child.stderr?.setEncoding?.('utf8');
         child.stdout?.on('data', (data) => {
             stdout += String(data);
         });

@@ -400,3 +400,17 @@ reply-to and file-report instructions as its original prompt. That context does
 not replace signature/dispatch verification. The existing association resolver
 routes replies and delegated follow-ups back to that root even after B/C inputs;
 inspection acknowledgement remains scoped to the exact queued alert input.
+
+## Interleaved execution and checkpoint replay
+
+A successful session end routed to a background notification may trigger a
+foreground history check. Only a terminal record for the current prompt after
+its delivered appends can settle it. The notification cannot supply the answer
+or trigger the empty-answer fallback. Completed rounds suppress duplicate cards
+only for their own time interval when a newer child start is available.
+
+Reported checkpoints stage literal paths in the private index. Stale deletion
+receipts cannot remove workspace files. Undo and Restore resolve the same ordered
+set of checkpoints when an append rebinds an existing root. Restore checks the
+selected prompt's pending and unavailable state even for reported checkpoints.
+Tree lookup must succeed before interpreting any absent path as a deletion.

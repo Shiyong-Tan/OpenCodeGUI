@@ -197,3 +197,13 @@ test('missing-summary completion stops animation, retains child evidence and sur
  const restored=fixture();hydrateBackgroundRounds('ses_A',restored.s,JSON.parse(JSON.stringify(f.s.backgroundRounds)));
  expect(projectBackgroundMessage(restored.s,restored.s.messagesById.get('msg_anchorA')!)).toMatchObject({meta:{isThinking:false,backgroundReports:[{text:'Actual child report'}]}});
 });
+
+test('a completed background task cannot hide a newer foreground invocation reusing its child',()=>{
+    const f=fixture();
+    const terminal:BackgroundRound={...working,phase:'complete',children:[],completedAt:190};
+    expect(acceptBackgroundRound('ses_A',f.s,terminal,f.write)).toBe(true);
+    const agent={agentSessionId:'ses_childA',startedAt:220,title:'New task'};
+    const foreground={id:'msg_replyB',role:'assistant',meta:{parentID:'msg_B',subagents:[agent]}};
+    expect(projectBackgroundMessage(f.s,foreground).meta?.subagents).toEqual([agent]);
+    expect(projectBackgroundMessage(f.s,{...foreground,meta:{subagents:[{...agent,startedAt:110}]}}).meta?.subagents).toEqual([]);
+});

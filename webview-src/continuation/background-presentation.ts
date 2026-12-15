@@ -83,8 +83,11 @@ export function projectBackgroundMessage(session:Session,message:Message):Messag
         const handoff=message.meta?.backgroundHandoff;
         if(handoff&&handoff.anchorId===message.id&&session.timeline.includes(message.id)&&!session.hiddenSet?.has(message.id))return {...message,meta:{...message.meta,isThinking:true,statusText:'Confirming background task status',processingCompletedAt:undefined,timeCompleted:undefined}};
         const subagents=message.meta?.subagents;
-        const background=new Set(rounds.flatMap(r=>r.childIds));
-        return Array.isArray(subagents)&&subagents.some(a=>background.has(a.agentSessionId||a.sessionId))?{...message,meta:{...message.meta,subagents:subagents.filter(a=>!background.has(a.agentSessionId||a.sessionId))}}:message;
+        // A child session can be reused after the original round has ended.
+        const claimed=(a:{agentSessionId?:string;sessionId?:string;startedAt?:number})=>rounds.some(r=>
+            r.childIds.includes(a.agentSessionId||a.sessionId||'') &&
+            !(r.completedAt && a.startedAt && a.startedAt>r.completedAt));
+        return Array.isArray(subagents)&&subagents.some(claimed)?{...message,meta:{...message.meta,subagents:subagents.filter(a=>!claimed(a))}}:message;
     }
     const pending=round.phase!=='complete'&&round.phase!=='failed';
     const presentation=finalAnswerPresentation(round);

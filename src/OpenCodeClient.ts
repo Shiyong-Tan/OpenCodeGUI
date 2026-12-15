@@ -5682,7 +5682,7 @@ export class OpenCodeClient {
         if (binding.native) this.nativeEvents = new V2EventIntegration(binding.native, {
             isCurrent: binding.isCurrent,
             session: info => this.handleClassifiedServerEvent('session.created', { info }, 'sse', 0),
-            route: event => this.backgroundRouter.accepts(event),
+            route: event => this.routeNativeEvent(event),
             accepts: id => !this.turnFinishedBySession.has(id) && (this.turnStateBySession.has(id) || this.subagentToParentSessionMap.has(id)),
             unowned: event => { if (this.goalReplies.shouldRefresh(event)) this.emitChatEvents([{ type: 'goalReplyChanged', sessionId: event.sessionId }]); },
             step: event => this.acceptNativeStep(event), text: event => this.acceptNativeText(event),
@@ -5875,7 +5875,21 @@ export class OpenCodeClient {
             }));
         }
     }
-    private async reconcileNativeExecution(sessionId: string, event?: BackendEvent): Promise<void> {
+    private async routeNativeEvent(event: BackendEvent): Promise<boolean> {
+        const binding = this.protocolBinding, id = event.sessionId;
+        const turn = id && this.turnStateBySession.get(id);
+        const accepted = await this.backgroundRouter.accepts(event);
+        // A child report for A may interrupt B's tool frame. The session end
+        // is only a wake-up signal: require B's own terminal record to finish B.
+        if (!accepted && event.type === 'session.execution.succeeded' && id && turn &&
+            binding === this.protocolBinding && binding?.isCurrent() && turn === this.turnStateBySession.get(id) &&
+            !this.subagentToParentSessionMap.has(id) && !this.turnFinalResolvedBySession.has(id)) {
+            await this.reconcileNativeExecution(id, undefined, true);
+        }
+        return accepted;
+    }
+
+    private async reconcileNativeExecution(sessionId: string, event?: BackendEvent, proofOnly = false): Promise<void> {
         if (this.turnFinishedBySession.has(sessionId)) return;
         const binding = this.protocolBinding, turn = this.turnStateBySession.get(sessionId), backend = binding?.native;
         const childParent = this.subagentToParentSessionMap.get(sessionId);
@@ -5934,6 +5948,7 @@ export class OpenCodeClient {
         let acceptedTerminal = false;
         const latestAssistantId = [...messages].reverse().find(item => item.info.role === 'assistant')?.info.id;
         const owned = messages.filter(item => item.info.role === 'assistant' && this.shouldReplayResyncMessage(sessionId, item.info));
+        if (proofOnly && owned.at(-1)?.info.finish !== 'stop') return;
         for (const item of owned) {
             const info = item.info;
             this.handleClassifiedServerEvent('message.updated', { info: { ...info, finish: undefined, time: { created: (info.time as any)?.created } } }, 'sse', 0);

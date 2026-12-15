@@ -95,3 +95,48 @@ test('outer checkpoint restore leaves an already undone inner checkpoint and its
  expect(await f.read()).toBe('A bytes');expect((await f.map(f.load())).revertedCommitHashes).toContain(b.commitHash);
  expect((await f.load().restoreToMessage('ses_report','msg_B_final',['msg_B','msg_B_final'])).applied).toBe(true);expect(await f.read()).toBe('B bytes');
 });
+
+test('a stale deletion receipt cannot delete a recreated workspace file', async()=>{
+ const f=await fixture();
+ await expect(f.engine.commitReportedPromptChanges('ses_report','msg_delete','msg_anchor',[{type:'delete',path:'report.md'}]))
+    .rejects.toThrow(/deletion/i);
+ expect(await f.read()).toBe('original');
+ expect((await f.map(f.engine)).msgToCommit.msg_delete).toBeUndefined();
+});
+test('a missing restore object never means delete the workspace file',async()=>{
+ const f=await fixture();
+ await expect(f.engine.forceRestore('ses_report','f'.repeat(40),['report.md'])).rejects.toThrow(/checkpoint/i);
+ expect(await f.read()).toBe('original');
+});
+test('literal report names do not stage matching siblings',async()=>{
+ const f=await fixture();await f.write('note[1].txt','literal');await f.write('note1.txt','unrelated');
+ const c=await f.commit(f.engine,'msg_literal','note[1].txt');
+ expect(c.touchedFiles).toEqual(['note[1].txt']);
+ const undo=await f.engine.undoFromMessage('ses_report','msg_literal',['msg_literal','msg_literal_final']);
+ expect(undo.applied).toBe(true);expect(await f.read('note1.txt')).toBe('unrelated');
+ expect((await f.load().restoreAll('ses_report',undo.restoreCommit!,undo.fileSet!,undo.undoTargetCommit!,undo.startCommits)).applied).toBe(true);
+ expect(await f.read('note[1].txt')).toBe('literal');
+});
+test('even forced Restore rejects a pending or unavailable checkpoint for its own root',async()=>{
+ const f=await fixture();await f.write('report.md','changed');await f.commit(f.engine,'msg_A');
+ const undo=await f.engine.undoFromMessage('ses_report','msg_A',['msg_A','msg_A_final']);
+ await f.engine.markPromptChangesPending('ses_report','msg_A','msg_A_anchor');
+ const restore=()=>f.load().forceRestore('ses_report',undo.restoreCommit!,undo.fileSet!,undo.startCommits);
+ expect((await restore()).applied).toBe(false);
+ await f.engine.markPromptCheckpointUnavailable('ses_report','msg_A','msg_A_anchor',['report.md']);
+ expect((await restore()).applied).toBe(false);expect(await f.read()).toBe('original');
+});
+
+test('Restore includes all checkpoint paths when an append rebinds the same prompt',async()=>{
+ const f=await fixture();
+ await f.write('report.md','first result');const first=await f.commit(f.engine,'msg_A');
+ await f.write('extra.md','appended result');const second=await f.commit(f.engine,'msg_A','extra.md');
+ const ids=['msg_A','msg_A_final'];
+ const undo=await f.engine.undoFromMessage('ses_report','msg_A',ids);
+ expect(undo.startCommits).toEqual([first.commitHash,second.commitHash]);
+ expect(await f.read()).toBe('original');
+ const restored=await f.load().restoreToMessage('ses_report','msg_A_final',ids);
+ expect(restored.applied).toBe(true);expect(await f.read()).toBe('first result');
+ expect(await f.read('extra.md')).toBe('appended result');
+ expect((await f.map(f.load())).revertedCommitHashes).toEqual([]);
+});
