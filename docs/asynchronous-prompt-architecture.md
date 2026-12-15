@@ -383,3 +383,11 @@ cannot reset a prompt's five-minute watchdog; actual message/tool transitions ca
 Supervisor's independent fresh-process evidence still controls suppression of a
 review while useful managed work continues. These display fields never establish
 finality, command ownership, changelist membership or Undo authority.
+
+
+Supervisor stall-inspection inputs keep their signed native receipt as ownership
+proof. A verified original GUI user root can additionally supply the same private
+reply-to and file-report instructions as its original prompt. That context does
+not replace signature/dispatch verification. The existing association resolver
+routes replies and delegated follow-ups back to that root even after B/C inputs;
+inspection acknowledgement remains scoped to the exact queued alert input.

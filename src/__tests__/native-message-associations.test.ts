@@ -24,6 +24,17 @@ test('interleaved replies and their children retain declared provenance without 
  expect(reply.info).toMatchObject({parentID:'msg_B',association:'declared'});expect(reply.parts[0].text).toBe('The PDF is ready');
  expect(projected.messages.find(m=>m.info.id==='msg_B')!.parts[0].text).toBe('PDF typography');
 });
+
+test('a verified stalled-task notification and scoped follow-up return to A after B/C inputs',async()=>{
+ const f=fixture(),receipt={schemaVersion:1 as const,integrationId:'a'.repeat(64),parentSessionId:'ses_parent',rootId:'msg_A',assistantId:'msg_a',callId:'call_ses_a',childSessionId:'ses_a',taskId:'task_A',attemptId:'attempt_A',alertId:'alert_A',messageId:'msg_alert'};
+ const notice=f.record('msg_alert','synthetic',{...internalTaskPrompt('Inspect original A','ses_parent','msg_A'),metadata:{source:'supervisor',rootId:'msg_A',ocUiTask:{version:1,sessionId:'ses_parent',taskId:'msg_A'}}});
+ const rows=[f.user('msg_A','Pilot'),f.assistant('msg_a','Dispatched','ses_a'),f.user('msg_B','PDF'),f.assistant('msg_b','Dispatched','ses_b'),f.user('msg_C','Other work'),notice,
+  f.assistant('msg_inspectA','Inspecting the original pilot',undefined,'msg_A'),f.assistant('msg_followA','Continue pilot recovery','ses_recovery','msg_A'),f.report('msg_recovered','ses_recovery'),f.assistant('msg_summaryA','Pilot recovered',undefined,'msg_A')];
+ const resolver=new NativeMessageAssociations(async()=>receipt),result=await resolver.resolve('ses_parent',rows);
+ for(const id of ['msg_alert','msg_inspectA','msg_followA','msg_recovered','msg_summaryA'])expect(result.roots.get(id)).toBe('msg_A');
+ expect(result.roots.get('msg_b')).toBe('msg_B');expect(result.roots.get('msg_C')).toBe('msg_C');
+ expect(stripReplyMetadata(notice.native.text as string)).toBe('Inspect original A');
+});
 test.each(['','<!-- oc-ui:reply-to=msg_foreign -->','> <!-- oc-ui:reply-to=msg_B -->'])('missing or invalid leading declaration stays independent: %s',async prefix=>{
  const f=fixture(),rows=f.rows.slice(0,8).map(r=>r.id==='msg_cross'?{...r,native:{...r.native,content:[{type:'text',text:prefix+'\nPDF update'}]},tools:[]}:r);
  const result=await f.resolver.resolve('ses_parent',rows);expect(result.unresolved.has('msg_cross')).toBe(true);
