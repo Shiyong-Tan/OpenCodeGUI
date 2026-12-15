@@ -27,6 +27,17 @@ test('old-plugin panel metrics join only the exact parent, child, execution and 
     expect(processWaitMetrics(view,'ses_parent','ses_child','exec_A',0)).toBe('Elapsed 8m 32s · Observation uncertain');
 });
 
+test('active GPU usage follows the exact wait execution and expires with it', () => {
+    const view = snapshot();
+    view.executions[0].gpuPercent = 23.4;
+    const read = (id = 'exec_A', age = 10) => processWaitMetrics(view, 'ses_parent', 'ses_child', id, age);
+    expect(read()).toContain('GPU 23.4%');
+    expect(read('exec_B')).toBeUndefined();
+    expect(read('exec_A', 5001)).toBeUndefined();
+    view.executions[0].coverageUnknown = true;
+    expect(read()).not.toContain('GPU');
+});
+
 test('panel-owned metrics refresh without tool events, and fail closed on selection, disconnect, expiry or failed read', async () => {
     jest.useFakeTimers();
     let selection = { sessionId:'ses_parent', epoch:1 }, status = 'connected';

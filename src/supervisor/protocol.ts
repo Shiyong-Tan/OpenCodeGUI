@@ -38,6 +38,7 @@ const execution = object({ ...identity, childSessionId: session, executionId: id
   activeProcesses: value => value == null ? null : natural(value),
   durationMs: value => value == null ? null : age(value),
   cpuPercent: value => value == null ? null : age(value),
+  gpuPercent: value => typeof value === 'number' && value >= 0.05 && value <= 100 ? value : null,
   workingSetBytes: value => value == null ? null : counter(value),
   exitCode: value => value == null ? null : natural(value),
   phase: state('waiting_permission', 'starting', 'running', 'stopped', 'start_failed', 'permission_denied'),

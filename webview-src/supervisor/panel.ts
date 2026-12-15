@@ -101,9 +101,8 @@ export function mountSupervisorPanel(document: Document, receive: (handler: (val
         button.textContent = 'Supervisor · ' + connectionStates[status];
         setIndicator('unknown', connectionStates[status] + (status === 'connected' ? ' - Waiting for observations' : ''));
         panel.setAttribute('aria-label', 'Subtask supervisor, read-only');
-        title.textContent = 'Subtask supervisor';
         const hint = status === 'disabled' ? 'GUI display is disabled; the backend plugin and tasks may still be running.' :
-            status === 'unavailable' ? 'Check plugin installation, required API responses and service logs. If an older plugin reports Unsupported OpenCode version, update the plugin; updating GUI alone cannot remove its version allowlist.' :
+            status === 'unavailable' ? 'Check service logs. For “Unsupported OpenCode version”, update the plugin because updating GUI alone cannot remove its version allowlist.' :
             status === 'incompatible' ? 'Supervisor protocol or service identity mismatch. Check API compatibility and service logs; services will not restart automatically.' : connectionStates[status];
         // A transport reconnect alone is not fresh evidence about task health.
         cards.render(current, previous, true, status === 'connected' ? 'Connected · Waiting for fresh observations' : hint);

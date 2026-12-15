@@ -353,14 +353,18 @@ test('native background process wait keeps receiving panel samples after the for
         const row = mount();
         publish();
         expect(row.textContent).toContain('CPU 125.5%');
+        expect(row.textContent).not.toContain('GPU');
         expect(mount().textContent).toContain('CPU 125.5%');
         for (const foreign of [mount('ses_B'), mount('ses_A','other'), mount('ses_A','execution_A','ses_other')])
             expect(foreign.textContent).not.toContain('CPU');
         jest.advanceTimersByTime(4000);
         view.executions[0].cpuPercent = 42;
+        view.executions[0].gpuPercent = 67.8;
         publish(1000);
         jest.advanceTimersByTime(1100);
         expect(row.textContent).toContain('CPU 42.0%');
+        expect(row.textContent).toContain('GPU 67.8%');
+        expect(row.textContent).toContain('RAM 2.0 MiB');
         jest.advanceTimersByTime(3000);
         expect(row.textContent).toContain('Observation unavailable');
         publish();
@@ -377,6 +381,7 @@ test('native background process wait keeps receiving panel samples after the for
         view.executions[0].coverageUnknown = true;
         publish();
         expect(row.textContent).toContain('Observation uncertain');
+        expect(row.textContent).not.toContain('GPU');
         view.executions[0].coverageUnknown = false;
         publish();
         receive({type:'supervisorConnectionStatus',mode:'normal',status:'disconnected'});
@@ -398,6 +403,17 @@ test('native background process wait keeps receiving panel samples after the for
         jest.advanceTimersByTime(6000);
         expect(row.textContent).toContain('Completed');
     } finally { jest.useRealTimers(); }
+});
+
+test('only active GPU readings appear in the panel and a malformed optional value preserves CPU', () => {
+    const view = processView();
+    const display = (gpuPercent: unknown) => processMetrics(parseSupervisorView({...view,
+        executions:[{...view.executions[0],gpuPercent}]}).executions[0], false);
+    expect(display(100)).toContain('GPU 100.0%');
+    for (const value of [undefined, null, 0, 0.01, -3, NaN, Infinity, 110, '70']) {
+        expect(display(value)).not.toContain('GPU');
+        expect(display(value)).toContain('CPU 125.5%');
+    }
 });
 
 test('process metrics and state distinguish root exit, descendants, quiet, unknown and historical evidence', () => {

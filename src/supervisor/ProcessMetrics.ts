@@ -17,6 +17,7 @@ export function processWaitMetrics(view: SupervisorView, parent: string, child: 
     else if (execution.phase === 'stopped') parts.push(`Exited ${execution.exitCode ?? 'unknown'}`);
     else {
         if (execution.cpuPercent !== null) parts.push(`CPU ${execution.cpuPercent.toFixed(1)}%`);
+        if (execution.gpuPercent) parts.push(`GPU ${execution.gpuPercent.toFixed(1)}%`);
         if (execution.activeProcesses !== null) parts.push(`${execution.activeProcesses} live processes`);
         if (execution.health === 'suspect') parts.push('Quiet');
     }

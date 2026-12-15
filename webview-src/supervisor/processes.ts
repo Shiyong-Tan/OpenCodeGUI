@@ -18,7 +18,8 @@ export function processMetrics(e: Execution, stale: boolean): string {
     if (e.durationMs !== null) parts.push(`${Math.floor(e.durationMs / 1000)}s elapsed`);
     if (e.health !== 'unknown' && !e.coverageUnknown) {
         if (e.cpuPercent !== null) parts.push(`CPU ${e.cpuPercent.toFixed(1)}%`);
-        if (e.workingSetBytes !== null) parts.push(`${(Number(e.workingSetBytes) / 1048576).toFixed(1)} MiB`);
+        if (e.gpuPercent && e.phase === 'running') parts.push(`GPU ${e.gpuPercent.toFixed(1)}%`);
+        if (e.workingSetBytes !== null) parts.push(`RAM ${(Number(e.workingSetBytes) / 1048576).toFixed(1)} MiB`);
         if (e.activeProcesses !== null) parts.push(`${e.activeProcesses} live processes`);
     }
     return parts.join(' · ') || 'Waiting for process evidence';
