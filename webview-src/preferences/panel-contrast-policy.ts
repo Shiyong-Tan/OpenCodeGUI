@@ -32,7 +32,16 @@ export function panelOpacity(base:Rgb,text:readonly (Rgb|Rgba)[],samples:readonl
     if(!samples.length)return floor;
     const backgrounds=samples.flatMap(s=>s.uncertain?[s.color,[0,0,0] as Rgb,[1,1,1] as Rgb]:[s.color]);
     const textContrast=(fg:Rgb|Rgba,bg:Rgb)=>contrast(composite(fg,bg,fg.length===4?fg[3]!:1),bg);
-    const targets=text.map(fg=>Math.min(4.5,textContrast(fg,base)));
+    // Keep the primary text target. A theme's muted description can already
+    // sit close to its ceiling on solid panels. Allow a modest loss there,
+    // progressively restoring the full target on difficult backgrounds.
+    const targets=text.map((fg,i)=>{
+        const native=textContrast(fg,base),strict=Math.min(4.5,native);
+        if(i===0)return strict;
+        const comfortable=Math.min(3.5,native*.85);
+        const worst=Math.min(...backgrounds.map(bg=>textContrast(fg,composite(base,bg,floor))));
+        return comfortable+(strict-comfortable)*clamp(comfortable-worst);
+    });
     const readable=(opacity:number)=>backgrounds.every(bg=>text.every((fg,i)=>textContrast(fg,composite(base,bg,opacity))+.06>=targets[i]));
     if(readable(floor))return floor;
     for(let step=Math.ceil(floor*20);step<=20;step++){

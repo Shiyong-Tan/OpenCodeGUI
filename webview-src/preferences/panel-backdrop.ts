@@ -3,6 +3,13 @@ import { composite, parseColor, type Rgb, type Rgba, type BackdropSample } from 
 export const PANEL_SURFACES='.session-panel,.dropdown-panel,.ui-settings-panel,.side-question-panel,.oc-hover-tooltip,.quota-tooltip,.chat-selection-copy-menu,.question-overlay-card,#supervisor-panel';
 interface Pixels { source:string; width:number; height:number; data?:Uint8ClampedArray }
 
+// A faint CSS wash (including the chat area's 4% shade) cannot conceal a
+// black or white image. Only accept a single, simple pair of low-alpha stops.
+function faintGradient(image:string):boolean {
+    const stops=/^linear-gradient\((?:[\d.]+deg, )?(rgba\([^)]+\))(?: [\d.]+%)?, (rgba\([^)]+\))(?: [\d.]+%)?\)$/.exec(image);
+    return !!stops&&stops.slice(1).every(stop=>(parseColor(stop)?.[3]??1)<=.05);
+}
+
 /** Samples only already-rendered content. No screenshot, fetch, CORS change or
  * host/model message. Tainted/unreadable media stays explicitly uncertain. */
 export class PanelBackdrop {
@@ -18,14 +25,30 @@ export class PanelBackdrop {
             for(let row=0;row<4;row++)for(let col=0;col<3;col++){
                 const x=left+(right-left)*(col+.5)/3,y=top+(bottom-top)*(row+.5)/4;
                 const layers=this.doc.elementsFromPoint(x,y).filter(el=>!el.closest(PANEL_SURFACES));
-                let color:Rgb=base,uncertain=false,groupUncertain=false;
+                let color:Rgb=base,uncertain=false;
+                // CSS applies opacity once to a whole subtree, including its
+                // children. Blend that subtree when the next layer is outside it.
+                const groups:Array<{el:Element;opacity:number;back:Rgb;unknown:boolean}>=[];
+                function blendGroups(next?:Element){
+                    while(groups.length){
+                        const group=groups[groups.length-1];
+                        if(next&&group.el.contains(next))break;
+                        groups.pop();
+                        color=composite(color,group.back,group.opacity);
+                        uncertain=group.unknown||(group.opacity>0&&uncertain);
+                    }
+                }
                 for(const el of layers.reverse().slice(-24)){
-                    const css=style(el);if(css.visibility==='hidden'||+css.opacity===0)continue;
+                    blendGroups(el);
+                    const css=style(el),opacity=Number(css.opacity);if(css.visibility==='hidden')continue;
+                    if(opacity<1)groups.push({el,opacity,back:color,unknown:uncertain});
                     const bg=parseColor(css.backgroundColor);
-                    if(bg){color=composite(bg,color,bg[3]);if(bg[3]>.99)uncertain=false;}
-                    else if(css.backgroundColor)uncertain=true;
-                    if(css.backgroundImage!=='none')uncertain=true;
-                    if((+css.opacity>0&&+css.opacity<.99)||css.filter!=='none')groupUncertain=true;
+                    if(bg&&bg[3]>0){
+                        color=composite(bg,color,bg[3]);
+                        if(bg[3]>.99)uncertain=false;
+                        if(css.filter!=='none')uncertain=true;
+                    }else if(!bg&&css.backgroundColor)uncertain=true;
+                    if(css.backgroundImage!=='none'&&!faintGradient(css.backgroundImage))uncertain=true;
                     const tag=el.tagName.toLowerCase();
                     if(tag==='img'){
                         const pixel=this.pixel(el as HTMLImageElement,x,y,css);
@@ -34,7 +57,8 @@ export class PanelBackdrop {
                     }else if(['canvas','video','iframe','object'].includes(tag))uncertain=true;
                     else if(tag==='svg'){const box=el.getBoundingClientRect();if(box.width>48&&box.height>48)uncertain=true;}
                 }
-                samples.push({color,uncertain:uncertain||groupUncertain});
+                blendGroups();
+                samples.push({color,uncertain});
             }
             return samples;
         };

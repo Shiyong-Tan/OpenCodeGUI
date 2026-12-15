@@ -33,7 +33,10 @@ export function mountPanelContrast(win:Window,doc:Document):()=>void {
             const s=state;
             if(!enabled||!base){if(el.style.getPropertyValue('--oc-panel-background'))writes.push(()=>reset(el,s));continue;}
             const rect=el.getBoundingClientRect(),own=win.getComputedStyle(el);
-            if(el.hidden||el.getAttribute('aria-hidden')==='true'||own.display==='none'||own.visibility==='hidden'||!rect.width||!rect.height)continue;
+            if(el.hidden||el.getAttribute('aria-hidden')==='true'||own.display==='none'||own.visibility==='hidden'||!rect.width||!rect.height){
+                if(s.opacity!==baseline||s.animation)writes.push(()=>reset(el,s));
+                continue;
+            }
             visible=true;
             // Sliding panes can move without resizing or mutating their DOM.
             // Observe their final backdrop without owning/cancelling that motion.

@@ -7,6 +7,17 @@ test('dark themes become more opaque over white imagery and retain the baseline 
     expect(opacity).toBeGreaterThanOrEqual(.9);
     expect(contrast(muted,composite(dark,light,opacity))).toBeGreaterThan(4.4);
 });
+test('ordinary chat colors allow muted descriptions without relaxing the primary text target',()=>{
+    const main:Rgb=[.85,.85,.85],description=[.8,.8,.8,.6] as const;
+    const bubble={color:[58/255,61/255,65/255] as Rgb};
+    expect(panelOpacity(dark,[main,description],[bubble])).toBe(.5);
+    expect(panelOpacity(dark,[description],[bubble])).toBeGreaterThan(.5);
+    const blue={color:[0,122/255,204/255] as Rgb};
+    const medium=panelOpacity(dark,[main,description],[blue]);
+    expect(medium).toBeGreaterThan(.5);
+    expect(medium).toBeLessThan(panelOpacity(dark,[main,description],[bubble,{color:light}]));
+    expect(panelOpacity(dark,[main,description],[{...bubble,uncertain:true}])).toBeGreaterThanOrEqual(.9);
+});
 test('light themes adapt symmetrically to black imagery using their own dark text',()=>{
     const text:Rgb=[.35,.35,.35];
     expect(panelOpacity(light,[text],[{color:light}])).toBe(.5);

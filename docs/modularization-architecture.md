@@ -965,7 +965,12 @@ surfaces. Supervisor's Settings description explains supervision, restart and lo
 projection. The stylesheet's `--oc-panel-base-opacity` remains the baseline owner.
 Visible surfaces sample their covered DOM backgrounds and small cached thumbnails
 of already loaded images; contrast uses the actual theme background, panel text
-and description colors, including text alpha. Bright images under dark themes
+and description colors, including text alpha. Faint chat shading and text-only
+filters do not count as unreadable media. Translucent groups blend once over
+their backdrop. The primary text target remains unchanged. Muted descriptions
+allow a modest contrast loss on ordinary chat backgrounds and return to the
+full theme target as contrast worsens. Hidden panels discard old overrides.
+Bright images under dark themes
 and dark images under light themes increase opacity independently per panel.
 Unreadable/cross-origin or live media uses conservative contrast bounds without
 fetching, changing CORS, taking screenshots or contacting the host/model. Reads
