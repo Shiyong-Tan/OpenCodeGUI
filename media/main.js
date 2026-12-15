@@ -6589,9 +6589,17 @@ document.addEventListener('DOMContentLoaded', () => {
         quote.type = 'button'; quote.textContent = 'Quote';
         const side = document.createElement('button');
         side.type = 'button'; side.textContent = 'Side question'; side.className = 'side-question-selection';
-        button.append(quote, side);
+        const copy = document.createElement('button');
+        copy.type = 'button'; copy.textContent = 'Copy'; copy.setAttribute('aria-label', 'Copy selected text');
+        button.append(copy, quote, side);
         button.addEventListener('mousedown', (event) => {
             event.preventDefault();
+        });
+        copy.addEventListener('click', event => {
+            event.preventDefault(); event.stopPropagation();
+            const text = getSelectionMarkdownText(window.getSelection());
+            if (text && activeSessionId) vscode.postMessage({ type: 'copySelectedText', sessionId: activeSessionId, text });
+            hideQuoteSelectionButton(); window.getSelection()?.removeAllRanges?.();
         });
         quote.addEventListener('click', (event) => {
             event.preventDefault();
