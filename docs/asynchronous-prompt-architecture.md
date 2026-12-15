@@ -366,3 +366,20 @@ Restore uses the same native workspace-idle and admission gate as Undo. Prompt-o
 restore ranges consult pending/unknown fences for their bound messages; unrelated
 orphan markers are not workspace liveness evidence. Legacy shared-path exclusions still apply to legacy maps. New reported checkpoints
 use checkpoint order and content conflicts instead of per-file proof exclusions.
+
+
+## Process metrics in asynchronous child cards
+
+GoalRuntime preserves only the exact child/assistant/tool-call identity, execution
+ID, bounded process-wait display text and processObservedAt wall-clock stamp.
+The existing background and Goal projectors carry those fields to the same child
+card; they do not fall back to the latest prompt or merge unrelated tool records.
+Old or future-dated samples render as unavailable instead of displaying stale CPU.
+Process output, environment and arbitrary tool metadata are excluded.
+
+BackgroundProgress owns the liveness fingerprint separately from the receipt's
+display version. CPU text, sampling timestamps and last-activity display clocks
+cannot reset a prompt's five-minute watchdog; actual message/tool transitions can.
+Supervisor's independent fresh-process evidence still controls suppression of a
+review while useful managed work continues. These display fields never establish
+finality, command ownership, changelist membership or Undo authority.

@@ -10,7 +10,7 @@ export type GoalAction = ({ kind: 'set'; objective: string; criteria?: string } 
 export interface GoalActivity {
     sessionId: string; title: string; agent?: string; lastActivityAt?: number;
     text?: string; textTruncated?: boolean; model?: string; providerId?: string;
-    tools: Array<{ name: string; status: string; sessionId?: string; assistantMessageId?: string; callId?: string; input?: string }>;
+    tools: Array<{ name: string; status: string; sessionId?: string; assistantMessageId?: string; callId?: string; input?: string; executionId?: string; progressText?: string; progressObservedAt?: number }>;
 }
 export interface GoalRuntime {
     goalId: string; observedAt: number; available: boolean; parentRunning: boolean;
@@ -42,7 +42,10 @@ export function parseGoalRuntime(value: unknown, goalId: string, sessionId: stri
             (t.sessionId === undefined || t.sessionId === row.sessionId) &&
             (t.assistantMessageId === undefined || /^msg_[\w-]{1,252}$/.test(t.assistantMessageId)) &&
             (t.callId === undefined || typeof t.callId === 'string' && t.callId.length > 0 && t.callId.length <= 1024) &&
-            (t.input === undefined || typeof t.input === 'string' && t.input.length <= 2048));
+            (t.input === undefined || typeof t.input === 'string' && t.input.length <= 2048) &&
+            (t.executionId === undefined || typeof t.executionId === 'string' && /^[\w-]{1,180}$/.test(t.executionId)) &&
+            (t.progressText === undefined || typeof t.progressText === 'string' && t.progressText.length <= 256) &&
+            (t.progressObservedAt === undefined || Number.isFinite(t.progressObservedAt) && t.progressObservedAt >= 0));
     if (!raw || raw.goalId !== goalId || typeof raw.observedAt !== 'number' || !Number.isFinite(raw.observedAt) ||
         typeof raw.available !== 'boolean' || typeof raw.parentRunning !== 'boolean' || !Array.isArray(raw.children) || raw.children.length > 128 ||
         raw.children.some(row => !activity(row) || row.sessionId === sessionId) || new Set(raw.children.map(row => row.sessionId)).size !== raw.children.length ||

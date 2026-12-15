@@ -7,6 +7,7 @@ import { BackgroundRoundReader } from './background/BackgroundRoundReader';
 import type { NativePromptFileList } from './background/NativePromptChanges';
 import { internalTaskPrompt, ReplyMetadataStream, publicProtocolValue } from './association/ReplyMetadata';
 import { PromptWatchdog, reviewTask } from './background/PromptWatchdog';
+import { backgroundProgressKey } from './background/BackgroundProgress';
 import { PromptReview, type ReviewScope } from './background/PromptReview';
 import type { BackgroundRound, BackgroundScope } from './background/BackgroundProtocol';
 import { readGoalRuntime, readSessionRuntime } from './goal/GoalRuntime';
@@ -5646,7 +5647,7 @@ export class OpenCodeClient {
         if(revision!==this.getWorkspaceMutationGate().revision)throw Error('Background inputs changed during observation');
         for(const round of result)this.backgroundObservationRevisions.set(round.sessionId+':'+round.version,revision);
         while(this.backgroundObservationRevisions.size>256)this.backgroundObservationRevisions.delete(this.backgroundObservationRevisions.keys().next().value!);
-        for(const round of result){const scope={sessionId:round.sessionId,rootId:round.rootId};if(['complete','failed'].includes(round.phase))this.promptWatchdog.stop(scope);else{this.promptWatchdog.watch(scope);this.promptWatchdog.progress(scope,round.version);}}
+        for(const round of result){const scope={sessionId:round.sessionId,rootId:round.rootId};if(['complete','failed'].includes(round.phase))this.promptWatchdog.stop(scope);else{this.promptWatchdog.watch(scope);this.promptWatchdog.progress(scope,backgroundProgressKey(round));}}
         return result;
     }
     private async bindBackend(): Promise<void> {

@@ -13,6 +13,19 @@ function fixture() {
     const backend = { transport: { connection: { directory: 'D:/fixture' } }, sessions: { getSession, messages }, controls: { active } } as unknown as V2Backend;
     return { backend, getSession, active, messages, entries };
 }
+
+test('async child snapshots retain only bounded process wait metrics under the exact tool identity',async()=>{
+ const f=fixture();
+ f.messages.mockImplementation(async id=>({items:[{id:'msg_metrics',sessionId:id,kind:'assistant',createdAt:100,native:{content:[]},tools:[
+  {sessionId:id,assistantMessageId:'msg_metrics',callId:'call_wait',name:'supervisor_process_wait',status:'running',native:{state:{input:{executionId:'exec_A',env:{SECRET:'private'}},metadata:{title:'CPU 75.0%',processObservedAt:1000,stdout:'private'}}}},
+  {sessionId:id,assistantMessageId:'msg_metrics',callId:'call_other',name:'read',status:'running',native:{state:{metadata:{title:'CPU 999%',processObservedAt:1000}}}}
+ ]}],next:undefined} as never));
+ const view=await readGoalRuntime(f.backend,'ses_parent','goal_A');
+ expect(view.children[0].tools[0]).toMatchObject({sessionId:'ses_child',assistantMessageId:'msg_metrics',callId:'call_wait',executionId:'exec_A',progressText:'CPU 75.0%',progressObservedAt:1000});
+ expect(view.children[0].tools[1]).not.toHaveProperty('progressText');
+ expect(JSON.stringify(view)).not.toContain('private');expect(parseGoalRuntime(view,'goal_A','ses_parent')).toEqual(view);
+ expect(()=>parseGoalRuntime({...view,children:[{...view.children[0],tools:[{...view.children[0].tools[0],progressObservedAt:NaN}]}]},'goal_A','ses_parent')).toThrow();
+});
 test('parent final and a stale child succeeded outcome do not hide a currently running native child', async () => {
     const f = fixture(), view = await readGoalRuntime(f.backend, 'ses_parent', 'goal_A');
     expect(view).toMatchObject({ available: true, parentRunning: false, goalId: 'goal_A', children: [

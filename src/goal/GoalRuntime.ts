@@ -55,7 +55,12 @@ export async function readSessionRuntime(backend: V2Backend, scope: string, goal
             const state = tool.native?.state as Record<string, unknown> | undefined;
             const input = state?.input && typeof state.input === 'object' ? state.input as Record<string, unknown> : undefined;
             const detail = input?.filePath || input?.path || input?.pattern || input?.query || input?.command;
+            const metadata=state?.metadata as Record<string,unknown>|undefined;
+            const progress=tool.name==='supervisor_process_wait'&&typeof input?.executionId==='string'&&/^[\w-]{1,180}$/.test(input.executionId)
+                ? {executionId:input.executionId,progressText:(typeof state?.title==='string'?state.title:typeof metadata?.title==='string'?metadata.title:'Observation unavailable').slice(0,256),
+                    progressObservedAt:typeof metadata?.processObservedAt==='number'&&Number.isFinite(metadata.processObservedAt)&&metadata.processObservedAt>0?metadata.processObservedAt:0}:{};
             return { name: tool.name, status: tool.status,
+                ...progress,
                 ...(tool.callId && tool.assistantMessageId ? { sessionId: value.id, assistantMessageId: tool.assistantMessageId, callId: tool.callId } : {}),
                 ...(typeof detail === 'string' ? { input: detail.slice(0, 2048) } : {}) };
         });

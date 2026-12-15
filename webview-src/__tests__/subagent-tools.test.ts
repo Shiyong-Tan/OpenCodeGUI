@@ -92,3 +92,23 @@ test('collapsed previews keep natural short height and a stable five-line cap ac
  clampSubagentText(row,true); expect(properties.get('height')).toBe('auto'); expect(properties.get('overflow')).toBe('visible');
  clampSubagentText(row,false); expect(properties.get('height')).toBe('auto');
 });
+import { expireSubagentMetrics } from '../rendering/subagent-tools';
+test('process metrics expire after reload and never leak into another child card',()=>{
+ const tool={sessionId:'ses_A',assistantMessageId:'msg_A',callId:'wait',name:'supervisor_process_wait',status:'running',progressText:'CPU 75.0%',progressObservedAt:1000};
+ expect(subagentToolRows({sessionId:'ses_A',tools:[tool]},5000)?.[0].status).toBe('CPU 75.0%');
+ expect(subagentToolRows({sessionId:'ses_A',tools:[tool]},6001)?.[0].status).toBe('Observation unavailable');
+ expect(subagentToolRows({sessionId:'ses_A',tools:[tool]},999)?.[0].status).toBe('Observation unavailable');
+ expect(subagentToolRows({sessionId:'ses_B',tools:[tool]},5000)).toEqual([]);
+});
+
+test('metric expiry works without new events and stale timers cannot overwrite a newer sample or terminal row',()=>{
+ jest.useFakeTimers();jest.setSystemTime(1000);
+ try{
+  const row={isConnected:true,dataset:{},textContent:'CPU 75%'} as unknown as HTMLElement;
+  expireSubagentMetrics(row,2000,'wait');expireSubagentMetrics(row,3000,'wait');
+  jest.advanceTimersByTime(1001);expect(row.textContent).toBe('CPU 75%');
+  jest.advanceTimersByTime(1000);expect(row.textContent).toContain('Observation unavailable');
+  row.textContent='Completed';expireSubagentMetrics(row,4000,'wait');expireSubagentMetrics(row,undefined,'wait');
+  jest.advanceTimersByTime(2000);expect(row.textContent).toBe('Completed');
+ }finally{jest.useRealTimers();}
+});

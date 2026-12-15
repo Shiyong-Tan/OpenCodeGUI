@@ -1,5 +1,5 @@
 import { presentationFingerprint } from './presentation-fingerprint';
-import { scheduleSubagentToolHide, subagentToolRows, type ToolDisplayRow } from './subagent-tools';
+import { expireSubagentMetrics, scheduleSubagentToolHide, subagentToolRows, type ToolDisplayRow } from './subagent-tools';
 
 /** Reconcile only this entry's tool projection; call state remains extension-owned. */
 export function renderSubagentTools(entry: HTMLElement, rows: ToolDisplayRow[], document: Document): void {
@@ -16,6 +16,7 @@ export function renderSubagentTools(entry: HTMLElement, rows: ToolDisplayRow[], 
         }
         const row = group.querySelector<HTMLElement>('.subagent-inline-tool')!;
         row.textContent = `\u25B8 ${tool.name} \u00B7 ${tool.status}`; row.style.color = tool.color;
+        expireSubagentMetrics(row,tool.metricsExpireAt,tool.name);
         let input = group.querySelector<HTMLElement>('.subagent-inline-input');
         if (tool.input) {
             if (!input) { input = document.createElement('div'); input.className = 'subagent-inline-input'; group.appendChild(input); }
