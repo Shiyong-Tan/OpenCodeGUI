@@ -5,6 +5,8 @@ import { parseSupervisorView } from '../../src/supervisor/protocol';
 import { taskStatus } from '../supervisor/cards';
 import { processStatus, processMetrics } from '../supervisor/processes';
 import { SupervisorTodos } from '../supervisor/todos';
+import { subagentToolRows } from '../rendering/subagent-tools';
+import { renderSubagentTools } from '../rendering/subagent-tool-renderer';
 
 const snapshot = () => parseSupervisorView({ schemaVersion: 1, isolationId: 'lab_A', instanceId: 'instance_A', revision: 1,
     pluginVersion: '0.1.0', openCodeVersion: '1.18.29', observedAt: '2026-09-20T00:00:00.000Z', parentSessionId: 'ses_A',
@@ -312,6 +314,91 @@ const processView = () => {
         command: 'private command', stdout: 'private output',
     }] });
 };
+
+test('native background process wait keeps receiving panel samples after the foreground tool owner is gone', () => {
+    jest.useFakeTimers();
+    try {
+        const body = new Element();
+        const rows: Element[] = [];
+        class Row extends Element {
+            dataset: Record<string, string> = {};
+            isConnected = true;
+            appendChild(node: Row) { this.append(node); }
+            querySelectorAll() { return this.children; }
+            querySelector(selector: string) { return this.children.find(child => '.' + child.className === selector); }
+        }
+        let receive!: (message: unknown) => void;
+        const facade = {};
+        const document = {body, defaultView: {__ocSupervisorRounds: facade}, createElement: () => new Row(),
+            querySelector: () => null, querySelectorAll: () => rows} as unknown as Document;
+        const bindWait = mountSupervisorPanel(document, fn => { receive = fn; });
+        Object.assign(facade, { bindWait });
+        const view = processView();
+        const publish = (age = 0) => {
+            view.observedAt = new Date().toISOString();
+            view.executions[0].lastObservationAgeMs = age;
+            receive({type:'supervisorState', sessionId:'ses_A', status:'observed', view});
+        };
+        const mount = (parentSessionId = 'ses_A', executionId = 'execution_A', child = 'ses_child') => {
+            const entry = new Row();
+            const agent = {parentSessionId, agentSessionId:child, tools:[{sessionId:child, assistantMessageId:'msg_wait',
+                callId:'wait', name:'supervisor_process_wait', status:'running', executionId,
+                progressObservedAt:0, progressText:'Observation unavailable'}]};
+            renderSubagentTools(entry as unknown as HTMLElement,subagentToolRows(agent)!,document);
+            const row = entry.children[0].children[0];
+            rows.push(row);
+            return row;
+        };
+        receive({type:'supervisorSelection',sessionId:'ses_A'});
+        const row = mount();
+        publish();
+        expect(row.textContent).toContain('CPU 125.5%');
+        expect(mount().textContent).toContain('CPU 125.5%');
+        for (const foreign of [mount('ses_B'), mount('ses_A','other'), mount('ses_A','execution_A','ses_other')])
+            expect(foreign.textContent).not.toContain('CPU');
+        jest.advanceTimersByTime(4000);
+        view.executions[0].cpuPercent = 42;
+        publish(1000);
+        jest.advanceTimersByTime(1100);
+        expect(row.textContent).toContain('CPU 42.0%');
+        jest.advanceTimersByTime(3000);
+        expect(row.textContent).toContain('Observation unavailable');
+        publish();
+        receive({type:'supervisorSelection',sessionId:'ses_B'});
+        publish();
+        expect(row.textContent).not.toContain('CPU');
+        receive({type:'supervisorSelection',sessionId:'ses_A'});
+        publish();
+        expect(row.textContent).toContain('CPU 42.0%');
+        receive({type:'supervisorState',sessionId:'ses_A',status:'unavailable'});
+        expect(row.textContent).not.toContain('CPU');
+        publish(5001);
+        expect(row.textContent).not.toContain('CPU');
+        view.executions[0].coverageUnknown = true;
+        publish();
+        expect(row.textContent).toContain('Observation uncertain');
+        view.executions[0].coverageUnknown = false;
+        publish();
+        receive({type:'supervisorConnectionStatus',mode:'normal',status:'disconnected'});
+        publish();
+        expect(row.textContent).not.toContain('CPU');
+        receive({type:'supervisorConnectionStatus',mode:'normal',status:'connected'});
+        expect(row.textContent).not.toContain('CPU');
+        publish();
+        expect(row.textContent).toContain('CPU 42.0%');
+        const previous = view.executions[0].attemptId;
+        view.executions[0].attemptId = 'foreign';
+        publish();
+        expect(row.textContent).not.toContain('CPU');
+        view.executions[0].attemptId = previous;
+        const entry = row.parent!.parent! as unknown as HTMLElement;
+        renderSubagentTools(entry, [{key: JSON.stringify(['ses_child','msg_wait','wait']), name:'supervisor_process_wait',
+            status:'Completed', input:'', color:'green'}], document);
+        publish();
+        jest.advanceTimersByTime(6000);
+        expect(row.textContent).toContain('Completed');
+    } finally { jest.useRealTimers(); }
+});
 
 test('process metrics and state distinguish root exit, descendants, quiet, unknown and historical evidence', () => {
     const e = processView().executions[0];

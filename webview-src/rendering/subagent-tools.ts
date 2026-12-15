@@ -1,4 +1,4 @@
-export interface ToolDisplayRow { key: string; name: string; input: string; status: string; color: string; hideAt?: number; metricsExpireAt?: number }
+export interface ToolDisplayRow { key: string; name: string; input: string; status: string; color: string; hideAt?: number; metricsExpireAt?: number; waitKey?: string }
 /** Completed cards are hidden, while the canonical agent/result records stay intact. */
 export function visibleSubagentCards<T extends { state?: string; isDone?: boolean }>(agents: readonly T[]): T[] {
     return agents.filter(agent => agent.state !== 'done' && agent.isDone !== true);
@@ -21,6 +21,8 @@ export function subagentToolRows(agent: Record<string, unknown>, now = Date.now(
         const stale=typeof raw.progressObservedAt==='number'&&(now<raw.progressObservedAt||now-raw.progressObservedAt>5000);
         seen.add(key);
         rows.push({ key, name: raw.name, input: typeof raw.input === 'string' ? raw.input : '', ...(settled ? { hideAt } : {}),
+            ...(waitingForProcess && raw.status === 'running' && agent.parentSessionId && raw.executionId && raw.assistantMessageId
+                ? {waitKey: JSON.stringify([agent.parentSessionId, raw.sessionId, raw.executionId])} : {}),
             ...(waitingForProcess&&raw.status==='running'&&!stale&&typeof raw.progressObservedAt==='number'?{metricsExpireAt:raw.progressObservedAt+5000}:{}),
             status: raw.status === 'completed' ? 'Completed' : raw.status === 'error' ? 'Failed' : raw.status === 'running' ?
                 (waitingForProcess ? (stale?'Observation unavailable':typeof raw.progressText === 'string' && raw.progressText.trim() ? raw.progressText.slice(0, 256) : 'Waiting for process metrics') : 'Running') : 'Preparing',

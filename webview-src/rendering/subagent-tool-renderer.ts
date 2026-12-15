@@ -1,4 +1,5 @@
 import { presentationFingerprint } from './presentation-fingerprint';
+import type {} from '../supervisor';
 import { expireSubagentMetrics, scheduleSubagentToolHide, subagentToolRows, type ToolDisplayRow } from './subagent-tools';
 
 /** Reconcile only this entry's tool projection; call state remains extension-owned. */
@@ -15,8 +16,19 @@ export function renderSubagentTools(entry: HTMLElement, rows: ToolDisplayRow[], 
             group.appendChild(row); entry.appendChild(group);
         }
         const row = group.querySelector<HTMLElement>('.subagent-inline-tool')!;
-        row.textContent = `\u25B8 ${tool.name} \u00B7 ${tool.status}`; row.style.color = tool.color;
-        expireSubagentMetrics(row,tool.metricsExpireAt,tool.name);
+        const paint = (text?: string, expires?: number) => {
+            const own = tool.metricsExpireAt;
+            if (expires === undefined || own !== undefined && own >= expires) {
+                text = own !== undefined && own < Date.now() ? 'Observation unavailable' : tool.status;
+                expires = own;
+            }
+            row.textContent = `\u25B8 ${tool.name} \u00B7 ${text}`;
+            expireSubagentMetrics(row, expires, tool.name);
+        };
+        row.style.color = tool.color;
+        paint();
+        if (tool.waitKey || row.dataset.processWait)
+            document.defaultView?.__ocSupervisorRounds?.bindWait(row, tool.waitKey, paint);
         let input = group.querySelector<HTMLElement>('.subagent-inline-input');
         if (tool.input) {
             if (!input) { input = document.createElement('div'); input.className = 'subagent-inline-input'; group.appendChild(input); }

@@ -509,6 +509,13 @@ updates reconcile call-keyed rows locally; text, topology or lifecycle changes
 fall back to normal rendering. Timers keep their original deadline and cannot
 remove an unrelated parallel tool node.
 
+After native foreground finalization, BackgroundRoundReader owns the background
+card even when the foreground tool mapping has expired. Mounted process waits
+also read the selected Supervisor panel’s validated samples by parent, child
+and execution ID. The parser verifies the current task attempt. The panel uses
+the original observation time and sample age for expiry. Sample refreshes touch
+only the tool label and never update the saved round, watchdog or turn lifecycle.
+
 Process-wait metrics originate in the plugin's owned execution samples and travel
 through tool progress metadata to the existing session/message/call-keyed subagent
 tool owner. The renderer displays only the bounded summary and does not infer
