@@ -17,8 +17,8 @@ export interface BackgroundMonitorHost {
 /** Delivery and file settlement have separate mailboxes. Neither owns the composer. */
 export class BackgroundRoundMonitor {
     private readonly entries=new Map<string,Checkpoint>();
-    private readonly deliveries=new Map<string,Promise<Map<string,BackgroundRound>>>();
-    private readonly settlements=new Map<string,Promise<void>>();
+    private readonly retryAfter=new Map<string,number>();
+    private readonly deliveries=new Set<string>();
     private timer:ReturnType<typeof setTimeout>|undefined;
     private saveTail:Promise<void>=Promise.resolve();
     private readonly errors=new Map<string,string>();
@@ -46,83 +46,95 @@ export class BackgroundRoundMonitor {
         if(!previous&&this.entries.size>=32){this.host.log('EXT: background.track.blocked | reason=capacity');return;}
         this.entries.set(key,{scope,pending,anchorVerified:pending||previous?.anchorVerified});try{await this.persist();}finally{this.schedule(0);}
     }
+    /** Only after the snapshot and the collected change record agree on the terminal reply. */
+    async retireSettled(value:BackgroundRound):Promise<void>{
+        const round=parseBackgroundRound(value),key=backgroundKey(round),entry=this.entries.get(key);
+        if(!entry||!sameBackgroundScope(entry.scope,round)||entry.settlement||round.completionNotice||
+            !['complete','failed'].includes(round.phase)||round.children.length||entry.version&&entry.version!==round.version)return;
+        const waiting=entry.scope.waitingReplyId;
+        if(waiting&&(round.orderedIds.indexOf(waiting)<0||round.orderedIds.indexOf(waiting)>=round.orderedIds.indexOf(round.replyId)))return;
+        this.entries.delete(key);this.retryAfter.delete(key);this.blocked.delete(key);this.errors.delete(key);
+        await this.persist();
+    }
     hasSession(sessionId:string){return [...this.entries.values()].some(e=>e.scope.sessionId===sessionId);}
     private schedule(delay=3000){if(this.disposed||this.timer)return;this.timer=setTimeout(()=>{this.timer=undefined;void this.tick();},delay);this.timer.unref?.();}
     async tick():Promise<void>{
         if(this.disposed)return;
         const jobs:Promise<void>[]=[];
-        for(const sessionId of new Set([...this.entries.values()].map(e=>e.scope.sessionId))){
-            if(this.deliveries.has(sessionId))continue;
-            const job=this.deliver(sessionId);
-            this.deliveries.set(sessionId,job);
-            jobs.push(job.then(rounds=>this.settleSession(sessionId,rounds)).finally(()=>{if(this.entries.size)this.schedule();}));
-            void job.finally(()=>{if(this.deliveries.get(sessionId)===job)this.deliveries.delete(sessionId);if(this.entries.size)this.schedule();}).catch(()=>undefined);
+        // A slow or oversized history must not own the session's delivery slot.
+        for(const [key,entry] of this.entries){
+            if(this.deliveries.has(key)||(this.retryAfter.get(key)??0)>Date.now())continue;
+            this.deliveries.add(key);
+            jobs.push(this.deliver(entry).then(round=>this.settleEntry(entry,round)).finally(()=>{
+                this.deliveries.delete(key);
+                if(!this.entries.has(key))this.retryAfter.delete(key);
+                if(this.entries.size)this.schedule();
+            }));
         }
+        if(this.entries.size)this.schedule();
         await Promise.allSettled(jobs);
     }
-    private async deliver(sessionId:string):Promise<Map<string,BackgroundRound>>{
-        const published=new Map<string,BackgroundRound>();
-        const entries=[...this.entries.values()].filter(e=>e.scope.sessionId===sessionId&&!e.settlement);
-        if(!entries.length||this.disposed)return published;
+    private async deliver(entry:Checkpoint):Promise<BackgroundRound|undefined>{
+        let published:BackgroundRound|undefined;
+        if(entry.settlement||this.disposed)return published;
+        const {sessionId,anchorId,rootId}=entry.scope,key=backgroundKey(entry.scope);
         try{
-            const anchors=new Map(entries.filter(e=>e.anchorVerified).map(e=>[e.scope.anchorId,e.scope.rootId]));
-            const rounds=await this.host.read(entries.map(e=>e.scope),anchors);if(this.disposed)return published;this.errors.delete(sessionId);
-            for(const entry of entries){
-                const key=backgroundKey(entry.scope),round=rounds.find(r=>sameBackgroundScope(r,entry.scope));
-                try{
-                    if(!round){
-                        if(entry.observed||entry.pending&&!await this.host.isFinal?.(entry.scope)){this.defer(key,sessionId,entry.observed?'previously-observed-round-missing':'pending-round-not-yet-proven');continue;}
-                        entry.settlement={};continue;
-                    }
-                    const complete=round.phase==='complete'||round.phase==='failed';let unread=false;
-                    if(entry.version!==round.version){
-                        const accepted=await this.host.publish(round);unread=accepted==='unread';
-                        if(accepted==='retry'){entry.observed=true;this.defer(key,sessionId,'snapshot-publication-deferred');continue;}
-                        if(!accepted){this.entries.delete(key);continue;}
-                        this.blocked.delete(key);entry.observed=true;entry.anchorVerified=true;
-                        if(this.disposed)return published;
-                        this.host.log(`EXT: background.round | sessionId=${sessionId} | anchorId=${round.anchorId} | replyId=${round.replyId} | phase=${round.phase}`);
-                        entry.version=round.version;
-                    }
-                    if(complete){
-                        // This checkpoint is written only AFTER snapshot acceptance.
-                        // It cannot reopen delivery or depend on a later native read.
-                        entry.settlement={replyId:round.replyId};published.set(key,round);
-                        if(round.replyId!==round.anchorId&&(entry.pending||unread)&&entry.notified!==round.version){entry.notified=round.version;await this.persist();if(!this.disposed)this.host.notify(round);}
-                    }else{entry.pending=true;if(round.children.length&&round.replySealed)entry.scope={...entry.scope,waitingReplyId:round.replyId};}
-                    this.errors.delete('delivery:'+key);
-                }catch(error){this.entryFailure(key,sessionId,'delivery',error);}
-            }
+            const anchors=new Map<string,string>();
+            if(entry.anchorVerified)anchors.set(anchorId,rootId);
+            const rounds=await this.host.read([entry.scope],anchors);
+            if(this.disposed||this.entries.get(key)!==entry)return published;
+            this.errors.delete(key);
+            this.retryAfter.delete(key);
+            const round=rounds.find(r=>sameBackgroundScope(r,entry.scope));
+            try{
+                if(!round){
+                    if(entry.observed||entry.pending&&!await this.host.isFinal?.(entry.scope)){this.defer(key,sessionId,entry.observed?'previously-observed-round-missing':'pending-round-not-yet-proven');return published;}
+                    entry.settlement={};await this.persist();return published;
+                }
+                const complete=round.phase==='complete'||round.phase==='failed';let unread=false;
+                if(entry.version!==round.version){
+                    const accepted=await this.host.publish(round);unread=accepted==='unread';
+                    if(accepted==='retry'){entry.observed=true;this.defer(key,sessionId,'snapshot-publication-deferred');await this.persist();return published;}
+                    if(!accepted){this.entries.delete(key);await this.persist();return published;}
+                    this.blocked.delete(key);entry.observed=true;entry.anchorVerified=true;
+                    if(this.disposed)return published;
+                    this.host.log(`EXT: background.round | sessionId=${sessionId} | anchorId=${round.anchorId} | replyId=${round.replyId} | phase=${round.phase}`);
+                    entry.version=round.version;
+                }
+                if(complete){
+                    // This checkpoint is written only AFTER snapshot acceptance.
+                    // It cannot reopen delivery or depend on a later native read.
+                    entry.settlement={replyId:round.replyId};published=round;
+                    if(round.replyId!==round.anchorId&&(entry.pending||unread)&&entry.notified!==round.version){entry.notified=round.version;await this.persist();if(!this.disposed)this.host.notify(round);}
+                }else{entry.pending=true;if(round.children.length&&round.replySealed)entry.scope={...entry.scope,waitingReplyId:round.replyId};}
+                this.errors.delete('delivery:'+key);
+            }catch(error){this.entryFailure(key,sessionId,'delivery',error);}
             await this.persist();
-        }catch(error){const value=String(error);if(this.errors.get(sessionId)!==value){this.errors.set(sessionId,value);this.host.log(`EXT: background.read.failed | sessionId=${sessionId} | error=${value}`);}}
+        }catch(error){
+            const value=String(error);
+            // Keep the checkpoint for recovery, without fetching thousands of
+            // records again on every 3-second tick.
+            if(/Background (transcript|retained proof) bound/.test(value))this.retryAfter.set(key,Date.now()+300_000);
+            if(this.errors.get(key)!==value){
+                this.errors.set(key,value);
+                this.host.log(`EXT: background.read.failed | sessionId=${sessionId} | rootId=${rootId} | error=${value}`);
+            }
+        }
         return published;
     }
-    private async settleSession(sessionId:string,rounds:Map<string,BackgroundRound>):Promise<void>{
-        const jobs:Promise<void>[]=[];
-        for(const entry of this.entries.values()){
-            if(this.disposed)return;
-            if(entry.scope.sessionId!==sessionId||!entry.settlement)continue;
-            const key=backgroundKey(entry.scope);if(this.settlements.has(key))continue;
-            const job=(async()=>{
-                try{
-                    const round=rounds.get(key),checkpoint={...entry.scope,...entry.settlement};
-                    if(round)await this.host.settle?.(round);
-                    else if(this.host.settleScope)await this.host.settleScope(checkpoint);
-                    else await this.host.settle?.(checkpoint);
-                    if(this.disposed)return;
-                    if(this.entries.get(key)===entry){this.entries.delete(key);this.blocked.delete(key);}
-                    this.errors.delete('settlement:'+key);
-                    await this.persist();
-                }catch(error){
-                    this.entryFailure(key,sessionId,'settlement',error);
-                    if(this.entries.get(key)===entry)this.entries.delete(key);
-                    await this.persist();
-                }
-            })();
-            this.settlements.set(key,job);jobs.push(job);
-            void job.finally(()=>{if(this.settlements.get(key)===job)this.settlements.delete(key);}).catch(()=>undefined);
-        }
-        await Promise.allSettled(jobs);
+    private async settleEntry(entry:Checkpoint,round?:BackgroundRound):Promise<void>{
+        const key=backgroundKey(entry.scope),sessionId=entry.scope.sessionId;
+        if(this.disposed||!entry.settlement||this.entries.get(key)!==entry)return;
+        try{
+            const checkpoint={...entry.scope,...entry.settlement};
+            if(round)await this.host.settle?.(round);
+            else if(this.host.settleScope)await this.host.settleScope(checkpoint);
+            else await this.host.settle?.(checkpoint);
+            this.errors.delete('settlement:'+key);
+        }catch(error){this.entryFailure(key,sessionId,'settlement',error);}
+        if(this.disposed)return;
+        if(this.entries.get(key)===entry){this.entries.delete(key);this.blocked.delete(key);}
+        await this.persist();
     }
     private persist(){const value=[...this.entries.values()].map(e=>({...e,scope:{...e.scope}}));const write=this.saveTail.catch(()=>undefined).then(()=>this.host.save(value));this.saveTail=write;return write;}
     private defer(key:string,sessionId:string,reason:string){if(this.blocked.get(key)===reason)return;this.blocked.set(key,reason);this.host.log(`EXT: background.delivery.deferred | sessionId=${sessionId} | scope=${key} | reason=${reason}`);}

@@ -3,7 +3,7 @@ import { finalAnswerPresentation } from '../../src/background/FinalAnswers';
 import { parseBackgroundScope, supersedesBackgroundRound, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
 import { applyBackgroundRound, backgroundAppendRoots, visibleBackgroundAnchor, backgroundParent as parentOf } from '../../src/background/BackgroundSnapshot';
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,any>;[key:string]:unknown}
-interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;segmentsByNoticeKey?:Map<string,unknown>;backgroundRounds?:BackgroundRound[];thinkingId?:string|null;lastTurnUserId?:string|null}
+interface Session {handoffs?:Map<string,string>;timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;segmentsByNoticeKey?:Map<string,unknown>;backgroundRounds?:BackgroundRound[];thinkingId?:string|null;lastTurnUserId?:string|null}
 /** Discover only explicit visible user-parent bindings; native reads still prove every association. */
 export function discoverBackgroundScopes(sessionId:string,session:Session){
     const scopes=new Map<string,{sessionId:string;rootId:string;anchorId:string}>();
@@ -36,16 +36,22 @@ export function acceptForegroundHandoff(sessionId:string,session:Session,anchorI
         // The extension supplies the captured canonical root, which may still be
         // awaiting its local-to-native ID upgrade in this same finalization.
         anchor.meta={...anchor.meta,backgroundHandoff:scope};
+        (session.handoffs??=new Map()).set(scope.rootId,anchorId);
         if(round)hydrateBackgroundRounds(sessionId,session,[round]);
         return true;
     }catch{return false;}
+}
+function clearHandoff(session:Session,root:string,id:string){
+    if(session.handoffs?.get(root)===id)session.handoffs.delete(root);
+    const anchor=session.messagesById.get(id);
+    if(anchor?.meta)delete anchor.meta.backgroundHandoff;
 }
 export function settleForegroundHandoff(sessionId:string,session:Session,value:unknown):boolean{
     const status=value as {sessionId?:string;rootId?:string;anchorId?:string;terminal?:boolean};
     if(status?.sessionId!==sessionId||status.terminal!==true||typeof status.anchorId!=='string')return false;
     const anchor=session.messagesById.get(status.anchorId),scope=anchor?.meta?.backgroundHandoff;
     if(!scope||scope.sessionId!==sessionId||scope.rootId!==status.rootId)return false;
-    delete anchor!.meta!.backgroundHandoff;return true;
+    clearHandoff(session,scope.rootId,status.anchorId);return true;
 }
 /** The session store owns receipts; this adapter never changes original final bodies or busy flags. */
 export function acceptBackgroundRound(sessionId:string,session:Session,value:unknown,write:(message:Message,afterId?:string)=>void,reject?:(reason:string)=>void):boolean{
@@ -68,7 +74,7 @@ export function acceptBackgroundRound(sessionId:string,session:Session,value:unk
         const position=after.sessionData.meta.timelineMessageIds.indexOf(m.id);write(m,after.sessionData.meta.timelineMessageIds[position+1]);
     }
     session.backgroundRounds=after.sessionData.meta.backgroundRounds;
-    const anchor=session.messagesById.get(round.anchorId);if(anchor?.meta)delete anchor.meta.backgroundHandoff;
+    clearHandoff(session,round.rootId,round.anchorId);
     return true;
 }
 export function hydrateBackgroundRounds(sessionId:string,session:Session,values:unknown):void{

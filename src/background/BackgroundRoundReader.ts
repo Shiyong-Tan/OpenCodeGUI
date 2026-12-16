@@ -22,22 +22,29 @@ export class BackgroundRoundReader {
     private epoch=0;
     private readonly foregroundFinals=new Set<string>();
     foregroundComplete(scope:BackgroundScope){return this.foregroundFinals.has(scope.sessionId+':'+scope.rootId+':'+scope.anchorId);}
+    // A handoff is a read hint only. It never authorizes admission on its own.
+    private readonly handoffs=new Map<string,BackgroundScope>();
+    beginHandoff(scope:BackgroundScope){
+        this.handoffs.set(scope.sessionId+':'+scope.rootId,parseBackgroundScope(scope));
+        while(this.handoffs.size>32)this.handoffs.delete(this.handoffs.keys().next().value!);
+    }
+    handoffScope(session:string,root:string){return this.handoffs.get(session+':'+root);}
     private readonly pendingScopes=new Map<string,BackgroundScope>();
     pendingScope(session:string,root:string){return this.pendingScopes.get(session+':'+root);}
     private readonly pendingRoots = new Set<string>();
     private readonly reportRoots = new Map<string,string>();
     private readonly messageRoots = new Map<string,string>();
     private readonly changeProofs = new Map<string,PromptChangeProof>();
-    changeProof(session:string){return this.changeProofs.get(session);}
+    changeProof(session:string,root?:string){return this.changeProofs.get(root?session+':'+root:session);}
     reportRoot(session:string,child:string) { const root=this.reportRoots.get(session+':'+child);return root==='unknown'||root&&this.pendingRoots.has(session+':'+root)?root:undefined; }
     messageRoot(session:string,id:string) { return this.messageRoots.get(session+':'+id); }
-    clearRouting(){this.epoch++;this.cache=new WeakMap();this.pendingRoots.clear();this.pendingScopes.clear();this.foregroundFinals.clear();this.reportRoots.clear();this.messageRoots.clear();this.changeProofs.clear();}
+    clearRouting(){this.epoch++;this.cache=new WeakMap();this.pages=new WeakMap();this.pendingRoots.clear();this.pendingScopes.clear();this.handoffs.clear();this.foregroundFinals.clear();this.reportRoots.clear();this.messageRoots.clear();this.changeProofs.clear();}
     private cache=new WeakMap<V2Backend,Map<string,BackendMessage[]>>();
     private readonly reads=new KeyedSerialQueue();
     read(backend:V2Backend,scopes:BackgroundScope[],canonicalAnchors:ReadonlyMap<string,string>=new Map(),appendRoots:ReadonlyMap<string,string>=new Map()):Promise<BackgroundRound[]> {
         if(!scopes.length||scopes.length>32)return Promise.resolve([]);
         const epoch=this.epoch,owned=scopes.map(parseBackgroundScope),anchors=new Map(canonicalAnchors),appends=new Map(appendRoots);
-        return this.reads.run(owned[0].sessionId,()=>{
+        return this.reads.run(owned[0].sessionId+':'+owned[0].rootId,()=>{
             if(epoch!==this.epoch)throw Error('Background observation binding changed');
             return this.readCurrent(backend,owned,anchors,appends);
         });
@@ -170,7 +177,7 @@ export class BackgroundRoundReader {
         for(const scope of scopes){
             const key=sessionId+':'+scope.rootId+':'+scope.anchorId,group=groups.get(scope.rootId),anchor=records.find(r=>r.id===scope.anchorId);
             this.foregroundFinals.delete(key);
-            if(anchor?.kind==='assistant'&&anchor.native.finish==='stop'&&owners.get(anchor.id)===scope.rootId&&group?.children.size===0&&!pending(scope.rootId)){this.foregroundFinals.add(key);this.pendingScopes.delete(sessionId+':'+scope.rootId);}
+            if(anchor?.kind==='assistant'&&anchor.native.finish==='stop'&&owners.get(anchor.id)===scope.rootId&&group?.children.size===0&&!pending(scope.rootId)){this.foregroundFinals.add(key);this.handoffs.delete(sessionId+':'+scope.rootId);this.pendingScopes.delete(sessionId+':'+scope.rootId);}
         }
         while(this.foregroundFinals.size>256)this.foregroundFinals.delete(this.foregroundFinals.values().next().value!);
         const answersFor=(root:string,replyId:string)=>records.slice(0,records.findIndex(r=>r.id===replyId)+1)
@@ -191,7 +198,7 @@ export class BackgroundRoundReader {
         const childIds=[...new Set([...relevant].flatMap(root=>[...groups.get(root)!.children]))];
         if(childIds.length>128)throw Error('Background child bound exceeded');
         if(!childIds.length&&!scopes.some(s=>completedLegacyRoots.has(s.rootId))){
-            this.rememberChangeProof(sessionId,records,owners,fileCalls,associations?.declared,associations?.taskIds,associations?.fileReports);
+            this.rememberChangeProof(sessionId,roots,records,owners,fileCalls,associations?.declared,associations?.taskIds,associations?.fileReports);
             return foregroundRounds;
         }
         for(let i=0;i<childIds.length;i+=4)await Promise.all(childIds.slice(i,i+4).map(async id=>{
@@ -212,9 +219,15 @@ export class BackgroundRoundReader {
             throw Error('Background ancestry bound');
         }));
         if(epoch!==this.epoch)throw Error('Background observation binding changed');
-        for(const [id,root] of owners)this.messageRoots.set(sessionId+':'+id,root);
-        for(const call of calls.values())this.reportRoots.set(sessionId+':'+call.childId,call.ambiguous?'unknown':call.rootId);
-        this.rememberChangeProof(sessionId,records,owners,fileCalls,associations?.declared,associations?.taskIds,associations?.fileReports);
+        for(const [id,root] of owners){
+            const key=sessionId+':'+id;
+            if(relevant.has(root)||!this.messageRoots.has(key))this.messageRoots.set(key,root);
+        }
+        for(const call of calls.values()){
+            const key=sessionId+':'+call.childId,previous=this.reportRoots.get(key);
+            if(!previous||relevant.has(call.rootId)||relevant.has(previous))this.reportRoots.set(key,call.ambiguous?'unknown':call.rootId);
+        }
+        this.rememberChangeProof(sessionId,roots,records,owners,fileCalls,associations?.declared,associations?.taskIds,associations?.fileReports);
         while(this.messageRoots.size>4096)this.messageRoots.delete(this.messageRoots.keys().next().value!);
         while(this.reportRoots.size>128)this.reportRoots.delete(this.reportRoots.keys().next().value!);
         const childrenFor=(root:string)=>runtime.children.filter(c=>{
@@ -268,7 +281,7 @@ export class BackgroundRoundReader {
             const alias=!!closed&&![...invocations.values()].some(c=>c.rootId===scope.rootId);
             const reply=alias?anchor:group.latest;
             const phase:BackgroundRound['phase']=closed?(closed.failed?'failed':'complete'):children.length||unresolved||group.links.size?'working':'summarizing';
-            const rootKey=sessionId+':'+scope.rootId;if(closed){this.pendingRoots.delete(rootKey);this.pendingScopes.delete(rootKey);}else{this.pendingRoots.add(rootKey);this.pendingScopes.set(rootKey,scope);while(this.pendingScopes.size>256)this.pendingScopes.delete(this.pendingScopes.keys().next().value!);}
+            const rootKey=sessionId+':'+scope.rootId;this.handoffs.delete(rootKey);if(closed){this.pendingRoots.delete(rootKey);this.pendingScopes.delete(rootKey);}else{this.pendingRoots.add(rootKey);this.pendingScopes.set(rootKey,scope);while(this.pendingScopes.size>256)this.pendingScopes.delete(this.pendingScopes.keys().next().value!);}
             const text=textOf(reply),completedAt=closed?.at,finalAnswers=answersFor(scope.rootId,reply.id);
             const reports=missing?[...new Map(reportsFor(scope.rootId).map(r=>[r.sessionId,r])).values()]:undefined;
             const version=createHash('sha256').update(JSON.stringify([2,scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,finalAnswers,replyPhase(reply),phase,children,completedAt,group.idle?.id,group.finalBoundaryAt,!!missing,reports])).digest('hex');
@@ -277,16 +290,17 @@ export class BackgroundRoundReader {
         }
         return result;
     }
-    private rememberChangeProof(sessionId:string,records:BackendMessage[],owners:ReadonlyMap<string,string>,calls:PromptChangeProof['children'],declared:ReadonlySet<string>=new Set(),taskIds?:ReadonlySet<string>,reports?:ReadonlyMap<string,import('../association/ReplyMetadata').FileReport>):void {
+    private rememberChangeProof(sessionId:string,roots:Set<string>,records:BackendMessage[],owners:ReadonlyMap<string,string>,calls:PromptChangeProof['children'],declared:ReadonlySet<string>=new Set(),taskIds?:ReadonlySet<string>,reports?:ReadonlyMap<string,import('../association/ReplyMetadata').FileReport>):void {
         this.changeProofs.set(sessionId,{records,owners:new Map([...owners].filter(([id])=>!declared.has(id))),children:calls.map(call=>({...call})),
             ...(taskIds?.size?{taskIds:new Set(taskIds)}:{}),...(declared.size?{declaredOwners:new Map([...owners].filter(([id])=>declared.has(id)))}:{}),
             ...(reports?.size?{reports:[...reports].map(([messageId,report])=>({report,messageId,at:Number((records.find(r=>r.id===messageId)?.native.time as {completed?:number})?.completed)||records.find(r=>r.id===messageId)!.createdAt}))}:{})});
-        while(this.changeProofs.size>8)this.changeProofs.delete(this.changeProofs.keys().next().value!);
+        for(const root of roots){const key=sessionId+':'+root;this.changeProofs.delete(key);this.changeProofs.set(key,this.changeProofs.get(sessionId)!);}
+        while(this.changeProofs.size>40)this.changeProofs.delete(this.changeProofs.keys().next().value!);
     }
     /** Read hints for the specific pre-v16 ownership bug; never imports arbitrary remote users. */
     rootRepair(backend:V2Backend,claimed:BackgroundRound):BackgroundRootRepair|undefined{
         if((claimed.ownershipRevision||0)>=2)return;
-        const records=this.cache.get(backend)?.get(claimed.sessionId),rootId=this.messageRoot(claimed.sessionId,claimed.replyId);
+        const records=this.cache.get(backend)?.get(claimed.sessionId+':'+claimed.rootId),rootId=this.messageRoot(claimed.sessionId,claimed.replyId);
         if(!records||!rootId||rootId===claimed.rootId)return;
         const root=records.find(r=>r.id===rootId&&r.kind==='user'),reply=records.find(r=>r.id===claimed.replyId);
         const sourcePosition=records.findIndex(r=>r.id===claimed.rootId),rootPosition=records.findIndex(r=>r.id===rootId);
@@ -298,32 +312,46 @@ export class BackgroundRoundReader {
             rootText:root.native.text,anchorText:textOf(anchor),rootCreatedAt:root.createdAt,anchorCreatedAt:anchor.createdAt,
             orderedIds:records.slice(sourcePosition).map(r=>r.id)};
     }
+    // Coalesce only simultaneous page reads. No completed response can hide a
+    // new report, and no small prompt waits for another prompt's next page.
+    private pages=new WeakMap<V2Backend,Map<string,ReturnType<V2Backend['sessions']['messages']>>>();
+    private page(backend:V2Backend,sessionId:string,limit:number,cursor?:string){
+        let pages=this.pages.get(backend);
+        if(!pages){pages=new Map();this.pages.set(backend,pages);}
+        const key=JSON.stringify([sessionId,limit,cursor]);
+        const existing=pages.get(key);
+        if(existing)return existing;
+        const request=backend.sessions.messages(sessionId,{order:'desc',limit,cursor}).finally(()=>pages.delete(key));
+        pages.set(key,request);
+        return request;
+    }
     private async records(backend:V2Backend,sessionId:string,roots:string[]):Promise<BackendMessage[]>{
         let cache=this.cache.get(backend);if(!cache){cache=new Map();this.cache.set(backend,cache);}
-        const old=cache.get(sessionId),stableEnd=old?stableTranscriptPrefixEnd(old):-1;
+        const key=sessionId+':'+roots.join(':');
+        const old=cache.get(key),stableEnd=old?stableTranscriptPrefixEnd(old):-1;
         const prefix=old&&stableEnd>=0?old.slice(0,stableEnd+1):undefined,boundary=prefix?.at(-1)?.id;
         const incoming:BackendMessage[]=[],seen=new Set<string>();let cursor:string|undefined,limit=6,found=false;
         const proven=(rows:BackendMessage[])=>{const start=Math.max(0,rows.findIndex(r=>roots.includes(r.id)));
             return backgroundPrefixProven(rows,start);};
         while(!found){
-            let page;try{page=await backend.sessions.messages(sessionId,{order:'desc',limit,cursor});}
+            let page;try{page=await this.page(backend,sessionId,limit,cursor);}
             catch(e){if(!(e instanceof BackendOperationError)||e.operation!=='V2 response bound'||limit===1)throw e;limit=Math.max(1,Math.floor(limit/2));continue;}
             for(const r of page.items){
                 if(r.sessionId!==sessionId||seen.has(r.id))throw Error('Background transcript identity mismatch');
                 seen.add(r.id);incoming.push(r);if(incoming.length>4096)throw Error('Background transcript bound');
                 if(boundary?r.id===boundary:r.kind==='user'&&roots.every(id=>seen.has(id))&&proven([...incoming].reverse())){found=true;break;}
             }
-            if(found||!page.next)break;if(page.next===cursor)throw Error('Background cursor did not advance');cursor=page.next;
+            if(found||!page.next)break;if(page.next===cursor)throw Error('Background cursor did not advance');cursor=page.next;if(limit===6)limit=24;
         }
         if(!found)throw Error('Background transcript continuity unavailable');
         const records=boundary?[...prefix!.slice(0,-1),...incoming.reverse()]:incoming.reverse();
         if(!roots.every(id=>records.some(r=>r.id===id))){
-            if(boundary){cache.delete(sessionId);return this.records(backend,sessionId,roots);}
+            if(boundary){cache.delete(key);return this.records(backend,sessionId,roots);}
             throw Error('Background root proof unavailable');
         }
-        if(boundary&&!proven(records)){cache.delete(sessionId);return this.records(backend,sessionId,roots);}
-        if(records.length>4096)throw Error('Background retained proof bound');
-        cache.delete(sessionId);cache.set(sessionId,records);while(cache.size>8)cache.delete(cache.keys().next().value!);
+        if(boundary&&!proven(records)){cache.delete(key);return this.records(backend,sessionId,roots);}
+        if(records.length>4096){cache.delete(key);throw Error('Background retained proof bound');}
+        cache.delete(key);cache.set(key,records);while(cache.size>32)cache.delete(cache.keys().next().value!);
         return records;
     }
 }

@@ -5,6 +5,7 @@ import type { BackgroundRound, BackgroundScope } from './BackgroundProtocol';
 export interface ForegroundHandoff extends BackgroundScope { round?: BackgroundRound }
 interface Reader {
     readonly supportsIndependentBackgroundTasks: boolean;
+    beginBackgroundHandoff?(scope:BackgroundScope):void;
     readBackgroundRounds(scopes: BackgroundScope[], anchors: ReadonlyMap<string,string>): Promise<BackgroundRound[]>;
     isNativePromptFinal(scope: BackgroundScope): Promise<boolean>;
 }
@@ -15,6 +16,7 @@ export async function readForegroundHandoff(reader: Reader, identity: FinalizeTu
     const scope = { sessionId: identity.sessionId, rootId, anchorId: identity.assistantMessageId };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+        reader.beginBackgroundHandoff?.(scope);
         const observe = async (): Promise<ForegroundHandoff | undefined> => {
             const rounds = await reader.readBackgroundRounds([scope], new Map([[scope.anchorId, rootId]]));
             const round = rounds.find(r => r.sessionId === scope.sessionId && r.rootId === rootId && r.anchorId === scope.anchorId);

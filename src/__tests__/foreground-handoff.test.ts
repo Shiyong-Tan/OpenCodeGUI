@@ -31,3 +31,20 @@ test('slow observation releases a checking receipt after one second',async()=>{
         expect(await pending).toEqual(scope);
     }finally{jest.useRealTimers();}
 });
+
+test('Append stays available only for the visible handoff owner until settlement',()=>{
+ const {acceptForegroundHandoff,settleForegroundHandoff}=require('../../webview-src/continuation/background-presentation');
+ const {createAppendSnapshotController}=require('../../webview-src/continuation/append-snapshot-controller');
+ const root={id:scope.rootId,role:'user'},anchor={id:scope.anchorId,role:'assistant'};
+ const session={messagesById:new Map([[root.id,root],[anchor.id,anchor]]),timeline:[root.id,anchor.id],hiddenSet:new Set<string>(),turnFullyFinalized:true};
+ const controller=createAppendSnapshotController({});
+ expect(acceptForegroundHandoff(scope.sessionId,session,anchor.id,scope)).toBe(true);
+ expect(controller.canAppend(session,root,scope.sessionId)).toBe(true);
+ expect(controller.canAppend(session,root,'ses_other')).toBe(false);
+ expect(controller.canAppend(session,{id:'msg_other',role:'user'},scope.sessionId)).toBe(false);
+ session.hiddenSet.add(anchor.id);
+ expect(controller.canAppend(session,root,scope.sessionId)).toBe(false);
+ session.hiddenSet.clear();
+ expect(settleForegroundHandoff(scope.sessionId,session,{...scope,terminal:true})).toBe(true);
+ expect(controller.canAppend(session,root,scope.sessionId)).toBe(false);
+});

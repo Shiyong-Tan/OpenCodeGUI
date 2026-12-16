@@ -249,6 +249,15 @@ remain visible, but shared-file diffs and independent Undo are unavailable;
 Force Undo cannot bypass provenance uncertainty. Child reuse across different
 prompt owners without native per-attempt ranges remains fail-closed.
 
+Background monitoring schedules each assistant anchor independently. Transcript
+reads serialize by session and prompt root, share simultaneous page requests,
+and refresh from a proven stable prefix for that root. A history limit defers
+only the affected checkpoint for five minutes and never implies completion.
+On reload, a matching terminal snapshot and collected change record can retire
+a stale checkpoint without re-collecting files. During foreground handoff the
+visible prompt retains its Append action. The host rechecks native ownership,
+pending state and the service binding before it queues the original task ID.
+
 Prompt commits can finish out of timeline order. Their Undo selects commits by
 explicit prompt identity and commit order, then records an aggregate internal
 workspace checkpoint after selective file application. Restore checkpoints do

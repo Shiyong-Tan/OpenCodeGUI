@@ -181,3 +181,37 @@ test('a backwards or foreign observation cannot replace an outstanding settlemen
  await f.monitor.track(scope,false,{...round('complete'),replyId:scope.anchorId});await f.monitor.tick();
  expect(f.host.publish).not.toHaveBeenCalled();f.monitor.dispose();
 });
+
+test('a stalled and then oversized checkpoint does not block newer cards in the same session',async()=>{
+ const old={...scope,rootId:'msg_old',anchorId:'msg_oldAnchor'};
+ const f=fixture([{scope:old,pending:true,observed:true}]);
+ let release!:()=>void,oldReads=0;
+ const blocked=new Promise<void>(resolve=>release=resolve);
+ (f.host.read as jest.Mock).mockImplementation(async([task]:typeof scope[])=>{
+  if(task.rootId===old.rootId){oldReads++;await blocked;throw Error('Background transcript bound');}
+  return [round()];
+ });
+ await f.monitor.track(scope);
+ const first=f.monitor.tick();
+ try{
+  for(let i=0;i<30&&!f.host.publish.mock.calls.length;i++)await Promise.resolve();
+  expect(f.host.publish).toHaveBeenCalledWith(round());
+ }finally{release();await first;}
+ await f.monitor.tick();
+ expect(oldReads).toBe(1);
+ expect(f.host.save.mock.calls.at(-1)![0]).toEqual(expect.arrayContaining([expect.objectContaining({scope:old,pending:true})]));
+ expect(f.host.notify).not.toHaveBeenCalled();
+ f.monitor.dispose();
+});
+
+test('reloaded settled evidence retires only its own checkpoint and respects a later waiting message',async()=>{
+ const old={...scope,rootId:'msg_old',anchorId:'msg_old_anchor'};
+ const f=fixture([{scope:old,pending:true},{scope:{...scope,waitingReplyId:'msg_anchor'},pending:true}]);
+ await f.monitor.retireSettled({...round('complete'),replyId:'msg_anchor'});
+ expect(f.host.save).not.toHaveBeenCalled();
+ await f.monitor.retireSettled(round('complete'));
+ expect(f.host.save.mock.calls.at(-1)![0]).toMatchObject([{scope:old}]);
+ expect(f.host.publish).not.toHaveBeenCalled();
+ expect(f.host.notify).not.toHaveBeenCalled();
+ f.monitor.dispose();
+});

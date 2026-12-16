@@ -10,6 +10,10 @@ export type AppendFinalizeResult = { items: any[]; changed: boolean };
 export type AppendHydrationResult = { rootCount: number; appendCount: number; restoredRootUserKey: string };
 
 export function createAppendSnapshotController(options: AppendSnapshotControllerOptions) {
+  function isPersistableId(id: unknown): id is string {
+    return typeof id === 'string' && id.length > 0 && !id.startsWith('local-') && !id.startsWith('tmp:');
+  }
+
   function sanitizeItem(item: any, session: any): Record<string, unknown> | null {
     if (!item || typeof item !== 'object') return null;
     const output: Record<string, unknown> = {};
@@ -23,16 +27,13 @@ export function createAppendSnapshotController(options: AppendSnapshotController
     copyString('text', 20_000);
     copyString('inboxId', 512);
     copyString('delivery', 16);
-    const appendUserMsgId = options.resolveMessageKey(session, item.appendUserMsgId) || item.appendUserMsgId;
-    if (typeof appendUserMsgId === 'string' && appendUserMsgId.length && !appendUserMsgId.startsWith('local-') && !appendUserMsgId.startsWith('tmp:')) {
-      output.appendUserMsgId = appendUserMsgId;
+    for (const key of ['appendUserMsgId', 'rootUserMsgId']) {
+      const id = options.resolveMessageKey(session, item[key]) || item[key];
+      if (isPersistableId(id)) output[key] = id;
     }
-    const rootUserMsgId = options.resolveMessageKey(session, item.rootUserMsgId) || item.rootUserMsgId;
-    if (typeof rootUserMsgId === 'string' && rootUserMsgId.length && !rootUserMsgId.startsWith('local-') && !rootUserMsgId.startsWith('tmp:')) {
-      output.rootUserMsgId = rootUserMsgId;
+    for (const key of ['createdAt', 'updatedAt']) {
+      if (Number.isFinite(item[key])) output[key] = item[key];
     }
-    if (typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)) output.createdAt = item.createdAt;
-    if (typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt)) output.updatedAt = item.updatedAt;
     return Object.keys(output).length ? output : null;
   }
 
@@ -61,7 +62,7 @@ export function createAppendSnapshotController(options: AppendSnapshotController
     if (!session || !(session.messagesById instanceof Map)) return false;
     let changed = false;
     for (const message of session.messagesById.values()) {
-      if (!message || message.role !== 'user' || !Array.isArray(message.meta?.appendedPrompts)) continue;
+      if (message?.role !== 'user' || !getItems(message).length) continue;
       const result = normalizeItemsForFinalize(message.meta.appendedPrompts);
       if (!result.changed) continue;
       message.meta = { ...(message.meta || {}), appendedPrompts: result.items };
@@ -75,11 +76,11 @@ export function createAppendSnapshotController(options: AppendSnapshotController
     const entries: any[] = [];
     const seenRoots = new Set<string>();
     for (const message of session.messagesById.values()) {
-      if (!message || message.role !== 'user') continue;
+      if (message?.role !== 'user') continue;
       const items = sanitizeItems(message.meta?.appendedPrompts, session);
       if (!items.length) continue;
       const rootMessageId = options.resolveMessageKey(session, message.id) || message.id;
-      if (typeof rootMessageId !== 'string' || !rootMessageId.length || rootMessageId.startsWith('local-') || rootMessageId.startsWith('tmp:')) continue;
+      if (!isPersistableId(rootMessageId)) continue;
       if (seenRoots.has(rootMessageId)) continue;
       seenRoots.add(rootMessageId);
       entries.push({ rootMessageId, appendRootUserKey: rootMessageId, meta: { appendedPrompts: items } });
@@ -93,15 +94,9 @@ export function createAppendSnapshotController(options: AppendSnapshotController
     if (typeof session.finalAssistantLock?.assistantMsgId === 'string' && session.finalAssistantLock.assistantMsgId.length) return false;
     const key = session.appendRootUserKey;
     if (typeof key !== 'string' || !key.length) return false;
-    const candidates = new Set<string>([key]);
-    const resolved = options.resolveMessageKey(session, key);
-    if (typeof resolved === 'string' && resolved.length) candidates.add(resolved);
-    const mappedServer = session.clientKeyToServerId?.get?.(key);
-    if (typeof mappedServer === 'string' && mappedServer.length) candidates.add(mappedServer);
-    const mappedClient = session.serverIdToClientKey?.get?.(key);
-    if (typeof mappedClient === 'string' && mappedClient.length) candidates.add(mappedClient);
-    for (const candidate of candidates) {
-      if (session.messagesById.get(candidate)?.role === 'user') return true;
+    for (const id of [key, options.resolveMessageKey(session, key),
+      session.clientKeyToServerId?.get?.(key), session.serverIdToClientKey?.get?.(key)]) {
+      if (typeof id === 'string' && id && session.messagesById.get(id)?.role === 'user') return true;
     }
     return false;
   }
@@ -113,10 +108,6 @@ export function createAppendSnapshotController(options: AppendSnapshotController
     const roots = collect(session);
     if (!roots.length) return;
     options.postMessage({ type: 'appendSnapshotMeta', sessionId, roots, reason });
-    options.postMessage({
-      type: 'ui-debug',
-      payload: ['[WV][APPEND_SNAPSHOT_META]', `sessionId=${sessionId}`, `reason=${reason}`, `rootCount=${roots.length}`, `appendCount=${roots.reduce((sum, root) => sum + (Array.isArray(root.meta?.appendedPrompts) ? root.meta.appendedPrompts.length : 0), 0)}`],
-    });
   }
 
   function restore(sessionId: string, session: any): AppendHydrationResult {
@@ -127,14 +118,14 @@ export function createAppendSnapshotController(options: AppendSnapshotController
     const protectInflightAppendRoot = hasProtectedInflightRoot(session);
     const shouldNormalizeFinalizedAppendItems = session.turnFullyFinalized === true;
     for (const message of session.messagesById.values()) {
-      if (!message || message.role !== 'user') continue;
+      if (message?.role !== 'user') continue;
       let items = sanitizeItems(message.meta?.appendedPrompts, session);
       if (!items.length) continue;
       if (shouldNormalizeFinalizedAppendItems) items = normalizeItemsForFinalize(items).items;
       message.meta = { ...(message.meta || {}), appendedPrompts: items };
       rootCount++;
       appendCount += items.length;
-      if (!restoredRootUserKey && typeof message.id === 'string' && message.id.length && !message.id.startsWith('local-') && !message.id.startsWith('tmp:')) {
+      if (!restoredRootUserKey && isPersistableId(message.id)) {
         restoredRootUserKey = message.id;
       }
     }
@@ -154,7 +145,14 @@ export function createAppendSnapshotController(options: AppendSnapshotController
 
   function canAppend(session: any, message: any, activeSessionId: string | null | undefined): boolean {
     if (!session || !message || message.role !== 'user' || !activeSessionId || session.canceledActiveTurn === true) return false;
-    if(session.backgroundRounds?.some((r:any)=>r.sessionId===activeSessionId&&r.rootId===message.id&&['working','summarizing'].includes(r.phase)&&session.timeline?.includes(r.anchorId)&&!session.hiddenSet?.has(r.anchorId)))return true;
+    const root = message.id;
+    const visible = (id:string) => session.timeline?.includes(id) && !session.hiddenSet?.has(id);
+    if (session.backgroundRounds?.some((r:any) => r.sessionId === activeSessionId && r.rootId === root &&
+        ['working','summarizing'].includes(r.phase) && visible(r.anchorId))) return true;
+    const id = session.handoffs?.get(root);
+    const scope = id && session.messagesById.get(id)?.meta?.backgroundHandoff;
+    if (scope?.sessionId === activeSessionId && scope.rootId === root && scope.anchorId === id &&
+        visible(root) && visible(id) && !session.backgroundRounds?.some((r:any) => r.anchorId === id)) return true;
     return session.backendTurnInFlight === true && session.turnFullyFinalized !== true && !session.finalAssistantLock?.assistantMsgId
       && Boolean(session.appendRootUserKey && message.id === session.appendRootUserKey);
   }
@@ -163,12 +161,16 @@ export function createAppendSnapshotController(options: AppendSnapshotController
     return getItems(message).some((item) => item && item.status === 'sending');
   }
 
+  function appendRoots(session: any) {
+    return [...session.messagesById.values()].filter(m => m?.role === 'user')
+      .map(m => ({ id: m.id, role: m.role, items: getItems(m) }));
+  }
+
   function resolveRootMessage(session: any, message: any): any | null {
     if (!session?.messagesById) return null;
-    const messages = [...session.messagesById.values()].filter((candidate) => candidate?.role === 'user').map((candidate) => ({ id: candidate.id, role: candidate.role, items: getItems(candidate) }));
     const aliases: Array<[string, string]> = [];
     for (const map of [session.serverIdToClientKey, session.clientKeyToServerId, session.serverIdToKey]) for (const [from, to] of map?.entries?.() || []) if (typeof from === 'string' && typeof to === 'string') aliases.push([from, to]);
-    const plan = planAppendRoot({ messages, message, appendRootUserKey: session.appendRootUserKey, lastTurnUserId: session.lastTurnUserId, aliases });
+    const plan = planAppendRoot({ messages: appendRoots(session), message, appendRootUserKey: session.appendRootUserKey, lastTurnUserId: session.lastTurnUserId, aliases });
     return plan.rootId ? session.messagesById.get(plan.rootId) || null : null;
   }
 
@@ -194,15 +196,14 @@ export function createAppendSnapshotController(options: AppendSnapshotController
   function upsertItem(message: any, item: any): any | null {
     if (!message) return null;
     if (!message.meta) message.meta = {};
-    const plan = planAppendItemUpsert(Array.isArray(message.meta.appendedPrompts) ? message.meta.appendedPrompts : [], item);
+    const plan = planAppendItemUpsert(getItems(message), item);
     message.meta.appendedPrompts = [...plan.items];
     return plan.next;
   }
 
   function markSeenByAssistantParent(session: any, parentId: string): boolean {
     if (!session || !parentId || !(session.messagesById instanceof Map)) return false;
-    const roots = [...session.messagesById.values()].filter((message) => message?.role === 'user').map((message) => ({ id: message.id, role: message.role, items: getItems(message) }));
-    const plan = planAssistantParentSeen(roots, parentId); const root = plan.rootId ? session.messagesById.get(plan.rootId) : null;
+    const plan = planAssistantParentSeen(appendRoots(session), parentId); const root = plan.rootId ? session.messagesById.get(plan.rootId) : null;
     if (!root || !plan.changed) return false;
     for (const item of plan.items) upsertItem(root, item);
     return true;

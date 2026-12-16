@@ -491,3 +491,30 @@ test('a report delivered during another prompt tool frame invalidates the earlie
     f.push(f.record('msg_switch','agent-switched'));
     expect((await reader.read(f.backend,[scope]))[0].completionNotice).toBe('missing_summary');
 });
+
+test('a 4096-record overflow and a slow older page cannot block a reused child card for a newer prompt',async()=>{
+ const f=fixture(),reader=new BackgroundRoundReader();
+ const old={...scope,rootId:'msg_old',anchorId:'msg_old_anchor'};
+ f.rows().unshift(f.record(old.rootId,'user'),f.assistant(old.anchorId,'Older prompt'),
+    ...Array.from({length:4110},(_,i)=>f.record('msg_history_'+i,'agent-switched')));
+ const original=f.messages.getMockImplementation()!;
+ let release!:()=>void,entered!:()=>void;
+ const gate=new Promise<void>(resolve=>release=resolve),started=new Promise<void>(resolve=>entered=resolve);
+ f.messages.mockImplementation(async(id,input)=>{
+    if(input.cursor==='6'){entered();await gate;}
+    return original(id,input);
+ });
+ const oldRead=expect(reader.read(f.backend,[old])).rejects.toThrow('Background transcript bound');
+ await started;
+ try{
+    const [first]=await reader.read(f.backend,[scope]);
+    expect(first.children.map(c=>c.sessionId)).toEqual(['ses_childA']);
+ }finally{release();await oldRead;}
+ const next=f.assistant('msg_next','Next stage','ses_childA');
+ (next.tools[0].native.state as any).input={sessionID:'ses_childA',description:'Stage verified SAT Nano resources'};
+ f.push(f.report('msg_report','ses_childA'),next);
+ const [updated]=await reader.read(f.backend,[scope]);
+ expect(updated.children.map(c=>c.title)).toEqual(['Stage verified SAT Nano resources']);
+ expect(reader.pendingScope(scope.sessionId,scope.rootId)).toEqual(scope);
+ expect(reader.changeProof(scope.sessionId,scope.rootId)?.records.length).toBeLessThan(10);
+});

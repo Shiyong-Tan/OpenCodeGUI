@@ -5512,11 +5512,11 @@ export class OpenCodeClient {
         eligible:s=>!this.canceledActiveTurnBySession.get(s.sessionId)&&(this.turnStateBySession.has(s.sessionId)&&!this.turnFinishedBySession.has(s.sessionId)&&this.foregroundPromptRoot(s.sessionId)===s.rootId||!!this.backgroundReader.pendingScope(s.sessionId,s.rootId)),
         foreground:s=>this.turnStateBySession.has(s.sessionId)&&this.foregroundPromptRoot(s.sessionId)===s.rootId,
         visible:s=>this.promptReviewGuard?.({...s,anchorId:this.backgroundReader.pendingScope(s.sessionId,s.rootId)?.anchorId})??Promise.resolve(false),
-        children:s=>[...new Set((this.backgroundReader.changeProof(s.sessionId)?.children||[]).filter(c=>c.rootId===s.rootId&&!c.ambiguous).map(c=>c.childId))],
+        children:s=>[...new Set((this.backgroundReader.changeProof(s.sessionId,s.rootId)?.children||[]).filter(c=>c.rootId===s.rootId&&!c.ambiguous).map(c=>c.childId))],
         healthy:async s=>{
             if(!this.normalSupervisor||this.normalSupervisor.status()!=='connected')return false;
             const view=await this.readSupervisorState(s.sessionId);if(view.status!=='observed')return false;
-            const children=new Set((this.backgroundReader.changeProof(s.sessionId)?.children||[]).filter(c=>c.rootId===s.rootId&&!c.ambiguous).map(c=>c.childId));
+            const children=new Set((this.backgroundReader.changeProof(s.sessionId,s.rootId)?.children||[]).filter(c=>c.rootId===s.rootId&&!c.ambiguous).map(c=>c.childId));
             return view.view.executions.some(e=>children.has(e.childSessionId)&&e.health==='running'&&!e.coverageUnknown&&e.lastObservationAgeMs!==null&&e.lastObservationAgeMs<15000&&e.lastActivityAgeMs<300000);
         },
         register:(s,id)=>{const roots=this.nativeAppendRootsBySession.get(s.sessionId)||new Map<string,string>();roots.set(id,s.rootId);this.nativeAppendRootsBySession.set(s.sessionId,roots);return()=>{roots.delete(id);};},
@@ -5580,10 +5580,10 @@ export class OpenCodeClient {
                 proof?.taskIds?.has(scope.rootId)&&proof.declaredOwners?.get(id)===scope.rootId;
             return proof?.owners.get(scope.rootId)===scope.rootId&&owner(scope.anchorId)&&(!replyId||owner(replyId));
         };
-        let proof=this.backgroundReader.changeProof(scope.sessionId);
+        let proof=this.backgroundReader.changeProof(scope.sessionId,scope.rootId);
         if(!owns(proof)){
             await this.readBackgroundRounds([scope],new Map([[scope.anchorId,scope.rootId]]));
-            proof=this.backgroundReader.changeProof(scope.sessionId);
+            proof=this.backgroundReader.changeProof(scope.sessionId,scope.rootId);
         }
         if(binding!==this.protocolBinding||!binding.isCurrent())return;
         if(!owns(proof))throw Error('Prompt change ownership proof unavailable');
@@ -5621,15 +5621,18 @@ export class OpenCodeClient {
     public async isNativePromptFinal(scope:BackgroundScope):Promise<boolean>{
         return this.supportsIndependentBackgroundTasks&&this.backgroundReader.foregroundComplete(scope);
     }
+    public beginBackgroundHandoff(scope:BackgroundScope):void{
+        this.backgroundReader.beginHandoff(scope);
+    }
     public canAppendToBackground(session:string,root:string):boolean{
-        return this.supportsIndependentBackgroundTasks&&!!this.backgroundReader.pendingScope(session,root);
+        return this.supportsIndependentBackgroundTasks&&!!(this.backgroundReader.pendingScope(session,root)||this.backgroundReader.handoffScope(session,root));
     }
     /** Admit a follow-up to a verified pending root without opening or mutating a foreground turn. */
     public async appendBackgroundPrompt(session:string,root:string,text:string):Promise<{inboxId:string;anchorId:string;generation:number;uncertain?:boolean}>{
-        const scope=this.backgroundReader.pendingScope(session,root),binding=this.protocolBinding;
+        const scope=this.backgroundReader.pendingScope(session,root)??this.backgroundReader.handoffScope(session,root),binding=this.protocolBinding;
         if(!scope||!binding?.native)throw Error('This background task is no longer appendable.');
         const rounds=await this.readBackgroundRounds([scope],new Map([[scope.anchorId,root]]));
-        const round=rounds.find(r=>r.rootId===root);
+        const round=rounds.find(r=>r.sessionId===session&&r.rootId===root&&r.anchorId===scope.anchorId);
         if(!round||['complete','failed'].includes(round.phase)||binding!==this.protocolBinding||!binding.isCurrent())throw Error('This background task is no longer appendable.');
         const inboxId=`msg_${Date.now().toString(36)}_${crypto.randomBytes(10).toString('hex')}`;
         const roots=this.nativeAppendRootsBySession.get(session)||new Map<string,string>();roots.set(inboxId,root);this.nativeAppendRootsBySession.set(session,roots);

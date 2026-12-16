@@ -5010,6 +5010,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
                         const persisted=(snapshot as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}})?.sessionData?.meta?.backgroundRounds?.find(round=>
                             round.sessionId===scope.sessionId&&round.rootId===scope.rootId&&round.anchorId===scope.anchorId&&['complete','failed'].includes(round.phase));
                         if(persisted&&!persisted.completionNotice&&await this.reuseBackgroundSettlement(persisted)){
+                            await this.backgroundRounds.retireSettled(persisted);
                             this.backgroundProjection.publish(persisted);
                             this.postPromptTaskStatus(scope,persisted.completionNotice||persisted.phase==='failed'?'attention':'complete',true);continue;
                         }

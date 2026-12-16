@@ -27,3 +27,16 @@ test('ambiguous admission keeps its durable identity and disables retries instea
  const result=await f.client.appendBackgroundPrompt('ses_parent','msg_A','More context');
  expect(result.uncertain).toBe(true);expect(f.client.nativeAppendRootsBySession.get('ses_parent').get(result.inboxId)).toBe('msg_A');expect(f.admit).toHaveBeenCalledTimes(1);
 });
+
+test('a handoff can start an Append read but requires a confirmed matching pending scope before admission',async()=>{
+ const f=fixture();
+ let pending=false;
+ f.client.backgroundReader={pendingScope:()=>pending?f.scope:undefined,handoffScope:()=>f.scope};
+ f.client.readBackgroundRounds.mockResolvedValue([{...f.scope,anchorId:'msg_other',phase:'working'}]);
+ await expect(f.client.appendBackgroundPrompt('ses_parent','msg_A','More')).rejects.toThrow('no longer appendable');
+ expect(f.admit).not.toHaveBeenCalled();
+ f.client.readBackgroundRounds.mockImplementation(async()=>{pending=true;return [{...f.scope,phase:'working'}];});
+ await f.client.appendBackgroundPrompt('ses_parent','msg_A','More');
+ expect(f.admit).toHaveBeenCalledTimes(1);
+ expect(f.admit).toHaveBeenCalledWith('ses_parent',expect.objectContaining({metadata:expect.objectContaining({ocUiTask:expect.objectContaining({taskId:'msg_A'})})}));
+});
