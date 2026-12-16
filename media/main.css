@@ -824,10 +824,14 @@ body {
     position: relative;
 }
 
-.message.user {
-    align-self: flex-end;
+.message.user,
+.sq-user {
     background-color: var(--vscode-button-background);
     color: var(--vscode-button-foreground);
+}
+
+.message.user {
+    align-self: flex-end;
     border-color: rgba(0,0,0,0.08);
     overflow: visible;
     transition: transform 0.16s ease, max-width 0.16s ease;
@@ -2118,7 +2122,7 @@ body.side-question-split > .session-header { margin-right:calc(-1 * var(--sq-wid
 .sq-message p { margin: 0 0 .7em; }
 .sq-message pre { overflow-x: auto; max-width: 100%; }
 .sq-message-body > :last-child { margin-bottom: 0; }
-.sq-user { margin-left: 20px; padding: 10px 12px; border-radius: 10px; background: var(--vscode-textBlockQuote-background, #303033); }
+.sq-user { margin-left: 20px; padding: 10px 12px; border-radius: 10px; }
 .sq-assistant { padding: 2px 0 12px; border-bottom: 1px solid var(--vscode-widget-border, #454545); }
 .sq-message-error, .sq-error { color: var(--vscode-errorForeground, #f48771); font-size: .92em; white-space: pre-wrap; }
 .sq-error:not(:empty) { padding: 6px 14px; }
