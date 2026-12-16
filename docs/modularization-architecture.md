@@ -225,6 +225,12 @@ to remain the frame's last assistant, without tools. It does not synthesize an
 idle record or close the session. Active descendants, waiting-reply fences and
 prompt ownership still gate completion; later prompts never lend their idle.
 
+A terminal child report with missing dispatch ancestry can follow an independent
+foreground answer. The projection seals only a completed formal stop with a
+matching reply marker and direct registered input in the same session. The
+intervening frame may contain settled tool steps with no delegation. The report
+stays unresolved and supplies no ownership evidence for subsequent messages.
+
 Native subagent invocation ownership requires the returned child metadata, not
 the requested `sessionID`. Validation may reject reuse before dispatch; that
 request cannot create a background completion dependency. An error that does

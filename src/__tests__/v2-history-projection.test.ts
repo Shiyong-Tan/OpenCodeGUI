@@ -11,6 +11,42 @@ const dispatch = (child = 'ses_child') => native('msg_dispatch', 'assistant', { 
     state: { status: 'completed', content: [{ type: 'text', text: JSON.stringify({ childSessionId: child }) }] } }] });
 const report = native('msg_report', 'synthetic', { metadata: { source: 'subagent', childID: 'ses_child', state: 'completed' } });
 
+describe('interleaved child report immediately after a direct final', () => {
+    const task = { version: 1, sessionId: 'ses_A', taskId: 'msg_sat' };
+    const prompt = native(task.taskId, 'user', { text: 'SAT?', metadata: { ocUiTask: task } });
+    const search = native('msg_search', 'assistant', { finish: 'tool-calls', time: { created: 2, completed: 3 },
+        content: [{ type: 'tool', id: 'call_search', name: 'grep', state: { status: 'completed', content: [] } }] });
+    const answer = (id = task.taskId, phase = 'final_answer') => native('msg_sat_answer', 'assistant', {
+        finish: 'stop', time: { created: 4, completed: 5 },
+        content: [{ type: 'text', text: '<!-- oc-ui:reply-to=' + id + ' --> Answer', native: { phase } }] });
+    const suffix = [prompt, search, answer(), report];
+
+    test('history length and activity of another task do not change the stop', () => {
+        expect(executionWindowProven('ses_A', suffix, { rootId: prompt.id })).toBe(true);
+        const idle = native('msg_idle', 'idle', { outcome: 'succeeded' });
+        for (const prefix of [[], [user, dispatch()]]) {
+            for (const tail of [[], [assistant], [assistant, idle]]) {
+                const projection = projectHistory('ses_A', [...prefix, ...suffix, ...tail], tail.length < 2);
+                const info = (id: string) => projection.messages.find(m => m.info.id === id)?.info;
+                expect(info('msg_sat_answer')).toMatchObject({ parentID: prompt.id, finish: 'stop', time: { completed: 5 } });
+                if (tail.length) expect(info(assistant.id)?.parentID).toBe(prefix.length ? user.id : report.id);
+            }
+        }
+    });
+
+    test('unresolved continuations, incomplete tools and mismatched IDs stay open', () => {
+        const append = native('msg_append', 'user', { text: 'More', metadata: { ocUiTask: task } });
+        const tool = (name: string, status: string) => native('msg_tool', 'assistant', {
+            finish: 'tool-calls', time: { created: 2, completed: 3 },
+            content: [{ type: 'tool', id: 'call_tool', name, state: { status, content: [] } }] });
+        for (const frame of [[append, answer()], [answer('msg_other')], [answer(task.taskId, 'commentary')],
+            [tool('subagent', 'completed'), answer()], [tool('supervisor_dispatch', 'completed'), answer()],
+            [tool('grep', 'running'), answer()], [dispatch(), answer()]]) {
+            expect(projectHistory('ses_A', [prompt, ...frame, report], true).messages.at(-1)?.info.finish).toBeUndefined();
+        }
+    });
+});
+
 test('a trailing report needs dispatch ancestry even before the next assistant starts',()=>{
     const other=native('msg_other','user',{text:'Other task'});
     const final=native('msg_final','assistant',{finish:'stop',time:{created:2,completed:3},

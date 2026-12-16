@@ -2,7 +2,7 @@ import { stripReplyMetadata, publicProtocolValue } from '../../association/Reply
 import { reviewTask } from '../../background/PromptWatchdog';
 import type { BackendMessage, BackendRecord, BackendSession } from './BackendContract';
 import { array, object, text } from './V2Codec';
-import { completedFinalBoundary } from './NativeFrameBoundary';
+import { completedFinalBoundary, independentReplyBeforeReport } from './NativeFrameBoundary';
 import { nativeInputRoots } from './V2InputOwnership';
 import type { MessageAssociations } from '../../association/NativeMessageAssociations';
 
@@ -22,14 +22,15 @@ export function projectHistory(sessionId: string, transcript: readonly BackendMe
     const inputRoots = associations?.roots ?? nativeInputRoots(transcript);
     let parentId: string | undefined, lastAssistant: UiHistoryMessage | undefined, afterIdle = false;
     let lastFrame: BackendMessage | undefined;
-    for (const message of transcript) {
+    for (const [index, message] of transcript.entries()) {
         // A different prompt can take over without a session-wide idle event.
-        // Unknown notifications and same-task continuations prove no such boundary.
+        // Missing report ancestry is safe only for a proven childless direct reply.
         if (lastAssistant && lastFrame && message.kind === 'synthetic' &&
             objectOrEmpty(message.native.metadata).source === 'subagent') {
             const next = inputRoots.get(message.id), owner = inputRoots.get(lastFrame.id);
             const completed = completedFinalBoundary(lastFrame);
-            if (owner && next && owner !== next && completed !== undefined) {
+            if (owner && completed !== undefined && (next ? owner !== next :
+                independentReplyBeforeReport(sessionId, transcript, index, owner))) {
                 lastAssistant.info.time = { created: lastFrame.createdAt, completed };
                 lastAssistant.info.finish = 'stop';
             }
