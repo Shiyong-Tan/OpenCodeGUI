@@ -2,79 +2,33 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 7.0.0 - 2026-12-16
 
-- Deliver accepted background finals to their original bubble even when a new prompt races the native read; keep bookmark completion aligned with the accepted bubble state and preserve results through stale exports/reload without guessing message order.
+### Background tasks and replies
 
-- Keep reading positions stable during background reply updates: retain live height estimates across revision changes and prevent duplicate structural/measurement scroll compensation.
+- Send a new prompt while earlier subtasks continue. Private task IDs and dispatch records keep replies, subagent cards and activity indicators with the original prompt, including when a child session is reused.
+- Use Append while a prompt moves into the background. Track delivery separately for each addition so an earlier answer cannot close a later request.
+- Show the latest final answer by default. Hover over the reply to expand earlier answers. If subtasks finish without a main-agent summary, show an explicit notice and keep their reports available.
+- Recover pending replies across reloads and retry interrupted delivery. Long histories and large groups of tasks no longer lose updates at the previous record limits.
+- Jump to background prompts from bookmarks below the header. Bookmarks use subtask titles when available, flash on completion and remain visible beside split Side questions.
 
-- Query native child changes per proven execution turn, retain every dispatch/follow-up in file evidence, and stop treating child reuse or historical file-name overlap as automatic conflict. Keep incomplete evidence pending without importing the whole child history or blocking new prompts. Require timely earlier Git checkpoints for sequential shared-path Undo, preserve existing safety fences, and recheck old unverified settlement receipts.
+### Supervisor and progress
 
-- Expand the selected excerpt when opening Side questions or switching discussions, and delete discussions with a single trash-button click.
+- Show current subagent activity and process measurements in the matching reply, including GPU usage when available. Keep the Supervisor switch responsive when old task records remain.
+- Route stall alerts to the owning prompt. After five minutes without progress, the UI can request up to two status checks per prompt from the main agent. These requests can use model tokens.
 
-- Keep task bookmarks visible at the main chat edge when Side questions opens in split view; restore their window-edge position when it closes.
+### Changed files, Undo and Restore
 
-- Preserve the reading position after an upward scroll during a reply; tool status updates no longer force bottom navigation. Sending a new prompt resumes following.
+- Combine file reports from the main agent and its subtasks when the prompt finishes. Apply Git ignore rules and show the first three files with an option to expand the rest.
+- Show a green dot for files linked to a Git checkpoint. Highlight files excluded from automatic Undo in red, explain exclusions on hover and ask before continuing with a partial Undo.
+- Keep file processing separate from reply delivery and new prompts. Preserve nested reverted segments, earlier replies and file lists when collapsing or restoring a conversation.
 
-- Mark files excluded from automatic Undo in red, show ownership explanations on hover, and ask for English Continue/Cancel confirmation before Undo without overriding safety checks.
+### Chat and Side questions
 
-- Stop new prompts and append requests from waiting for historical file scans. Serialize actual workspace writes and admission under a revision-checked gate, reject stale/cancelled requests after waiting, and reuse successfully settled prompt/reply records across reload, including empty file lists.
+- Keep the reading position stable when scrolling up during a reply. Sending another prompt resumes automatic scrolling.
+- Add Copy alongside Quote and Side question in the text selection toolbar. Adjust panel transparency for readability and improve contrast in dark themes.
+- Match Side question user bubbles to the main chat. Render Markdown and equations in selected excerpts, expand the first excerpt by default and remember subsequent visibility choices. Delete discussions with one click.
 
-- Separate asynchronous reply delivery from file settlement so slow Git/diff work cannot block another prompt's final. Persist minimal settlement checkpoints across reload, enforce immutable prompt identity and forward-only reply order, refresh mutable native dispatch results, and align history/background child follow-up ownership.
-- Serialize changelist read/modify/write operations, preserve Undo flags during file refresh, retain original prompt anchors on reload, and release the repository mailbox when filesystem lock acquisition fails. Add interleaved prompt, snapshot/reload, file ownership and Undo/Restore regressions.
-
-- Keep a prompt?s execution owner when older subagent notifications arrive during its tool rounds. Complete background replies independently when native admission omits idle, and repair the specific older snapshot misattachments without changing message bodies or Undo state.
-
-- Preserve multiple native `final_answer` replies for one prompt in the original bubble, including background follow-ups. Keep commentary temporary, prevent duplicate stream updates, and preserve all answers across reload without changing canonical messages or Undo ownership. Show only the latest answer by default; slide the bubble down on hover to reveal a control for earlier answers, without leaving a permanent gap.
-
-- Check native background dependencies before sealing the visible reply, keeping pending or unconfirmed work visibly temporary while the composer remains available. Deliver the later final only after its original prompt snapshot accepts it.
-
-- Read only the current native execution window for final confirmation and message-ID upgrades; avoid unrelated recent-history ancestry scans and log finalization stage durations.
-
-- Reuse verified completed native transcript prefixes and fetch only fresh suffixes during V2 recovery; invalidate on revert/compaction, recheck live status and bound caches to the current connection.
-
-- Recognize explicit child-session reuse after the previous task's terminal notification; keep unresolved overlapping reuse isolated and avoid reporting an unproven final as an empty answer.
-
-- Publish proven background finals even when an unrelated earlier snapshot prefix uses a different display order; retain current-task ordering, hidden-message and Undo fences.
-
-- Rank task-tag labels as nearby topic phrases instead of the first unfiltered words; handle contractions, quoted excerpts, Markdown links and multiline reloads without model calls.
-
-- Recover final replies after waited subagent notifications using confirmed dispatch ancestry and native execution outcomes; keep foreign prompt results isolated and preserve final ownership in recent history.
-
-- Show the first three changed files by default, with an expandable list for the remaining files.
-- Place Show less after the expanded files and remove the shared-file banner while retaining shared-file Undo protection.
-
-- Persist background file-list previews before Git settlement; display reused-subagent files as ownership-unverified related files with Undo protection, including after reload.
-
-- Preserve native background task ownership across appended and steered user inputs; missing observations no longer imply completion. Keep Append available until the owning background round completes, with fresh native validation and independent foreground routing.
-
-- Add equal-width vertical prompt task tags on the right below the header: translucent running tags, continuous completion pulses until clicked, result navigation, persistent acknowledgements, three-tag collapse/expand and long-name hover scrolling. Replace background result toasts with tags.
-- Keep restored subagent cards on their original prompt and display current invocation titles consistently with Supervisor tasks. Reject unproven late tool updates instead of assigning them to the current Thinking bubble.
-
-- Prevent delayed background replies from overwriting a later prompt. Require native replay ancestry, reevaluate cached routes against the current foreground owner, and reject foreign background updates before Webview identity/text/finalization changes. Verify shared-file Undo/Restore fences across reload.
-
-- Require native child metadata before tracking a subagent dispatch. A rejected reuse request no longer creates a phantom background task or blocks another prompt's final reply; errors with confirmed child metadata remain conservatively tracked.
-
-- Finish a background result when its explicitly completed native final is followed directly by a new user prompt without an idle record. Require complete child notifications and retain active-descendant, waiting-reply and prompt-ownership guards.
-
-- Preserve background subagent activity after foreground final when history recovery expands a warm cache or another task's completion steers into the same user execution. Revalidate persisted foreground anchors across reload and keep unrelated child ownership isolated.
-
-- Fix native background file diffs passing assistant/idle IDs to user-only range boundaries. Isolate stale task settlement errors from newer final replies, normalize Windows child directories, and log a background-delivery build identifier.
-- Close stale background projections for legacy blocking Supervisor dispatches that already returned terminal completion, without waiting for a native notification.
-
-- Retry background final delivery after a transient snapshot refusal or missing observation, retaining checkpoints across reload. Admit verified results after internal changed-file cards without relaxing native message ordering or hidden-message boundaries.
-
-- Finish delivered replies when they only forward evidence to another prompt's running task, while preserving explicit follow-up dependencies.
-- Keep background file changes and internal undo commits with their original prompt; defer capture until workspace writers are idle and retain settlement checkpoints across reloads.
-- Support out-of-order prompt commits in selective Undo/Restore. Show shared files with an ownership explanation and block independent/forced Undo when their provenance cannot be separated safely.
-
-- Adapt panel opacity to the current VS Code theme and content behind each panel, improving contrast over bright/dark images with conservative media fallbacks and stable scroll behavior.
-- Set shared floating and side panels to 50% transparency, retaining the 9 px blur and opaque text.
-- Route authenticated Supervisor exceptions and follow-up replies to their original background task or Goal, preserving later prompts, sealed turn state and reload ownership.
-- Route authenticated Supervisor exceptions and follow-up replies to their original background task or Goal, preserving later prompts, sealed turn state and reload ownership.
-- Fix background results remaining stuck after progress follow-ups reuse a running child session. Preserve the original task's result ownership, recover the verified final report after reload, close related waiting bubbles without duplicate results/notifications, and keep later independent child executions isolated.
-- Render Side question selected excerpts with the existing sanitized Markdown/math renderer, preserving formula source and avoiding repeated rendering during answer updates.
-- Refine Side question tabs with newest-first ordering, arrow navigation without a visible horizontal scrollbar, clearer active boundaries and per-tab delete actions on hover/focus. Align source/delete controls and use rounded SVG icons.
 ## 6.3.0 - 2026-12-03
 
 ### Highlights
