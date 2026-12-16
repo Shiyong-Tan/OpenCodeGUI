@@ -215,3 +215,29 @@ test('reloaded settled evidence retires only its own checkpoint and respects a l
  expect(f.host.notify).not.toHaveBeenCalled();
  f.monitor.dispose();
 });
+
+test('32 restored checkpoints cannot reject a new handoff or lose it across reload',async()=>{
+ const stored=Array.from({length:32},(_,i)=>({scope:{sessionId:'ses_'+(i%12),rootId:'msg_old_'+i,anchorId:'msg_anchor_'+i},pending:true}));
+ const f=fixture(stored);
+ let release!:()=>void;
+ const gate=new Promise<void>(resolve=>release=resolve);
+ (f.host.read as jest.Mock).mockImplementation(async([task]:typeof scope[])=>{
+  if(task.rootId===scope.rootId)return [round()];
+  await gate;return [];
+ });
+ const old=f.monitor.tick();
+ try{
+  expect(f.host.read).toHaveBeenCalledTimes(28);
+  await f.monitor.track(scope);
+  await f.monitor.tick();
+  expect(f.host.publish).toHaveBeenCalledWith(round());
+  const saved=f.host.save.mock.calls.at(-1)![0];
+  expect(saved).toHaveLength(33);
+  const restored=fixture(saved);
+  await restored.monitor.tick();await restored.monitor.tick();
+  const roots=(restored.host.read.mock.calls as unknown as [typeof scope[]][]).map(([tasks])=>tasks[0].rootId);
+  expect(new Set(roots).size).toBe(33);
+  expect(restored.host.publish).toHaveBeenCalledWith(round());
+  restored.monitor.dispose();
+ }finally{release();await old;f.monitor.dispose();}
+});

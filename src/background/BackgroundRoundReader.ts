@@ -1,5 +1,5 @@
 import { declaredChildFileTask } from './NativeChildFileRanges';
-import { stripReplyMetadata } from '../association/ReplyMetadata';
+import { stripReplyMetadata, taskFromInput } from '../association/ReplyMetadata';
 import { KeyedSerialQueue } from '../runtime/KeyedSerialQueue';
 import { stableTranscriptPrefixEnd } from '../transport/protocol/NativeTranscriptBoundary';
 import type { BackgroundRootRepair } from './BackgroundRootRepair';
@@ -283,9 +283,16 @@ export class BackgroundRoundReader {
             const phase:BackgroundRound['phase']=closed?(closed.failed?'failed':'complete'):children.length||unresolved||group.links.size?'working':'summarizing';
             const rootKey=sessionId+':'+scope.rootId;this.handoffs.delete(rootKey);if(closed){this.pendingRoots.delete(rootKey);this.pendingScopes.delete(rootKey);}else{this.pendingRoots.add(rootKey);this.pendingScopes.set(rootKey,scope);while(this.pendingScopes.size>256)this.pendingScopes.delete(this.pendingScopes.keys().next().value!);}
             const text=textOf(reply),completedAt=closed?.at,finalAnswers=answersFor(scope.rootId,reply.id);
+            // A subsequent child notification may replace the reply parent.
+            // Confirm delivery from the native user record and its original task.
+            const deliveredAppendIds=records.flatMap((record,index)=>{
+                if(record.kind!=='user'||index<=userPositions.get(scope.rootId)!||appendRoots.get(record.id)!==scope.rootId)return [];
+                const task=taskFromInput(typeof record.native.text==='string'?record.native.text:'',record.native.metadata);
+                return task?.sessionId===sessionId&&task.taskId===scope.rootId?[record.id]:[];
+            });
             const reports=missing?[...new Map(reportsFor(scope.rootId).map(r=>[r.sessionId,r])).values()]:undefined;
-            const version=createHash('sha256').update(JSON.stringify([2,scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,finalAnswers,replyPhase(reply),phase,children,completedAt,group.idle?.id,group.finalBoundaryAt,!!missing,reports])).digest('hex');
-            result.push(parseBackgroundRound({...scope,ownershipRevision:2,...(missing?{completionNotice:'missing_summary',reports}:{}),phase,text,replyPhase:replyPhase(reply),...(finalAnswers.length?{finalAnswers}:{}),replySealed:!!missing||!!group.idle||group.finalBoundaryAt!==undefined,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
+            const version=createHash('sha256').update(JSON.stringify([2,scope.sessionId,scope.rootId,scope.anchorId,reply.id,text,finalAnswers,replyPhase(reply),phase,children,completedAt,group.idle?.id,group.finalBoundaryAt,!!missing,reports,deliveredAppendIds])).digest('hex');
+            result.push(parseBackgroundRound({...scope,ownershipRevision:2,...(deliveredAppendIds.length?{deliveredAppendIds}:{}),...(missing?{completionNotice:'missing_summary',reports}:{}),phase,text,replyPhase:replyPhase(reply),...(finalAnswers.length?{finalAnswers}:{}),replySealed:!!missing||!!group.idle||group.finalBoundaryAt!==undefined,replyId:reply.id,parentId:parents.get(reply.id)||scope.rootId,createdAt:reply.createdAt,observedAt:Date.now(),
                 ...(completedAt?{completedAt}:{}),orderedIds:records.map(r=>r.id),childIds:ids,children,version}));
         }
         return result;

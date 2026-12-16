@@ -5003,7 +5003,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             uiPreferences:this.uiPreferences,
             sideQuestions:this.sideQuestions,
             discoverBackgroundRounds: async scopes => {
-                for (const scope of scopes){
+                // Recover the newest visible prompts before scanning older history.
+                for (const scope of [...scopes].reverse()){
                     const snapshot=(await this.readSnapshot(scope.sessionId))?.obj;
                     if(!visibleBackgroundAnchor(snapshot,scope))continue;
                     try{

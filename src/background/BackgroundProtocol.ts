@@ -4,6 +4,7 @@ import type { GoalActivity } from '../goal/GoalProtocol';
 export interface BackgroundScope { sessionId: string; rootId: string; anchorId: string; waitingReplyId?: string }
 export interface BackgroundReport {messageId:string;sessionId:string;title:string;text:string;outcome:string}
 export interface BackgroundRound extends BackgroundScope {
+    deliveredAppendIds?: string[];
     completionNotice?: 'missing_summary';
     reports?: BackgroundReport[];
     ownershipRevision?: 2;

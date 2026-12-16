@@ -13914,10 +13914,12 @@ function reconcileBackgroundAppend(session, round) {
     for (const item of items) {
         if (!['queued', 'sending'].includes(item.status)) continue;
         const id = item.appendUserMsgId || item.inboxId;
-        if (!id || (id !== parent && id !== round.parentId)) continue;
+        if (!id || item.rootUserMsgId && item.rootUserMsgId !== round.rootId) continue;
         const index = round.orderedIds.indexOf(id);
-        if (index <= round.orderedIds.indexOf(round.rootId) ||
-            index >= round.orderedIds.indexOf(id === parent ? round.anchorId : round.replyId)) continue;
+        if (index <= round.orderedIds.indexOf(round.rootId)) continue;
+        const delivered = Array.isArray(round.deliveredAppendIds) && round.deliveredAppendIds.includes(id);
+        if (!delivered && ((id !== parent && id !== round.parentId) ||
+            index >= round.orderedIds.indexOf(id === parent ? round.anchorId : round.replyId))) continue;
         upsertAppendItem(root, { ...item, status: 'seen', canSteer: false, steerPending: false });
         changed = true;
     }

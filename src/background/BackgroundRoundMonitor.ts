@@ -18,14 +18,18 @@ export interface BackgroundMonitorHost {
 export class BackgroundRoundMonitor {
     private readonly entries=new Map<string,Checkpoint>();
     private readonly retryAfter=new Map<string,number>();
+    // Limit concurrent work, never the number of durable ownership records.
     private readonly deliveries=new Set<string>();
+    private readonly lastPoll=new WeakMap<Checkpoint,number>();
+    private readonly foreground=new WeakSet<Checkpoint>();
+    private pollSequence=0;
     private timer:ReturnType<typeof setTimeout>|undefined;
     private saveTail:Promise<void>=Promise.resolve();
     private readonly errors=new Map<string,string>();
     private readonly blocked=new Map<string,string>();
     private disposed=false;
     constructor(private readonly host:BackgroundMonitorHost){
-        const stored=host.load();if(Array.isArray(stored))for(const v of stored.slice(-32))try{
+        const stored=host.load();if(Array.isArray(stored))for(const v of stored)try{
             const scope=parseBackgroundScope(v.scope);
             const settlement=v.settlement?{replyId:v.settlement.replyId===undefined?undefined:parseBackgroundScope({...scope,waitingReplyId:v.settlement.replyId}).waitingReplyId}:undefined;
             this.entries.set(backgroundKey(scope),{scope,pending:v.pending===true,notified:typeof v.notified==='string'?v.notified:undefined,
@@ -43,8 +47,10 @@ export class BackgroundRoundMonitor {
             // A later, verified summary supersedes a missing-summary settlement.
             // Replace the checkpoint so an old in-flight settlement cannot retire it.
         }
-        if(!previous&&this.entries.size>=32){this.host.log('EXT: background.track.blocked | reason=capacity');return;}
-        this.entries.set(key,{scope,pending,anchorVerified:pending||previous?.anchorVerified});try{await this.persist();}finally{this.schedule(0);}
+        const entry={scope,pending,anchorVerified:pending||previous?.anchorVerified};
+        if(pending&&!observation)this.foreground.add(entry);
+        this.entries.set(key,entry);
+        try{await this.persist();}finally{this.schedule(0);}
     }
     /** Only after the snapshot and the collected change record agree on the terminal reply. */
     async retireSettled(value:BackgroundRound):Promise<void>{
@@ -62,8 +68,16 @@ export class BackgroundRoundMonitor {
         if(this.disposed)return;
         const jobs:Promise<void>[]=[];
         // A slow or oversized history must not own the session's delivery slot.
-        for(const [key,entry] of this.entries){
+        // First poll newly handed-off prompts promptly. Rotate all other
+        // checkpoints in least-recently-polled order, including after reload.
+        const priority=(entry:Checkpoint)=>this.lastPoll.get(entry)??(this.foreground.has(entry)?-1:0);
+        const candidates=[...this.entries].sort((a,b)=>priority(a[1])-priority(b[1]));
+        for(const [key,entry] of candidates){
+            if(this.deliveries.size>=32)break;
+            // Leave four slots available when slow historical reads overlap ticks.
+            if(this.deliveries.size>=28&&!this.foreground.has(entry))continue;
             if(this.deliveries.has(key)||(this.retryAfter.get(key)??0)>Date.now())continue;
+            this.lastPoll.set(entry,++this.pollSequence);
             this.deliveries.add(key);
             jobs.push(this.deliver(entry).then(round=>this.settleEntry(entry,round)).finally(()=>{
                 this.deliveries.delete(key);

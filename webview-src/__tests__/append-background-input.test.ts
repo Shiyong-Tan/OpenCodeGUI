@@ -45,4 +45,7 @@ test('a child report final acknowledges only the ordered append on the original 
  expect(context.reconcileBackgroundAppend(session,round)).toBe(true);
  expect(root.meta.appendedPrompts.map(x=>x.status)).toEqual(['queued','seen','queued']);
  expect(context.reconcileBackgroundAppend(session,round)).toBe(false);
+ const later={...round,orderedIds:['msg_A','msg_anchor','msg_other','msg_report','msg_final'],deliveredAppendIds:['msg_other','msg_future']};
+ expect(context.reconcileBackgroundAppend(session,later)).toBe(true);
+ expect(root.meta.appendedPrompts.map(x=>x.status)).toEqual(['seen','seen','queued']);
 });

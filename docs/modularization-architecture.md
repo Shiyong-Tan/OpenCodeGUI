@@ -249,7 +249,12 @@ remain visible, but shared-file diffs and independent Undo are unavailable;
 Force Undo cannot bypass provenance uncertainty. Child reuse across different
 prompt owners without native per-attempt ranges remains fail-closed.
 
-Background monitoring schedules each assistant anchor independently. Transcript
+Background monitoring schedules each assistant anchor independently. The
+32-operation limit applies to concurrent work. All tracked anchors survive
+reload, with four slots reserved for live handoffs and older observations
+rotated by last poll. A delivered Append can be confirmed from its native
+user record when both the captured mapping and private task identity agree,
+even after a child notification takes over as the reply parent. Transcript
 reads serialize by session and prompt root, share simultaneous page requests,
 and refresh from a proven stable prefix for that root. A history limit defers
 only the affected checkpoint for five minutes and never implies completion.

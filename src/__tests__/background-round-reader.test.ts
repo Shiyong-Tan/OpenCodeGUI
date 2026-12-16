@@ -518,3 +518,14 @@ test('a 4096-record overflow and a slow older page cannot block a reused child c
  expect(reader.pendingScope(scope.sessionId,scope.rootId)).toEqual(scope);
  expect(reader.changeProof(scope.sessionId,scope.rootId)?.records.length).toBeLessThan(10);
 });
+
+test('a later child report retains exact native delivery proof for a background Append',async()=>{
+ const f=fixture(),reader=new BackgroundRoundReader();
+ const roots=new Map([['msg_append','msg_A'],['msg_unrelated','msg_A']]);
+ f.push(f.record('msg_append','user',internalTaskPrompt('More',scope.sessionId,scope.rootId)),
+    f.record('msg_unrelated','user',internalTaskPrompt('Other',scope.sessionId,'msg_B')),
+    f.report('msg_report','ses_childA'),f.assistant('msg_final','Done'),f.record('msg_end','idle',{outcome:'succeeded'}));
+ f.active({});
+ const [result]=await reader.read(f.backend,[scope],new Map(),roots);
+ expect(result).toMatchObject({phase:'complete',replyId:'msg_final',deliveredAppendIds:['msg_append']});
+});
