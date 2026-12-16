@@ -1,7 +1,7 @@
 import { applyBackgroundRootRepair, type BackgroundRootRepair } from '../../src/background/BackgroundRootRepair';
 import { finalAnswerPresentation } from '../../src/background/FinalAnswers';
-import { backgroundAnchorOwned, parseBackgroundScope, supersedesBackgroundRound, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
-import { applyBackgroundRound, backgroundAppendRoots } from '../../src/background/BackgroundSnapshot';
+import { parseBackgroundScope, supersedesBackgroundRound, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
+import { applyBackgroundRound, backgroundAppendRoots, visibleBackgroundAnchor, backgroundParent as parentOf } from '../../src/background/BackgroundSnapshot';
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,any>;[key:string]:unknown}
 interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;segmentsByNoticeKey?:Map<string,unknown>;backgroundRounds?:BackgroundRound[];thinkingId?:string|null;lastTurnUserId?:string|null}
 /** Discover only explicit visible user-parent bindings; native reads still prove every association. */
@@ -12,7 +12,7 @@ export function discoverBackgroundScopes(sessionId:string,session:Session){
     // its anchor. Use it as a read hint only; the native reader re-proves ownership.
     for(const round of session.backgroundRounds||[])if(round.sessionId===sessionId&&visible(session,round))scopes.set(round.rootId,{sessionId,rootId:round.rootId,anchorId:round.anchorId});
     for(const id of session.timeline){
-        const m=session.messagesById.get(id),parent=parentOf(m),root=appendRoots.get(parent)||parent;
+        const m=session.messagesById.get(id),parent=parentOf(m),root=parent&&(appendRoots.get(parent)||parent);
         if(m?.role!=='assistant'||m.meta?.isThinking||m.meta?.backgroundReply||!/^msg_[\w-]+$/.test(m.id)||typeof root!=='string'||!/^msg_[\w-]+$/.test(root)||
             session.messagesById.get(root)?.role!=='user'||!session.timeline.includes(root)||session.hiddenSet?.has(id)||session.hiddenSet?.has(root))continue;
         scopes.set(root,{sessionId,rootId:root,anchorId:m.id});
@@ -22,9 +22,8 @@ export function discoverBackgroundScopes(sessionId:string,session:Session){
 function roundSnapshot(sessionId:string,session:Session,segments=[...(session.segmentsByNoticeKey?.values()||[])]){
     return {sessionId,sessionData:{messages:[...session.messagesById.values()],segments,meta:{timelineMessageIds:session.timeline,backgroundRounds:session.backgroundRounds||[]}}};
 }
-const parentOf=(m?:Message)=>m?.meta?.parentID||m?.meta?.parentId||m?.meta?.parentClientMessageId;
 const terminal=(r:BackgroundRound)=>r.phase==='complete'||r.phase==='failed';
-const visible=(s:Session,r:BackgroundRound)=>[r.rootId,r.anchorId].every(id=>s.timeline.includes(id)&&!s.hiddenSet?.has(id))&&s.messagesById.get(r.rootId)?.role==='user'&&s.messagesById.get(r.anchorId)?.role==='assistant'&&backgroundAnchorOwned([...s.messagesById.values()],r);
+const visible=(s:Session,r:BackgroundRound)=>!s.hiddenSet?.has(r.rootId)&&!s.hiddenSet?.has(r.anchorId)&&visibleBackgroundAnchor(roundSnapshot(r.sessionId,s,[]),r);
 /** Applied within chatDone, before its first render. This does not reopen the turn. */
 export function acceptForegroundHandoff(sessionId:string,session:Session,anchorId:string,value:unknown):boolean{
     try {

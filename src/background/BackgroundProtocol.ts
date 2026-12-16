@@ -50,13 +50,6 @@ export const backgroundKey = (scope: BackgroundScope) => scope.sessionId+':'+sco
 
 export const sameBackgroundScope = (a:BackgroundScope,b:BackgroundScope) =>
  a.sessionId===b.sessionId&&a.rootId===b.rootId&&a.anchorId===b.anchorId;
-/** An explicit user parent cannot be borrowed; synthetic parents still need reader proof. */
-export function backgroundAnchorOwned(messages:readonly {id?:string;role?:string;meta?:Record<string,unknown>}[],scope:BackgroundScope):boolean {
- const anchor=messages.find(m=>m.id===scope.anchorId);
- const parent=anchor?.meta?.parentID||anchor?.meta?.parentId||anchor?.meta?.parentClientMessageId;
- return !messages.some(m=>m.id===parent&&m.role==='user'&&m.id!==scope.rootId);
-}
-
 /** Corrected native ownership may repair an old projection; stale readers cannot undo it. */
 export function supersedesBackgroundRound(previous:BackgroundRound|undefined,next:BackgroundRound):boolean{
  if(!previous)return true;

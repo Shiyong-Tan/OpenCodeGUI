@@ -1,12 +1,23 @@
 import type { SessionMessage } from '../changes/ChangeListInjection';
 import { goalRootPosition } from '../goal/GoalRootProtocol';
-import { backgroundKey, backgroundAnchorOwned, supersedesBackgroundRound, parseBackgroundRound, type BackgroundRound, type BackgroundScope } from './BackgroundProtocol';
+import { backgroundKey, supersedesBackgroundRound, parseBackgroundRound, type BackgroundRound, type BackgroundScope } from './BackgroundProtocol';
 interface Snapshot {sessionId?:string;sessionData?:{messages?:SessionMessage[];segments?:unknown[];meta?:Record<string,unknown>}}
-export function visibleBackgroundAnchor(snapshot:unknown,scope:BackgroundScope):boolean{
+export function backgroundParent(m?:{meta?:Record<string,unknown>}){
+    const id=m?.meta?.parentID||m?.meta?.parentId||m?.meta?.parentClientMessageId;
+    return typeof id==='string'?id:undefined;
+}
+/** Keep the native parent intact. Only a unique admitted append can alias a different user. */
+export function visibleBackgroundAnchor(snapshot:unknown,scope:BackgroundScope,canonical=false):boolean{
     const doc=snapshot as Snapshot|null,data=doc?.sessionData;
     const root=data?.messages?.find(m=>m.id===scope.rootId),anchor=data?.messages?.find(m=>m.id===scope.anchorId);
-    return doc?.sessionId===scope.sessionId&&root?.role==='user'&&anchor?.role==='assistant'&&backgroundAnchorOwned(data?.messages||[],scope)&&
-        [scope.rootId,scope.anchorId].every(id=>!JSON.stringify(data?.segments||[]).includes(JSON.stringify(id))&&
+    if(doc?.sessionId!==scope.sessionId||root?.role!=='user'||anchor?.role!=='assistant')return false;
+    const parent=backgroundParent(anchor);
+    if(parent!==scope.rootId){
+        const owner=parent&&backgroundAppendRoots(snapshot).get(parent);
+        // Synthetic report parents still require native proof, never a canonical binding.
+        if(owner ? owner!==scope.rootId : canonical||data?.messages?.some(m=>m.id===parent&&m.role==='user'))return false;
+    }
+    return [scope.rootId,scope.anchorId].every(id=>!JSON.stringify(data?.segments||[]).includes(JSON.stringify(id))&&
             (!Array.isArray(data?.meta?.timelineMessageIds)||data.meta.timelineMessageIds.includes(id))&&
             !(Array.isArray(data?.meta?.segmentBackingMessageIds)&&data.meta.segmentBackingMessageIds.includes(id)));
 }
@@ -24,9 +35,9 @@ export function recordBackgroundAppend(snapshot:unknown,receipt:BackgroundAppend
 /** Only explicit persisted append receipts may join distinct native user inputs. */
 export function backgroundAppendRoots(snapshot:unknown):ReadonlyMap<string,string>{
     const data=(snapshot as Snapshot|null)?.sessionData,messages=data?.messages||[];
-    const roots=new Map<string,string>(),conflicts=new Set<string>();
+    const roots=new Map<string,string>(),conflicts=new Set<string>(),segments=JSON.stringify(data?.segments||[]);
     for(const root of messages){
-        if(root.role!=='user'||!/^msg_[\w-]+$/.test(root.id||'')||JSON.stringify(data?.segments||[]).includes(JSON.stringify(root.id)))continue;
+        if(root.role!=='user'||!/^msg_[\w-]+$/.test(root.id||'')||segments.includes(JSON.stringify(root.id)))continue;
         const items=root.meta?.appendedPrompts;if(!Array.isArray(items))continue;
         for(const item of items){
             const id=item?.appendUserMsgId||item?.inboxId;
@@ -38,8 +49,7 @@ export function backgroundAppendRoots(snapshot:unknown):ReadonlyMap<string,strin
     return roots;
 }
 export function canonicalBackgroundAnchor(snapshot:unknown,scope:BackgroundScope):boolean{
-    const anchor=(snapshot as Snapshot|null)?.sessionData?.messages?.find(m=>m.id===scope.anchorId);
-    return visibleBackgroundAnchor(snapshot,scope)&&(anchor?.meta?.parentID||anchor?.meta?.parentId||anchor?.meta?.parentClientMessageId)===scope.rootId;
+    return visibleBackgroundAnchor(snapshot,scope,true);
 }
 /** A visible, still-owned root is retryable; hidden/reverted roots remain retired. */
 export function retryBackgroundPublication(snapshot:unknown,round:BackgroundRound):boolean{

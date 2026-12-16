@@ -33,3 +33,16 @@ test.each([false,true])('the actual send button submits background A append whil
  context.updateSendGate();expect(button.disabled).toBe(true);context.handlePrimarySendClick();expect(post).toHaveBeenCalledTimes(1);
  (root.meta.appendedPrompts as any[]).length=0;round.phase='complete';context.updateSendGate();expect(button.disabled).toBe(true);context.handlePrimarySendClick();expect(post).toHaveBeenCalledTimes(1);
 });
+
+test('a child report final acknowledges only the ordered append on the original bubble',()=>{
+ const root={id:'msg_A',role:'user',meta:{appendedPrompts:['msg_other','msg_append','msg_future'].map(id=>({clientMessageId:id,appendUserMsgId:id,status:'queued'}))}};
+ const session={messagesById:new Map<string,unknown>([['msg_A',root],['msg_anchor',{meta:{parentID:'msg_append'}}]])};
+ const controller=createAppendSnapshotController({getSession:()=>session,resolveMessageKey:(_s,id)=>String(id),postMessage:()=>{}});
+ const context=vm.createContext({getAppendItems:controller.getItems,upsertAppendItem:controller.upsertItem});
+ vm.runInContext(extractCurrentMainFunction('function reconcileBackgroundAppend('),context);
+ const round={rootId:'msg_A',anchorId:'msg_anchor',replyId:'msg_final',parentId:'msg_report',orderedIds:['msg_A','msg_other','msg_append','msg_anchor','msg_report','msg_final']};
+ expect(context.reconcileBackgroundAppend(session,{...round,orderedIds:['msg_A','msg_anchor','msg_append','msg_final']})).toBe(false);
+ expect(context.reconcileBackgroundAppend(session,round)).toBe(true);
+ expect(root.meta.appendedPrompts.map(x=>x.status)).toEqual(['queued','seen','queued']);
+ expect(context.reconcileBackgroundAppend(session,round)).toBe(false);
+});

@@ -13902,6 +13902,28 @@ function upsertAppendItem(message, item) {
     return appendSnapshotController.upsertItem(message, item);
 }
 
+// The final reply can point to a child report. The earlier assistant anchor
+// still proves delivery of its exact append, even when restored from disk.
+function reconcileBackgroundAppend(session, round) {
+    const root = session.messagesById.get(round.rootId);
+    const anchor = session.messagesById.get(round.anchorId);
+    if (!root || !anchor || !Array.isArray(round.orderedIds)) return false;
+    const parent = anchor.meta?.parentID || anchor.meta?.parentId || anchor.meta?.parentClientMessageId;
+    const items = getAppendItems(root);
+    let changed = false;
+    for (const item of items) {
+        if (!['queued', 'sending'].includes(item.status)) continue;
+        const id = item.appendUserMsgId || item.inboxId;
+        if (!id || (id !== parent && id !== round.parentId)) continue;
+        const index = round.orderedIds.indexOf(id);
+        if (index <= round.orderedIds.indexOf(round.rootId) ||
+            index >= round.orderedIds.indexOf(id === parent ? round.anchorId : round.replyId)) continue;
+        upsertAppendItem(root, { ...item, status: 'seen', canSteer: false, steerPending: false });
+        changed = true;
+    }
+    return changed;
+}
+
 function markAppendItemSeenByAssistantParent(session, parentId) {
     return appendSnapshotController.markSeenByAssistantParent(session, parentId);
 }
@@ -16044,7 +16066,7 @@ function appendMessageImages(parentEl, message) {
                         vscode.postMessage({type:'backgroundProjectionAck',sessionId,rootId:message.round.rootId,anchorId:message.round.anchorId,replyId:message.round.replyId,version:message.round.version,accepted,reason:projectionReason});
                         vscode.postMessage({type:'ui-debug',payload:['background.projection',`sessionId=${sessionId}`,`anchorId=${message.round.anchorId}`,`replyId=${message.round.replyId}`,`accepted=${accepted}`,`reason=${projectionReason}`]});
                     }
-                    if(accepted){if(markAppendItemSeenByAssistantParent(session,message.round.parentId))syncAppendSnapshotMetadata(sessionId,'background-append-seen');const round=message.round,key='background:'+round.anchorId;if(round.phase==='complete'||round.phase==='failed')window.__ocUiPreferences?.history.finish(sessionId,key);else window.__ocUiPreferences?.history.record(sessionId,key,round.replyId,round.text);}
+                    if(accepted){if(reconcileBackgroundAppend(session,message.round))syncAppendSnapshotMetadata(sessionId,'background-append-seen');const round=message.round,key='background:'+round.anchorId;if(round.phase==='complete'||round.phase==='failed')window.__ocUiPreferences?.history.finish(sessionId,key);else window.__ocUiPreferences?.history.record(sessionId,key,round.replyId,round.text);}
                     if (accepted && sessionId === activeSessionId) {maybeExitAppendInputModeAfterTurnEnd(sessionId,'background-round');scheduleRenderFromState('background-round');}
                 } catch (error) { console.warn('[Background] Invalid round', String(error)); }
                 break;
@@ -16289,6 +16311,11 @@ function appendMessageImages(parentEl, message) {
                     });
                     
                     window.__ocContinuation.hydrateBackgroundRounds(sessionId, session, message.meta?.backgroundRounds);
+                    let deliveryChanged = false;
+                    for (const round of session.backgroundRounds || []) {
+                        if (reconcileBackgroundAppend(session, round)) deliveryChanged = true;
+                    }
+                    if (deliveryChanged) syncAppendSnapshotMetadata(sessionId, 'background-append-seen');
                     if (!session.backgroundDiscoverySent) {
                         const scopes = window.__ocContinuation.discoverBackgroundScopes(sessionId, session);
                         if (scopes.length) { session.backgroundDiscoverySent = true; vscode.postMessage({type:'backgroundDiscover',sessionId,scopes}); }

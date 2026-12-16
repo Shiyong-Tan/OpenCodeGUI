@@ -146,3 +146,19 @@ test('explicit cancelled append receipts do not keep an absent input queued afte
  const doc={sessionData:{messages:[{id:'msg_A',role:'user',meta:{appendedPrompts:[{appendUserMsgId:'msg_cancelled',status:'cancelled'},{appendUserMsgId:'msg_canceled',status:'canceled'},{appendUserMsgId:'msg_active',status:'queued'}]}}]}};
  expect([...backgroundAppendRoots(JSON.parse(JSON.stringify(doc)))]).toEqual([['msg_active','msg_A']]);
 });
+
+test.each(['queued','failed','rejected','cancelled','conflict','missing','hidden'])('persisted append parent admission %s',status=>{
+ const base=snapshot(),receipt={appendUserMsgId:'msg_append',status:status==='conflict'?'queued':status};
+ const messages=[
+    {...base.sessionData.messages[0],meta:{appendedPrompts:status==='missing'?[]:[receipt]}},
+    {role:'user',id:'msg_append',text:'Extra instruction'},
+    {...base.sessionData.messages[1],meta:{parentID:'msg_append'}},
+    {...base.sessionData.messages[2],meta:{appendedPrompts:status==='conflict'?[receipt]:[]}}
+ ];
+ const doc={...base,sessionData:{messages,segments:status==='hidden'?[{ids:['msg_A']}]:[],meta:{timelineMessageIds:messages.map(m=>m.id)}}};
+ const observation={...round,orderedIds:['msg_A','msg_append',...round.orderedIds.slice(1)]};
+ expect(canonicalBackgroundAnchor(doc,observation)).toBe(status==='queued');
+ expect(retryBackgroundPublication(doc,observation)).toBe(status==='queued');
+ expect(applyBackgroundRound(doc,observation,true)===doc).toBe(status!=='queued');
+ expect(messages[2]).toMatchObject({meta:{parentID:'msg_append'}});
+});

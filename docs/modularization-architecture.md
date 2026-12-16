@@ -131,6 +131,10 @@ asynchronous prompt architecture for admission and collection boundaries.
 Native background append ownership joins user inputs only through explicit persisted
 append receipts or the exact native admission identity. The reader verifies both
 native user records and their order before collapsing them to the original prompt.
+The snapshot and Webview resolve an assistant anchor's append parent through the
+same unique receipt even when the appended user record remains in the timeline.
+A later subagent report can parent the final answer. The ordered native anchor
+still confirms receipt of the matching append on publication and reload.
 Finalization persists the current original prompt as well as its appended native user inputs, retaining explicit receipts for reload. A missing observation is unknown; foreground completion requires a proven stopped
 reply with no child dependency. Pending observations retain their monitor checkpoint.
 Append remains available on a visible pending background root even after the main

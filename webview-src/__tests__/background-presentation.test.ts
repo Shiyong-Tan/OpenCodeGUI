@@ -216,3 +216,34 @@ test('a completed background task cannot hide a newer foreground invocation reus
     expect(projectBackgroundMessage(f.s,foreground).meta?.subagents).toEqual([agent]);
     expect(projectBackgroundMessage(f.s,{...foreground,meta:{subagents:[{...agent,startedAt:110}]}}).meta?.subagents).toEqual([]);
 });
+
+test('a persisted append user and its original prompt share one live and restored final',()=>{
+    const setup=()=>{
+        const f=fixture();
+        f.s.messagesById.get('msg_A')!.meta={appendedPrompts:[{appendUserMsgId:'msg_append',status:'queued'}]} as any;
+        f.s.messagesById.set('msg_append',{id:'msg_append',role:'user',text:'Extra instruction'});
+        f.s.timeline.splice(1,0,'msg_append');
+        f.s.messagesById.get('msg_anchorA')!.meta={parentID:'msg_append'} as any;
+        return f;
+    };
+    const f=setup(),orderedIds=['msg_A','msg_append','msg_anchorA','msg_B','msg_replyB','msg_report','msg_final'];
+    const pending={...working,parentId:'msg_append',orderedIds};
+    const final:BackgroundRound={...pending,phase:'complete',replyId:'msg_final',parentId:'msg_report',text:'Complete result',children:[],completedAt:400,version:'c'.repeat(64)};
+    expect(acceptBackgroundRound('ses_A',f.s,pending,f.write)).toBe(true);
+    expect(acceptBackgroundRound('ses_A',f.s,final,f.write)).toBe(true);
+    const restored=setup();
+    hydrateBackgroundRounds('ses_A',restored.s,JSON.parse(JSON.stringify(f.s.backgroundRounds)));
+    for(const {s} of [f,restored]){
+        expect(discoverBackgroundScopes('ses_A',s)).toEqual([{sessionId:'ses_A',rootId:'msg_A',anchorId:'msg_anchorA'}]);
+        expect(projectBackgroundMessage(s,s.messagesById.get('msg_anchorA')!)).toMatchObject({text:final.text,meta:{isThinking:false,parentID:'msg_append'}});
+        expect(projectBackgroundMessage(s,s.messagesById.get('msg_replyB')!).text).toBe('B progress');
+    }
+});
+
+test('a folded append receipt on B prevents borrowing its anchor for A',()=>{
+    const f=fixture();
+    f.s.messagesById.get('msg_B')!.meta={appendedPrompts:[{appendUserMsgId:'msg_append',status:'seen'}]} as any;
+    f.s.messagesById.get('msg_anchorA')!.meta={parentID:'msg_append'} as any;
+    expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(false);
+    expect(f.write).not.toHaveBeenCalled();
+});
