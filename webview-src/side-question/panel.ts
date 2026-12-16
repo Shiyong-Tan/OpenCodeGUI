@@ -1,10 +1,10 @@
 import type { SideSource, SideView } from '../../src/side-question/SideQuestionProtocol';
 import { SideQuestionState } from './state';
-import { SidePanelVisibility } from './visibility';
+import { bindExcerptVisibility, SidePanelVisibility } from './visibility';
 import { mountSideTabs } from './tabs';
 import { createSideModelControls,type SideModelHost,type SideSelection } from './models';
 export interface SideHost {renderMarkdown(element:HTMLElement,text:string):void;reveal(sessionId:string,messageId:string):void;models?:SideModelHost;sendIcon?:string;stopIcon?:string}
-export interface SavedView {activeId?:string;open?:boolean;drafts?:Record<string,string>;selections?:Record<string,SideSelection>}
+export interface SavedView {activeId?:string;open?:boolean;excerptOpen?:boolean;drafts?:Record<string,string>;selections?:Record<string,SideSelection>}
 const newId=()=>`side_${crypto.randomUUID()}`;
 const trash='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M6 7l.8 12a2 2 0 0 0 2 2h6.4a2 2 0 0 0 2-2L18 7M10 11v6m4-6v6" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const sourceIcon='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 17 10-10M7 7h10v10" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -31,7 +31,9 @@ export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknow
     const tabNavigation=mountSideTabs(win,tabs,get<HTMLButtonElement>('.sq-tabs-prev'),get<HTMLButtonElement>('.sq-tabs-next'));
     const modelSelect=get<HTMLSelectElement>('.sq-model-select'),variantSelect=get<HTMLSelectElement>('.sq-variant-select');
     const modelControls=host.models&&createSideModelControls(host.models,modelSelect,variantSelect,send,()=>!!state.active?.running,s=>{if(state.activeId){selections[state.activeId]=s;persist();}});
-    const persist=()=>{const value={activeId:state.activeId,open:opened,drafts:{...drafts},selections:{...selections}},signature=JSON.stringify(value);if(signature!==savedSignature){savedSignature=signature;storage.write(value);}};
+    const excerptDetails=get<HTMLDetailsElement>(".sq-source-bar details");
+    const persist=()=>{const value={activeId:state.activeId,open:opened,excerptOpen:excerptDetails.open,drafts:{...drafts},selections:{...selections}},signature=JSON.stringify(value);if(signature!==savedSignature){savedSignature=signature;storage.write(value);}};
+    bindExcerptVisibility(excerptDetails,saved.excerptOpen,persist);
     function visibility(){
         if(opened&&state.activeId)unread.delete(state.activeId);
         panelVisibility.set(opened);doc.body.classList.toggle('side-question-split',opened&&wide);
@@ -40,11 +42,11 @@ export function mountSideQuestions(doc:Document,host:SideHost,post:(value:unknow
         if(opened)win.requestAnimationFrame(()=>tabNavigation.refresh());
         persist();
     }
-    function setOpen(value:boolean,focus=false){if(value&&!opened)get<HTMLDetailsElement>('.sq-source-bar details').open=true;opened=value;visibility();if(value){render();win.requestAnimationFrame(()=>tabNavigation.refresh(true));if(focus)composer.focus();}}
+    function setOpen(value:boolean,focus=false){opened=value;visibility();if(value){render();win.requestAnimationFrame(()=>tabNavigation.refresh(true));if(focus)composer.focus();}}
     function render(){
         if(!state.active&&state.threads.size)state.activeId=state.newestFirst[0].id;
         const t=state.active,changed=activeRendered!==state.activeId;
-        if(changed){activeRendered=state.activeId;messages.replaceChildren();composer.value=drafts[state.activeId]||'';get<HTMLDetailsElement>('.sq-source-bar details').open=true;errorText='';}
+        if(changed){activeRendered=state.activeId;messages.replaceChildren();composer.value=drafts[state.activeId]||'';errorText='';}
         const signature=JSON.stringify(state.newestFirst.map(t=>[t.id,t.title,t.running,unread.has(t.id),t.id===state.activeId]));
         if(signature!==tabsSignature){const left=tabs.scrollLeft;tabsSignature=signature;tabs.replaceChildren();for(const thread of state.newestFirst){
             const item=doc.createElement('div');item.className='sq-tab-item';item.dataset.active=String(thread.id===state.activeId);

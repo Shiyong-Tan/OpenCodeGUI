@@ -1,4 +1,21 @@
-import { SidePanelVisibility } from '../side-question/visibility';
+import { bindExcerptVisibility, SidePanelVisibility } from '../side-question/visibility';
+test('selected excerpt starts expanded and restores either user choice on remount',()=>{
+    let saved:boolean|undefined;
+    function mount(){
+        const details=Object.assign(new EventTarget(),{open:false}) as HTMLDetailsElement;
+        bindExcerptVisibility(details,saved,()=>{saved=details.open;});
+        return details;
+    }
+    const initial=mount();
+    expect(initial.open).toBe(true);
+    initial.open=false;
+    initial.dispatchEvent(new Event('toggle'));
+    const reopened=mount();
+    expect(reopened.open).toBe(false);
+    reopened.open=true;
+    reopened.dispatchEvent(new Event('toggle'));
+    expect(mount().open).toBe(true);
+});
 function fixture(reduced=false){
     const animations:Array<{finished:Promise<void>;cancel:jest.Mock;resolve():void}>=[];
     const panel={hidden:true,inert:true,setAttribute:jest.fn(),animate:jest.fn(()=>{let resolve!:()=>void;const finished=new Promise<void>(r=>{resolve=r;});const a={finished,resolve,cancel:jest.fn()};animations.push(a);return a;})};

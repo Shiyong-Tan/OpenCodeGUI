@@ -2107,8 +2107,8 @@ body.side-question-split > .session-header { margin-right:calc(-1 * var(--sq-wid
 #side-question-toggle.is-active { color: var(--vscode-textLink-foreground, #3794ff); }
 #side-question-toggle.has-unread::after { content: ''; position: absolute; width: 5px; height: 5px; right: 2px; top: 2px; border-radius: 50%; background: var(--vscode-textLink-foreground, #3794ff); }
 .sq-source-bar { display: flex; align-items: flex-start; gap: 5px; padding: 8px 12px; border-bottom: 1px solid var(--vscode-widget-border, #454545); }
-.sq-source-bar details { flex: 1; min-width: 0; color: var(--vscode-descriptionForeground, #aaa); }
-.sq-source-bar summary { cursor: pointer; padding: 3px 0; font-size: .92em; }
+.sq-source-bar details { flex: 1; min-width: 0; color: var(--vscode-editor-foreground, var(--vscode-foreground)); }
+.sq-source-bar summary { cursor: pointer; padding: 3px 0; font-size: .92em; font-weight: 600; color: var(--vscode-textLink-foreground, #4daafc); }
 .sq-quote { margin: 8px 0 0; padding: 2px 10px; max-height: 140px; overflow: auto; white-space: normal; overflow-wrap: anywhere; border-left: 2px solid var(--vscode-textLink-foreground, #3794ff); }
 .sq-quote > :first-child { margin-top:0; }
 .sq-quote > :last-child { margin-bottom:0; }

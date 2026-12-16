@@ -1,3 +1,9 @@
+/** All side discussions share one disclosure preference for the lifetime of the view. */
+export function bindExcerptVisibility(details:HTMLDetailsElement, saved:boolean|undefined, persist:()=>void){
+    details.open=saved??true;
+    details.addEventListener('toggle',persist);
+}
+
 /** Animation owns visibility only; main-view layout changes once per explicit toggle. */
 export class SidePanelVisibility {
     private requested:boolean|undefined;private animation:Animation|undefined;private epoch=0;
