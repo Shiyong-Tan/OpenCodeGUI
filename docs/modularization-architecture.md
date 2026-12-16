@@ -1253,6 +1253,10 @@ both sets of functions into a single test scope.
 
 Background activity pulses are ephemeral per-assistant projections on the owning
 session (`backgroundActivityByAssistant`), not a session-wide latest-final marker.
+Live child cards use the verified dispatch timestamp independently of the transport
+turn. A completed background round cannot suppress a new foreground card bound to
+another prompt. A follow-up joining a running child retains its existing progress.
+
 V2 transport resolves child/message ownership through the accepted background
 reader; the Webview accepts only a unique visible pending round and its anchor.
 Unknown/reused ambiguous children never fall back to the latest prompt. Independent

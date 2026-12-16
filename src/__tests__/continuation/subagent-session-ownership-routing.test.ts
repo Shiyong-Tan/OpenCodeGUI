@@ -79,10 +79,15 @@ describe('subagent session ownership routing', () => {
         provider.client.registerSubagentSession = jest.fn();
         provider.emitSubagentStatus = jest.fn();
         provider.subagentProgressBySession.set('ses_child', { parentSessionId: 'ses_A', state: 'done', isDone: true,
-            startedAt: 100, finishedAt: 200, dismissAt: 300, latestText: 'old final', latestTool: 'old tool' });
+            startedAt: 100, finishedAt: 200, dismissAt: 300, latestText: 'old final', latestFullText: 'old full report', latestTool: 'old tool' });
+        await provider.handleChatEvent({ type: 'session', sessionId: 'ses_child', parentSessionId: 'ses_A', nativeExecutionStartedAt: 150 });
+        expect(provider.subagentProgressBySession.get('ses_child').state).toBe('done');
         await provider.handleChatEvent({ type: 'session', sessionId: 'ses_child', parentSessionId: 'ses_A', nativeExecutionStartedAt: 400 });
         expect(provider.subagentProgressBySession.get('ses_child')).toMatchObject({ state: 'queued', isDone: false,
-            startedAt: 400, latestText: '', latestTool: '' });
+            startedAt: 400, latestText: '', latestFullText: '', latestTool: '' });
+        Object.assign(provider.subagentProgressBySession.get('ses_child'),{state:'running',latestText:'current progress'});
+        await provider.handleChatEvent({ type: 'session', sessionId: 'ses_child', parentSessionId: 'ses_A', nativeExecutionStartedAt: 500 });
+        expect(provider.subagentProgressBySession.get('ses_child')).toMatchObject({startedAt:400,state:'running',latestText:'current progress'});
         expect(provider.subagentProgressBySession.get('ses_child').finishedAt).toBeUndefined();
         expect(provider.currentSessionId).toBe('ses_B');
     });

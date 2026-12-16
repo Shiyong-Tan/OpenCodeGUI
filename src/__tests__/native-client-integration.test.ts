@@ -578,7 +578,11 @@ test('reuse lookup retains the current child owner and pending changes while tha
     const pending = { changes: [{ type: 'update', path: 'a.ts' }] }; client.pendingTurnChangesBySession.set('ses_child', pending);
     client.emitChatEvents = jest.fn();
     (native.sessions as any).getSession = jest.fn(async () => ({ id: 'ses_child', parentId: 'ses_A', location: { directory: '/fixture' } }));
-    await client.restoreNativeSubagentCall({ id: 'evt_call', sessionId: 'ses_A', createdAt: Date.now() + 1 }, 'ses_child');
+    const dispatch = Date.now() + 1;
+    client.currentTurnStartedAtBySession.set('ses_child',dispatch - 900000);
+    await client.restoreNativeSubagentCall({ id: 'evt_call', sessionId: 'ses_A', createdAt: dispatch }, 'ses_child');
+    expect(client.emitChatEvents).toHaveBeenCalledWith([expect.objectContaining({nativeExecutionStartedAt:dispatch})]);
+    expect(client.currentTurnStartedAtBySession.get('ses_child')).toBe(dispatch - 900000);
     expect(client.turnStateBySession.get('ses_child')).toBe(owner); expect(client.pendingTurnChangesBySession.get('ses_child')).toBe(pending);
 });
 

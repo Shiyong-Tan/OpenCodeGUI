@@ -5775,7 +5775,9 @@ export class OpenCodeClient {
         }
         this.registerSubagentSession(childId, parent);
         this.emitChatEvents([{ type: 'session', sessionId: childId, parentSessionId: parent,
-            agent, nativeExecutionStartedAt: this.currentTurnStartedAtBySession.get(childId) ?? startedAt, source: 'sse' }]);
+            // A child can retain its transport turn long after its previous card completed.
+            // Send the dispatch time without resetting a shared turn or its pending changes.
+            agent, nativeExecutionStartedAt: startedAt, source: 'sse' }]);
     }
     private async readMessages(sessionId: string, limit?: number): Promise<any[]> {
         if (this.nativeBackend) return this.nativeBackend.history(sessionId, limit);

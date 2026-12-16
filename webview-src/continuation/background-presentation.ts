@@ -3,7 +3,7 @@ import { finalAnswerPresentation } from '../../src/background/FinalAnswers';
 import { backgroundAnchorOwned, parseBackgroundScope, supersedesBackgroundRound, parseBackgroundRound, backgroundKey, type BackgroundRound } from '../../src/background/BackgroundProtocol';
 import { applyBackgroundRound, backgroundAppendRoots } from '../../src/background/BackgroundSnapshot';
 interface Message {id:string;role?:string;text?:string;meta?:Record<string,any>;[key:string]:unknown}
-interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;segmentsByNoticeKey?:Map<string,unknown>;backgroundRounds?:BackgroundRound[]}
+interface Session {timeline:string[];messagesById:Map<string,Message>;hiddenSet?:Set<string>;segmentsByNoticeKey?:Map<string,unknown>;backgroundRounds?:BackgroundRound[];thinkingId?:string|null;lastTurnUserId?:string|null}
 /** Discover only explicit visible user-parent bindings; native reads still prove every association. */
 export function discoverBackgroundScopes(sessionId:string,session:Session){
     const scopes=new Map<string,{sessionId:string;rootId:string;anchorId:string}>();
@@ -12,23 +12,28 @@ export function discoverBackgroundScopes(sessionId:string,session:Session){
     // its anchor. Use it as a read hint only; the native reader re-proves ownership.
     for(const round of session.backgroundRounds||[])if(round.sessionId===sessionId&&visible(session,round))scopes.set(round.rootId,{sessionId,rootId:round.rootId,anchorId:round.anchorId});
     for(const id of session.timeline){
-        const m=session.messagesById.get(id),parent=m?.meta?.parentID||m?.meta?.parentId||m?.meta?.parentClientMessageId,root=appendRoots.get(parent)||parent;
+        const m=session.messagesById.get(id),parent=parentOf(m),root=appendRoots.get(parent)||parent;
         if(m?.role!=='assistant'||m.meta?.isThinking||m.meta?.backgroundReply||!/^msg_[\w-]+$/.test(m.id)||typeof root!=='string'||!/^msg_[\w-]+$/.test(root)||
             session.messagesById.get(root)?.role!=='user'||!session.timeline.includes(root)||session.hiddenSet?.has(id)||session.hiddenSet?.has(root))continue;
         scopes.set(root,{sessionId,rootId:root,anchorId:m.id});
     }
     return [...scopes.values()].slice(-32);
 }
+function roundSnapshot(sessionId:string,session:Session,segments=[...(session.segmentsByNoticeKey?.values()||[])]){
+    return {sessionId,sessionData:{messages:[...session.messagesById.values()],segments,meta:{timelineMessageIds:session.timeline,backgroundRounds:session.backgroundRounds||[]}}};
+}
+const parentOf=(m?:Message)=>m?.meta?.parentID||m?.meta?.parentId||m?.meta?.parentClientMessageId;
+const terminal=(r:BackgroundRound)=>r.phase==='complete'||r.phase==='failed';
 const visible=(s:Session,r:BackgroundRound)=>[r.rootId,r.anchorId].every(id=>s.timeline.includes(id)&&!s.hiddenSet?.has(id))&&s.messagesById.get(r.rootId)?.role==='user'&&s.messagesById.get(r.anchorId)?.role==='assistant'&&backgroundAnchorOwned([...s.messagesById.values()],r);
 /** Applied within chatDone, before its first render. This does not reopen the turn. */
 export function acceptForegroundHandoff(sessionId:string,session:Session,anchorId:string,value:unknown):boolean{
     try {
         const scope=parseBackgroundScope(value);
         const valueRound=(value as {round?:unknown}).round,round=valueRound?parseBackgroundRound(valueRound):undefined;
-        if(round&&(round.sessionId!==sessionId||round.rootId!==scope.rootId||round.anchorId!==anchorId||['complete','failed'].includes(round.phase)))return false;
+        if(round&&(round.sessionId!==sessionId||round.rootId!==scope.rootId||round.anchorId!==anchorId||terminal(round)))return false;
         if(scope.sessionId!==sessionId||scope.anchorId!==anchorId||!session.timeline.includes(anchorId)||session.hiddenSet?.has(anchorId)||session.hiddenSet?.has(scope.rootId))return false;
         const anchor=session.messagesById.get(anchorId);
-        if(anchor?.role!=='assistant'||session.backgroundRounds?.some(r=>r.anchorId===anchorId&&['complete','failed'].includes(r.phase)))return false;
+        if(anchor?.role!=='assistant'||session.backgroundRounds?.some(r=>r.anchorId===anchorId&&terminal(r)))return false;
         // The extension supplies the captured canonical root, which may still be
         // awaiting its local-to-native ID upgrade in this same finalization.
         anchor.meta={...anchor.meta,backgroundHandoff:scope};
@@ -52,12 +57,12 @@ export function acceptBackgroundRound(sessionId:string,session:Session,value:unk
     const rounds=session.backgroundRounds||[],previous=rounds.find(r=>backgroundKey(r)===backgroundKey(round));
     if(!supersedesBackgroundRound(previous,round))return deny('stale-round');
     const existing=session.messagesById.get(round.replyId),receipt=existing?.meta?.backgroundReply;
-    const parent=existing?.meta?.parentID||existing?.meta?.parentId||existing?.meta?.parentClientMessageId;
+    const parent=parentOf(existing);
     if(existing&&(existing.role!=='assistant'||receipt&&(receipt.rootId!==round.rootId||receipt.anchorId!==round.anchorId)||
         typeof parent==='string'&&session.messagesById.get(parent)?.role==='user'&&![round.rootId,round.parentId].includes(parent)))return deny('foreign-backing');
     const segments=[...(session.segmentsByNoticeKey?.values()||[])],hidden=JSON.stringify(segments);
     if(session.hiddenSet?.has(round.replyId)||[round.rootId,round.anchorId,round.replyId].some(id=>hidden.includes(JSON.stringify(id))))return deny('hidden-reply');
-    const before={sessionId,sessionData:{messages:[...session.messagesById.values()] as any,segments,meta:{timelineMessageIds:session.timeline,backgroundRounds:rounds}}};
+    const before=roundSnapshot(sessionId,session,segments);
     const after=applyBackgroundRound(before,round,true) as typeof before;
     if(after===before)return deny('backing-order');
     for(const m of after.sessionData.messages)if(!session.messagesById.has(m.id)){
@@ -83,13 +88,19 @@ export function projectBackgroundMessage(session:Session,message:Message):Messag
         const handoff=message.meta?.backgroundHandoff;
         if(handoff&&handoff.anchorId===message.id&&session.timeline.includes(message.id)&&!session.hiddenSet?.has(message.id))return {...message,meta:{...message.meta,isThinking:true,statusText:'Confirming background task status',processingCompletedAt:undefined,timeCompleted:undefined}};
         const subagents=message.meta?.subagents;
-        // A child session can be reused after the original round has ended.
-        const claimed=(a:{agentSessionId?:string;sessionId?:string;startedAt?:number})=>rounds.some(r=>
-            r.childIds.includes(a.agentSessionId||a.sessionId||'') &&
-            !(r.completedAt && a.startedAt && a.startedAt>r.completedAt));
-        return Array.isArray(subagents)&&subagents.some(claimed)?{...message,meta:{...message.meta,subagents:subagents.filter(a=>!claimed(a))}}:message;
+        // A finished round cannot reclaim a verified live dispatch by child ID.
+        // An unfinished round still owns a joined follow-up on its running child.
+        const claimed=(a:{agentSessionId?:string;sessionId?:string;startedAt?:number;ownerUserMsgId?:string})=>rounds.some(r=>{
+            if(!r.childIds.includes(a.agentSessionId||a.sessionId||''))return false;
+            if(a.ownerUserMsgId && a.ownerUserMsgId===session.lastTurnUserId && message.id===session.thinkingId && r.rootId!==a.ownerUserMsgId)
+                return !terminal(r);
+            return !(r.completedAt && a.startedAt && a.startedAt>r.completedAt);
+        });
+        if(!Array.isArray(subagents))return message;
+        const cards=subagents.filter(a=>!claimed(a));
+        return cards.length===subagents.length?message:{...message,meta:{...message.meta,subagents:cards}};
     }
-    const pending=round.phase!=='complete'&&round.phase!=='failed';
+    const pending=!terminal(round);
     const presentation=finalAnswerPresentation(round);
     const missing=round.completionNotice==='missing_summary';
     const displayText=missing?'Subtasks finished. The main agent did not provide a final summary.':presentation.text||message.text;
@@ -105,7 +116,7 @@ export function projectBackgroundMessage(session:Session,message:Message):Messag
 /** The extension persisted this exact repair first; preserve the session's hidden state and busy owner. */
 export function acceptBackgroundRootRepair(sessionId:string,session:Session,proof:BackgroundRootRepair,source:BackgroundRound,round:BackgroundRound,write:(message:Message)=>void):boolean{
     if(proof?.sessionId!==sessionId||(session as Session&{backendTurnInFlight?:boolean}).backendTurnInFlight)return false;
-    const before={sessionId,sessionData:{messages:[...session.messagesById.values()] as any,segments:[...(session.segmentsByNoticeKey?.values()||[])],meta:{timelineMessageIds:session.timeline,backgroundRounds:session.backgroundRounds||[]}}};
+    const before=roundSnapshot(sessionId,session);
     const after=applyBackgroundRootRepair(before,proof,source,round) as typeof before;
     if(after===before)return false;
     for(const m of after.sessionData.messages)if(session.messagesById.get(m.id)!==m)write(m);

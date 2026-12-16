@@ -178,12 +178,15 @@ export async function handleSidebarChatEvent(
                 const initialProvider = event.providerID || '';
                 if (existing) {
                     if (typeof event.nativeExecutionStartedAt === 'number'
-                        && event.nativeExecutionStartedAt > (existing.startedAt || 0)) {
+                        && (existing.isDone || ['done','failed','cancelled','dismissed'].includes(existing.state))
+                        && event.nativeExecutionStartedAt > Math.max(existing.startedAt || 0, existing.finishedAt || 0)) {
                         existing.isDone = false; existing.state = 'queued';
                         existing.startedAt = event.nativeExecutionStartedAt;
                         existing.lastEventAt = Date.now();
                         delete existing.finishedAt; delete existing.dismissAt;
-                        existing.tools = []; existing.latestText = ''; existing.latestTool = '';
+                        delete existing.finalMessageId; delete existing.finalReason;
+                        existing.tools = []; existing.latestText = ''; existing.latestFullText = '';
+                        existing.latestTool = ''; existing.latestToolInput = '';
                     }
                     if (initialMode) {
                         existing.mode = initialMode;
