@@ -247,3 +247,17 @@ test('a folded append receipt on B prevents borrowing its anchor for A',()=>{
     expect(acceptBackgroundRound('ses_A',f.s,working,f.write)).toBe(false);
     expect(f.write).not.toHaveBeenCalled();
 });
+
+test('reload retains and discovers every visible prompt across the former 32-entry boundary',()=>{
+ const f=fixture();
+ const rounds=Array.from({length:65},(_,i)=>{
+    const rootId='msg_root'+i,anchorId='msg_anchor'+i;
+    f.s.timeline.push(rootId,anchorId);
+    f.s.messagesById.set(rootId,{id:rootId,role:'user',text:'Work'});
+    f.s.messagesById.set(anchorId,{id:anchorId,role:'assistant',text:'Checking'});
+    return {...working,rootId,anchorId,parentId:rootId,replyId:anchorId,orderedIds:[rootId,anchorId]};
+ });
+ hydrateBackgroundRounds('ses_A',f.s,rounds);
+ expect(f.s.backgroundRounds).toHaveLength(65);
+ expect(discoverBackgroundScopes('ses_A',f.s).map(s=>s.rootId)).toEqual(rounds.map(r=>r.rootId));
+});

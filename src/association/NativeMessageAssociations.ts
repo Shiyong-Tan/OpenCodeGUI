@@ -54,9 +54,7 @@ export class NativeMessageAssociations {
                         (!observed.has(record.id) || observed.get(record.id) !== root)) this.observe?.(sessionId, record.id, root, result.decisions.get(record.id));
                     observed.set(record.id, root);
                 }
-                while (observed.size > 4096) observed.delete(observed.keys().next().value!);
                 this.observed.set(sessionId, observed);
-                while (this.observed.size > 8) this.observed.delete(this.observed.keys().next().value!);
                 if (result.unresolved.size) {
                     const retry = setTimeout(() => { if (this.cache.get(key) === pending) this.cache.delete(key); }, 30000);
                     retry.unref();

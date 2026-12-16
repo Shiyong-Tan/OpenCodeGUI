@@ -492,10 +492,10 @@ test('a report delivered during another prompt tool frame invalidates the earlie
     expect((await reader.read(f.backend,[scope]))[0].completionNotice).toBe('missing_summary');
 });
 
-test('a 4096-record overflow and a slow older page cannot block a reused child card for a newer prompt',async()=>{
+test('a 4096+ record history and a slow older page cannot block a reused child card for a newer prompt',async()=>{
  const f=fixture(),reader=new BackgroundRoundReader();
  const old={...scope,rootId:'msg_old',anchorId:'msg_old_anchor'};
- f.rows().unshift(f.record(old.rootId,'user'),f.assistant(old.anchorId,'Older prompt'),
+ f.rows().unshift(f.record(old.rootId,'user'),f.assistant('msg_old_dispatch','Older work','ses_oldChild'),f.assistant(old.anchorId,'Older prompt'),
     ...Array.from({length:4110},(_,i)=>f.record('msg_history_'+i,'agent-switched')));
  const original=f.messages.getMockImplementation()!;
  let release!:()=>void,entered!:()=>void;
@@ -504,12 +504,16 @@ test('a 4096-record overflow and a slow older page cannot block a reused child c
     if(input.cursor==='6'){entered();await gate;}
     return original(id,input);
  });
- const oldRead=expect(reader.read(f.backend,[old])).rejects.toThrow('Background transcript bound');
+ const oldRead=reader.read(f.backend,[old]);
  await started;
  try{
     const [first]=await reader.read(f.backend,[scope]);
     expect(first.children.map(c=>c.sessionId)).toEqual(['ses_childA']);
- }finally{release();await oldRead;}
+ }finally{release();}
+ const [earlier]=await oldRead;
+ expect(earlier.orderedIds.length).toBeGreaterThan(4096);
+ expect(earlier.rootId).toBe(old.rootId);
+ expect((await reader.read(f.backend,[old]))[0].orderedIds).toEqual(earlier.orderedIds);
  const next=f.assistant('msg_next','Next stage','ses_childA');
  (next.tools[0].native.state as any).input={sessionID:'ses_childA',description:'Stage verified SAT Nano resources'};
  f.push(f.report('msg_report','ses_childA'),next);
@@ -528,4 +532,19 @@ test('a later child report retains exact native delivery proof for a background 
  f.active({});
  const [result]=await reader.read(f.backend,[scope],new Map(),roots);
  expect(result).toMatchObject({phase:'complete',replyId:'msg_final',deliveredAppendIds:['msg_append']});
+});
+
+test('more than 128 owned children remain visible',async()=>{
+ const f=fixture();
+ const ids=Array.from({length:130},(_,i)=>'ses_more'+i);
+ f.rows().splice(1,0,...ids.map((id,i)=>f.assistant('msg_start_more'+i,'Start',id)));
+ f.active(Object.fromEntries(ids.map(id=>[id,'running'])));
+ const [result]=await new BackgroundRoundReader().read(f.backend,[scope]);
+ expect(result.children.map(child=>child.sessionId)).toEqual(ids);
+});
+test('a repeating history cursor stops without declaring completion',async()=>{
+ const f=fixture();let i=0;
+ f.messages.mockImplementation(async()=>({items:[f.record('msg_repeat_'+i,'agent-switched')],next:String(++i%2)}));
+ await expect(new BackgroundRoundReader().read(f.backend,[scope])).rejects.toThrow('cursor did not advance');
+ expect(f.messages).toHaveBeenCalledTimes(3);
 });

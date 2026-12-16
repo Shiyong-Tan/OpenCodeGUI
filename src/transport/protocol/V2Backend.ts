@@ -36,7 +36,7 @@ export class V2Backend {
         const messages: BackendMessage[] = [], cursors = new Set<string>(), ids = new Set<string>(); let cursor: string | undefined;
         let limit = scope ? 8 : Math.min(200, recentLimit ?? 200);
         let smallPages = 0;
-        for (let page = 0; page < 25600; page++) {
+        for (;;) {
             let result;
             try { result = await this.sessions.messages(sessionId, { limit, cursor, ...(recentLimit === undefined ? {} : { order: 'desc' as const }) }); }
             catch (error) {
@@ -50,7 +50,6 @@ export class V2Backend {
             for (const message of result.items) {
                 if (ids.has(message.id)) throw new BackendOperationError('invalid_response', 'V2 duplicate transcript identity');
                 ids.add(message.id); messages.push(message);
-                if (messages.length > 25600) throw new BackendOperationError('invalid_response', 'V2 transcript message bound');
             }
             const ordered = recentLimit === undefined ? messages : [...messages].reverse();
             if (!result.next) return ordered;
@@ -64,7 +63,7 @@ export class V2Backend {
                 if (visible.length >= recentLimit && backgroundPrefixProven(ordered) && visible.every(item => item.info.role !== 'assistant' ||
                     typeof item.info.parentID === 'string' && !reports.has(item.info.parentID))) return ordered;
             }
-            if (cursors.has(result.next)) break;
+            if (!result.items.length || cursors.has(result.next)) throw new BackendOperationError('invalid_response', 'V2 transcript pagination bound');
             cursors.add(result.next); cursor = result.next;
             // Grow again after small pages, but do not repeatedly combine
             // adjacent oversized records. Estimate the next page under half
@@ -78,7 +77,6 @@ export class V2Backend {
                 smallPages = 0;
             }
         }
-        throw new BackendOperationError('invalid_response', 'V2 transcript pagination bound');
     }
     async projection(sessionId: string) {
         return this.project(sessionId, await this.transcript(sessionId));

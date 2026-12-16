@@ -16,7 +16,7 @@ export class PromptWatchdog {
     constructor(private readonly host:{review(scope:Scope):Promise<'sent'|'unknown'|'wait'|'terminal'>;log(message:string):void;now?:()=>number}){}
     private now(){return this.host.now?.()??Date.now();}
     private key(s:Scope){return s.sessionId+':'+s.rootId;}
-    watch(scope:Scope){if(this.disposed)return;const key=this.key(scope);if(!this.entries.has(key))this.entries.set(key,{...scope,at:this.now(),checks:0});while(this.entries.size>128)this.entries.delete(this.entries.keys().next().value!);this.schedule();}
+    watch(scope:Scope){if(this.disposed)return;const key=this.key(scope);if(!this.entries.has(key))this.entries.set(key,{...scope,at:this.now(),checks:0});this.schedule();}
     progress(scope:Scope,key?:string){const e=this.entries.get(this.key(scope));if(e&&(key===undefined||e.key!==key)){e.at=this.now();e.key=key;}}
     stop(scope:Scope){this.entries.delete(this.key(scope));}
     private schedule(){if(!this.disposed&&!this.timer&&this.entries.size){this.timer=setTimeout(()=>{this.timer=undefined;void this.tick().finally(()=>this.schedule());},10000);this.timer.unref?.();}}

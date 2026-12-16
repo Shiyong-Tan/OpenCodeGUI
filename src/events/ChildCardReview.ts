@@ -2,7 +2,7 @@ import type { V2Backend } from '../transport/protocol/V2Backend';
 export interface ChildCardTerminal { sessionId: string; state: 'done' | 'failed' | 'cancelled'; finishedAt: number }
 /** Review displayed identities, not a historical descendant scan or registration. */
 export async function reviewChildCards(backend: V2Backend, parent: string, ids: readonly string[], current: () => boolean): Promise<ChildCardTerminal[]> {
-    if (!/^ses_[\w-]+$/.test(parent) || ids.length > 128 || ids.some(id => !/^ses_[\w-]+$/.test(id))) throw new Error('Invalid child card scope');
+    if (!/^ses_[\w-]+$/.test(parent) || ids.some(id => !/^ses_[\w-]+$/.test(id))) throw new Error('Invalid child card scope');
     const root = await backend.sessions.getSession(parent);
     const key = (value: unknown) => typeof value === 'string' ? value.replace(/\\/g, '/').replace(/\/+$/, '').replace(/^([a-z]):/i, drive => drive.toUpperCase()) : '';
     const result: ChildCardTerminal[] = [];

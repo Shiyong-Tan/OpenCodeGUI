@@ -32,3 +32,11 @@ test('an immediate acknowledgment clears the retry timer and pending progress do
  f.delivery.publish(round);f.delivery.publish({...round,phase:'working',completedAt:undefined});jest.advanceTimersByTime(9000);
  expect(f.host.send).toHaveBeenCalledTimes(2);expect(f.host.failed).not.toHaveBeenCalled();
 });
+
+test('all terminal receipts are sent even when more than 32 await acknowledgement',()=>{
+ const f=fixture();
+ for(let i=0;i<70;i++)f.delivery.publish({...round,anchorId:'msg_anchor'+i,rootId:'msg_root'+i});
+ expect(f.host.send).toHaveBeenCalledTimes(70);
+ expect(f.host.failed).not.toHaveBeenCalled();
+ f.delivery.dispose();
+});

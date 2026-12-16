@@ -38,7 +38,7 @@ export function parseGoalRuntime(value: unknown, goalId: string, sessionId: stri
         (row.text === undefined || typeof row.text === 'string' && row.text.length <= 12288) &&
         (row.textTruncated === undefined || typeof row.textTruncated === 'boolean') &&
         ['model', 'providerId'].every(k => row[k as 'model' | 'providerId'] === undefined || typeof row[k as 'model' | 'providerId'] === 'string') &&
-        Array.isArray(row.tools) && row.tools.length <= 32 && row.tools.every(t => t && typeof t.name === 'string' && ['streaming', 'running', 'completed', 'error'].includes(t.status) &&
+        Array.isArray(row.tools) && row.tools.every(t => t && typeof t.name === 'string' && ['streaming', 'running', 'completed', 'error'].includes(t.status) &&
             (t.sessionId === undefined || t.sessionId === row.sessionId) &&
             (t.assistantMessageId === undefined || /^msg_[\w-]{1,252}$/.test(t.assistantMessageId)) &&
             (t.callId === undefined || typeof t.callId === 'string' && t.callId.length > 0 && t.callId.length <= 1024) &&
@@ -47,7 +47,7 @@ export function parseGoalRuntime(value: unknown, goalId: string, sessionId: stri
             (t.progressText === undefined || typeof t.progressText === 'string' && t.progressText.length <= 256) &&
             (t.progressObservedAt === undefined || Number.isFinite(t.progressObservedAt) && t.progressObservedAt >= 0));
     if (!raw || raw.goalId !== goalId || typeof raw.observedAt !== 'number' || !Number.isFinite(raw.observedAt) ||
-        typeof raw.available !== 'boolean' || typeof raw.parentRunning !== 'boolean' || !Array.isArray(raw.children) || raw.children.length > 128 ||
+        typeof raw.available !== 'boolean' || typeof raw.parentRunning !== 'boolean' || !Array.isArray(raw.children) ||
         raw.children.some(row => !activity(row) || row.sessionId === sessionId) || new Set(raw.children.map(row => row.sessionId)).size !== raw.children.length ||
         raw.parent !== undefined && (!activity(raw.parent) || raw.parent.sessionId !== sessionId)) throw new Error('Invalid Goal observation');
     return raw;

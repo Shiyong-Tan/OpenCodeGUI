@@ -162,7 +162,7 @@ export class UtilityCommandController {
             case 'sideQuestionRead':case 'sideQuestionCreate':case 'sideQuestionSend':case 'sideQuestionStop':case 'sideQuestionDelete':
                 await this.host.sideQuestions?.handle(data,value=>{void activeWebview.postMessage(value);});return true;
             case 'backgroundDiscover': {
-                if (typeof data.sessionId !== 'string' || !Array.isArray(data.scopes) || data.scopes.length > 32) return true;
+                if (typeof data.sessionId !== 'string' || !Array.isArray(data.scopes)) return true;
                 try {
                     const scopes = data.scopes.map(parseBackgroundScope).filter(s => s.sessionId === data.sessionId);
                     await this.host.discoverBackgroundRounds?.(scopes);
@@ -241,7 +241,7 @@ export class UtilityCommandController {
                 return true;
             case 'subagentCardsRefresh': {
                 const scope = data.sessionId;
-                if (typeof scope !== 'string' || !Array.isArray(data.childSessionIds) || data.childSessionIds.length > 128 || data.childSessionIds.some((id: unknown) => typeof id !== 'string')) return true;
+                if (typeof scope !== 'string' || !Array.isArray(data.childSessionIds) || data.childSessionIds.some((id: unknown) => typeof id !== 'string')) return true;
                 try {
                     const terminals = await this.host.reviewDisplayedChildCards?.(scope, data.childSessionIds) ?? [];
                     activeWebview.postMessage({ type: 'subagentCardTerminals', sessionId: scope, terminals });

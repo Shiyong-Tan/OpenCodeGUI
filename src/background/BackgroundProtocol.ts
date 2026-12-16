@@ -23,23 +23,24 @@ export function parseBackgroundScope(value: unknown): BackgroundScope {
 export function parseBackgroundRound(value: unknown): BackgroundRound {
     const r=value as BackgroundRound;parseBackgroundScope(r);
     if(r.replySealed!==undefined&&typeof r.replySealed!=='boolean'||!nativeId(r.parentId,'msg_')||!nativeId(r.replyId,'msg_')||!['working','summarizing','complete','failed'].includes(r.phase)||typeof r.text!=='string'||
-        ![r.observedAt,r.createdAt].every(n=>Number.isFinite(n)&&n>0)||!Array.isArray(r.orderedIds)||r.orderedIds.length>4096||
+        ![r.observedAt,r.createdAt].every(n=>Number.isFinite(n)&&n>0)||!Array.isArray(r.orderedIds)||
         !r.orderedIds.every(id=>nativeId(id,'msg_'))||new Set(r.orderedIds).size!==r.orderedIds.length||
-        ![r.rootId,r.anchorId,r.replyId].every(id=>r.orderedIds.includes(id))||!Array.isArray(r.childIds)||r.childIds.length>128||
-        !r.childIds.every(id=>nativeId(id,'ses_'))||!Array.isArray(r.children)||r.children.length>128||
+        ![r.rootId,r.anchorId,r.replyId].every(id=>r.orderedIds.includes(id))||!Array.isArray(r.childIds)||
+        !r.childIds.every(id=>nativeId(id,'ses_'))||!Array.isArray(r.children)||
         r.children.some(c=>!r.childIds.includes(c.sessionId))||typeof r.version!=='string'||!/^[a-f0-9]{64}$/.test(r.version)||
         r.completedAt!==undefined&&(!Number.isFinite(r.completedAt)||r.completedAt<=0)||
         ['complete','failed'].includes(r.phase)&&r.completedAt===undefined)throw Error('Invalid background round');
     if(r.ownershipRevision!==undefined&&r.ownershipRevision!==2)throw Error('Invalid ownership revision');
     if(r.completionNotice!==undefined&&(r.completionNotice!=='missing_summary'||r.phase!=='complete'||r.children.length))throw Error('Invalid background completion notice');
-    if(r.reports!==undefined&&(!Array.isArray(r.reports)||r.reports.length>128||r.reports.some(p=>!p||!nativeId(p.messageId,'msg_')||!r.orderedIds.includes(p.messageId)||!r.childIds.includes(p.sessionId)||typeof p.title!=='string'||typeof p.text!=='string'||!['completed','failed','cancelled','succeeded','interrupted'].includes(p.outcome))))throw Error('Invalid background report');
+    if(r.reports!==undefined&&(!Array.isArray(r.reports)||r.reports.some(p=>!p||!nativeId(p.messageId,'msg_')||!r.orderedIds.includes(p.messageId)||!r.childIds.includes(p.sessionId)||typeof p.title!=='string'||typeof p.text!=='string'||!['completed','failed','cancelled','succeeded','interrupted'].includes(p.outcome))))throw Error('Invalid background report');
     if(r.replyPhase!==undefined&&!['commentary','final_answer'].includes(r.replyPhase))throw Error('Invalid reply phase');
     if(r.finalAnswers!==undefined){
-        if(!Array.isArray(r.finalAnswers)||r.finalAnswers.length>4096)throw Error('Invalid final answers');
-        let position=r.orderedIds.indexOf(r.rootId);
+        if(!Array.isArray(r.finalAnswers))throw Error('Invalid final answers');
+        const positions=new Map(r.orderedIds.map((id,index)=>[id,index]));
+        let position=positions.get(r.rootId)!;
         for(const answer of r.finalAnswers){
-            const next=answer&&r.orderedIds.indexOf(answer.messageId);
-            if(!answer||!nativeId(answer.messageId,'msg_')||typeof answer.text!=='string'||!answer.text.trim()||next<=position||next>r.orderedIds.indexOf(r.replyId))throw Error('Invalid final answer ownership/order');
+            const next=answer&&positions.get(answer.messageId);
+            if(!answer||!nativeId(answer.messageId,'msg_')||typeof answer.text!=='string'||!answer.text.trim()||next===undefined||next<=position||next>positions.get(r.replyId)!)throw Error('Invalid final answer ownership/order');
             position=next;
         }
     }

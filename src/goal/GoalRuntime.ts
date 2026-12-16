@@ -8,7 +8,7 @@ const directoryKey = (value: unknown) => typeof value === 'string' ? value.repla
 export async function readSessionRuntime(backend: V2Backend, scope: string, goalId: string, childStarts?: ReadonlyMap<string,number>): Promise<GoalRuntime> {
     const [root, active] = await Promise.all([backend.sessions.getSession(scope), backend.controls.active()]);
     const ids = Object.keys(active);
-    if (ids.length > 128 || root.id !== scope || !directoryKey(root.location.directory) || directoryKey(root.location.directory) !== directoryKey(backend.transport.connection.directory)) throw new Error('Goal observation scope unavailable');
+    if (root.id !== scope || !directoryKey(root.location.directory) || directoryKey(root.location.directory) !== directoryKey(backend.transport.connection.directory)) throw new Error('Goal observation scope unavailable');
     const sessions = new Map<string, Promise<BackendSession>>([[scope, Promise.resolve(root)]]);
     const session = (id: string) => {
         let pending = sessions.get(id);
@@ -17,7 +17,7 @@ export async function readSessionRuntime(backend: V2Backend, scope: string, goal
     };
     const owned = async (id: string): Promise<boolean> => {
         const seen = new Set<string>();
-        for (let depth = 0; depth < 32; depth++) {
+        for (;;) {
             if (id === scope) return true;
             if (seen.has(id)) throw new Error('Goal observation ancestry cycle');
             seen.add(id);
@@ -26,7 +26,6 @@ export async function readSessionRuntime(backend: V2Backend, scope: string, goal
             if (!value.parentId) return false;
             id = value.parentId;
         }
-        throw new Error('Goal observation ancestry bound');
     };
     const activity = async (value: BackendSession): Promise<GoalActivity> => {
         let limit = 6;
@@ -58,7 +57,7 @@ export async function readSessionRuntime(backend: V2Backend, scope: string, goal
             .map(part => stripReplyMetadata(part.text)).join('\n\n') : '').find(value => value.trim());
         const sampled = records.items.flatMap(record => record.tools);
         const tools = [...sampled.filter(tool => tool.status === 'running' || tool.status === 'streaming'),
-            ...sampled.filter(tool => tool.status === 'completed' || tool.status === 'error')].slice(0, 32).map(tool => {
+            ...sampled.filter(tool => tool.status === 'completed' || tool.status === 'error')].map(tool => {
             const state = tool.native?.state as Record<string, unknown> | undefined;
             const input = state?.input && typeof state.input === 'object' ? state.input as Record<string, unknown> : undefined;
             const detail = input?.filePath || input?.path || input?.pattern || input?.query || input?.command;
@@ -85,7 +84,6 @@ export async function readSessionRuntime(backend: V2Backend, scope: string, goal
     }
     // A stale previous outcome is not current completion; the fresh active set owns visibility.
     const latest = await backend.controls.active();
-    if(Object.keys(latest).length>128)throw Error('Goal observation active bound');
     for(const id of Object.keys(latest))if(id!==scope&&!ids.includes(id)&&await owned(id))throw Error('Goal observation changed during sampling');
     const visible = rows.filter(row => latest[row.sessionId] === 'running');
     return { goalId, observedAt: Date.now(), available: true, parentRunning: latest[scope] === 'running',

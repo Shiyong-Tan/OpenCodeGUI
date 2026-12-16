@@ -30,13 +30,23 @@ test('lookup failure blocks only its owner and does not downgrade unverified int
     ingress.dispose();
 });
 
-test('dispose fences pending reads and overflow is explicit and bounded', async () => {
+test('a burst beyond 512 events retains every message in order', async () => {
+    const blocked = jest.fn(), seen: number[] = [];
+    const ingress = new SupervisorNotificationIngress(async () => undefined, blocked);
+    const ids = Array.from({ length: 600 }, (_, i) => i);
+    await Promise.all(ids.map(i => ingress.route('ses_A', 'msg_' + i, () => { seen.push(i); })));
+    expect(seen).toEqual(ids);
+    expect(blocked).not.toHaveBeenCalled();
+    ingress.dispose();
+});
+
+test('dispose fences pending reads even during a burst', async () => {
     let release!: () => void;
     const wait = new Promise<void>(resolve => { release = resolve; });
     const blocked = jest.fn(), forward = jest.fn();
     const ingress = new SupervisorNotificationIngress(async () => { await wait; return undefined; }, blocked);
     const tasks = Array.from({ length: 513 }, () => ingress.route('ses_A', 'msg_user', forward));
-    expect(blocked).toHaveBeenCalledWith('ses_A');
+    expect(blocked).not.toHaveBeenCalled();
     ingress.dispose(); release(); await Promise.all(tasks);
     expect(forward).not.toHaveBeenCalled();
 });

@@ -26,7 +26,6 @@ export class BackgroundRoundReader {
     private readonly handoffs=new Map<string,BackgroundScope>();
     beginHandoff(scope:BackgroundScope){
         this.handoffs.set(scope.sessionId+':'+scope.rootId,parseBackgroundScope(scope));
-        while(this.handoffs.size>32)this.handoffs.delete(this.handoffs.keys().next().value!);
     }
     handoffScope(session:string,root:string){return this.handoffs.get(session+':'+root);}
     private readonly pendingScopes=new Map<string,BackgroundScope>();
@@ -42,7 +41,7 @@ export class BackgroundRoundReader {
     private cache=new WeakMap<V2Backend,Map<string,BackendMessage[]>>();
     private readonly reads=new KeyedSerialQueue();
     read(backend:V2Backend,scopes:BackgroundScope[],canonicalAnchors:ReadonlyMap<string,string>=new Map(),appendRoots:ReadonlyMap<string,string>=new Map()):Promise<BackgroundRound[]> {
-        if(!scopes.length||scopes.length>32)return Promise.resolve([]);
+        if(!scopes.length)return Promise.resolve([]);
         const epoch=this.epoch,owned=scopes.map(parseBackgroundScope),anchors=new Map(canonicalAnchors),appends=new Map(appendRoots);
         return this.reads.run(owned[0].sessionId+':'+owned[0].rootId,()=>{
             if(epoch!==this.epoch)throw Error('Background observation binding changed');
@@ -51,7 +50,7 @@ export class BackgroundRoundReader {
     }
     private async readCurrent(backend:V2Backend, scopes:BackgroundScope[],canonicalAnchors:ReadonlyMap<string,string>=new Map(),appendRoots:ReadonlyMap<string,string>=new Map()):Promise<BackgroundRound[]> {
         const epoch=this.epoch;
-        if(!scopes.length||scopes.length>32)return [];
+        if(!scopes.length)return [];
         scopes=scopes.map(parseBackgroundScope);const sessionId=scopes[0].sessionId;
         if(scopes.some(s=>s.sessionId!==sessionId))throw Error('Mixed background sessions');
         const parent=await backend.sessions.getSession(sessionId);
@@ -60,7 +59,8 @@ export class BackgroundRoundReader {
         const associations=backend.associations?await backend.associations.resolve(sessionId,records,appendRoots):undefined;
         if(epoch!==this.epoch)throw Error('Background observation binding changed');
         if(associations)for(const id of associations.unresolved)this.messageRoots.delete(sessionId+':'+id);
-        const userPositions=new Map(records.filter(r=>r.kind==='user').map(r=>[r.id,records.indexOf(r)]));
+        const userPositions=new Map<string,number>();
+        records.forEach((record,index)=>{if(record.kind==='user')userPositions.set(record.id,index);});
         const userRoot=(id:string)=>{
             const root=appendRoots.get(id)||associations?.roots.get(id);
             return root&&userPositions.has(root)&&userPositions.has(id)&&userPositions.get(root)!<userPositions.get(id)!?root:id;
@@ -179,7 +179,6 @@ export class BackgroundRoundReader {
             this.foregroundFinals.delete(key);
             if(anchor?.kind==='assistant'&&anchor.native.finish==='stop'&&owners.get(anchor.id)===scope.rootId&&group?.children.size===0&&!pending(scope.rootId)){this.foregroundFinals.add(key);this.handoffs.delete(sessionId+':'+scope.rootId);this.pendingScopes.delete(sessionId+':'+scope.rootId);}
         }
-        while(this.foregroundFinals.size>256)this.foregroundFinals.delete(this.foregroundFinals.values().next().value!);
         const answersFor=(root:string,replyId:string)=>records.slice(0,records.findIndex(r=>r.id===replyId)+1)
             .filter(record=>owners.get(record.id)===root).flatMap(record=>{const answer=finalAnswer(record);return answer?[answer]:[];});
         // A synchronous prompt can also emit several formal answers. Publish its
@@ -196,7 +195,6 @@ export class BackgroundRoundReader {
                 version:createHash('sha256').update(JSON.stringify([2,scope,phase,text,finalAnswers,group.idle.id])).digest('hex')}));
         }
         const childIds=[...new Set([...relevant].flatMap(root=>[...groups.get(root)!.children]))];
-        if(childIds.length>128)throw Error('Background child bound exceeded');
         if(!childIds.length&&!scopes.some(s=>completedLegacyRoots.has(s.rootId))){
             this.rememberChangeProof(sessionId,roots,records,owners,fileCalls,associations?.declared,associations?.taskIds,associations?.fileReports);
             return foregroundRounds;
@@ -211,12 +209,11 @@ export class BackgroundRoundReader {
         const descendantRoots=new Map<string,string>();
         for(let i=0;i<runtime.children.length;i+=4)await Promise.all(runtime.children.slice(i,i+4).map(async row=>{
             let id=row.sessionId;const seen=new Set<string>();
-            for(let depth=0;depth<32;depth++){
+            for(;;){
                 if(childIds.includes(id)){descendantRoots.set(row.sessionId,id);return;}
                 if(id===sessionId)return;if(seen.has(id))throw Error('Background ancestry cycle');seen.add(id);
                 const child=await backend.sessions.getSession(id);if(!child.parentId)return;id=child.parentId;
             }
-            throw Error('Background ancestry bound');
         }));
         if(epoch!==this.epoch)throw Error('Background observation binding changed');
         for(const [id,root] of owners){
@@ -228,8 +225,8 @@ export class BackgroundRoundReader {
             if(!previous||relevant.has(call.rootId)||relevant.has(previous))this.reportRoots.set(key,call.ambiguous?'unknown':call.rootId);
         }
         this.rememberChangeProof(sessionId,roots,records,owners,fileCalls,associations?.declared,associations?.taskIds,associations?.fileReports);
-        while(this.messageRoots.size>4096)this.messageRoots.delete(this.messageRoots.keys().next().value!);
-        while(this.reportRoots.size>128)this.reportRoots.delete(this.reportRoots.keys().next().value!);
+
+
         const childrenFor=(root:string)=>runtime.children.filter(c=>{
             const direct=descendantRoots.get(c.sessionId)||'',group=groups.get(root),call=calls.get(direct);
             return group?.children.has(direct)&&call&&(call.rootId===root||group.links.has(call.rootId));
@@ -281,7 +278,7 @@ export class BackgroundRoundReader {
             const alias=!!closed&&![...invocations.values()].some(c=>c.rootId===scope.rootId);
             const reply=alias?anchor:group.latest;
             const phase:BackgroundRound['phase']=closed?(closed.failed?'failed':'complete'):children.length||unresolved||group.links.size?'working':'summarizing';
-            const rootKey=sessionId+':'+scope.rootId;this.handoffs.delete(rootKey);if(closed){this.pendingRoots.delete(rootKey);this.pendingScopes.delete(rootKey);}else{this.pendingRoots.add(rootKey);this.pendingScopes.set(rootKey,scope);while(this.pendingScopes.size>256)this.pendingScopes.delete(this.pendingScopes.keys().next().value!);}
+            const rootKey=sessionId+':'+scope.rootId;this.handoffs.delete(rootKey);if(closed){this.pendingRoots.delete(rootKey);this.pendingScopes.delete(rootKey);}else{this.pendingRoots.add(rootKey);this.pendingScopes.set(rootKey,scope);}
             const text=textOf(reply),completedAt=closed?.at,finalAnswers=answersFor(scope.rootId,reply.id);
             // A subsequent child notification may replace the reply parent.
             // Confirm delivery from the native user record and its original task.
@@ -337,18 +334,22 @@ export class BackgroundRoundReader {
         const key=sessionId+':'+roots.join(':');
         const old=cache.get(key),stableEnd=old?stableTranscriptPrefixEnd(old):-1;
         const prefix=old&&stableEnd>=0?old.slice(0,stableEnd+1):undefined,boundary=prefix?.at(-1)?.id;
-        const incoming:BackendMessage[]=[],seen=new Set<string>();let cursor:string|undefined,limit=6,found=false;
+        const incoming:BackendMessage[]=[],seen=new Set<string>(),cursors=new Set<string>();let cursor:string|undefined,limit=6,found=false;
         const proven=(rows:BackendMessage[])=>{const start=Math.max(0,rows.findIndex(r=>roots.includes(r.id)));
             return backgroundPrefixProven(rows,start);};
         while(!found){
+            if(this.cache.get(backend)!==cache)throw Error("Background observation binding changed");
             let page;try{page=await this.page(backend,sessionId,limit,cursor);}
             catch(e){if(!(e instanceof BackendOperationError)||e.operation!=='V2 response bound'||limit===1)throw e;limit=Math.max(1,Math.floor(limit/2));continue;}
             for(const r of page.items){
                 if(r.sessionId!==sessionId||seen.has(r.id))throw Error('Background transcript identity mismatch');
-                seen.add(r.id);incoming.push(r);if(incoming.length>4096)throw Error('Background transcript bound');
+                seen.add(r.id);incoming.push(r);
                 if(boundary?r.id===boundary:r.kind==='user'&&roots.every(id=>seen.has(id))&&proven([...incoming].reverse())){found=true;break;}
             }
-            if(found||!page.next)break;if(page.next===cursor)throw Error('Background cursor did not advance');cursor=page.next;if(limit===6)limit=24;
+            if(found||!page.next)break;
+            if(!page.items.length||cursors.has(page.next))throw Error('Background cursor did not advance');
+            cursors.add(page.next);cursor=page.next;
+            if(cursors.size===1&&limit===6)limit=24;
         }
         if(!found)throw Error('Background transcript continuity unavailable');
         const records=boundary?[...prefix!.slice(0,-1),...incoming.reverse()]:incoming.reverse();
@@ -357,7 +358,6 @@ export class BackgroundRoundReader {
             throw Error('Background root proof unavailable');
         }
         if(boundary&&!proven(records)){cache.delete(key);return this.records(backend,sessionId,roots);}
-        if(records.length>4096){cache.delete(key);throw Error('Background retained proof bound');}
         cache.delete(key);cache.set(key,records);while(cache.size>32)cache.delete(cache.keys().next().value!);
         return records;
     }

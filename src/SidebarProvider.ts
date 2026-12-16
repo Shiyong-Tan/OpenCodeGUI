@@ -5003,23 +5003,35 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             uiPreferences:this.uiPreferences,
             sideQuestions:this.sideQuestions,
             discoverBackgroundRounds: async scopes => {
-                // Recover the newest visible prompts before scanning older history.
-                for (const scope of [...scopes].reverse()){
-                    const snapshot=(await this.readSnapshot(scope.sessionId))?.obj;
-                    if(!visibleBackgroundAnchor(snapshot,scope))continue;
-                    try{
+                // Read the newest prompt first, then share history reads for older
+                // anchors. A failed batch falls back to separate ownership checks.
+                const ordered=[...scopes].reverse();
+                for(let i=0;i<ordered.length;){
+                    const batch=ordered.slice(i,i+(i===0?1:16));i+=batch.length;
+                    const snapshot=(await this.readSnapshot(batch[0].sessionId))?.obj;
+                    const pending:BackgroundScope[]=[];
+                    for(const scope of batch){
+                        if(!visibleBackgroundAnchor(snapshot,scope))continue;
                         const persisted=(snapshot as {sessionData?:{meta?:{backgroundRounds?:BackgroundRound[]}}})?.sessionData?.meta?.backgroundRounds?.find(round=>
                             round.sessionId===scope.sessionId&&round.rootId===scope.rootId&&round.anchorId===scope.anchorId&&['complete','failed'].includes(round.phase));
-                        if(persisted&&!persisted.completionNotice&&await this.reuseBackgroundSettlement(persisted)){
-                            await this.backgroundRounds.retireSettled(persisted);
-                            this.backgroundProjection.publish(persisted);
-                            this.postPromptTaskStatus(scope,persisted.completionNotice||persisted.phase==='failed'?'attention':'complete',true);continue;
-                        }
-                        const rounds=this.client.supportsIndependentBackgroundTasks?await this.readBackgroundScopes([scope]):[];
-                        const round=rounds.find(r=>r.anchorId===scope.anchorId);
-                        const complete=round?round.phase==='complete'||round.phase==='failed':this.client.supportsIndependentBackgroundTasks?await this.client.isNativePromptFinal(scope):true;
+                        try{
+                            if(persisted&&!persisted.completionNotice&&await this.reuseBackgroundSettlement(persisted)){
+                                await this.backgroundRounds.retireSettled(persisted);
+                                this.backgroundProjection.publish(persisted);
+                                this.postPromptTaskStatus(scope,persisted.phase==='failed'?'attention':'complete',true);
+                                continue;
+                            }
+                        }catch{/* Recheck against native history. */}
+                        pending.push(scope);
+                    }
+                    const native=this.client.supportsIndependentBackgroundTasks;
+                    const shared=native&&pending.length>1?await this.readBackgroundScopes(pending).catch(()=>undefined):undefined;
+                    for(const scope of pending)try{
+                        const rounds=shared??(native?await this.readBackgroundScopes([scope]):[]);
+                        const round=rounds.find(r=>r.anchorId===scope.anchorId&&r.rootId===scope.rootId);
+                        const complete=round?round.phase==='complete'||round.phase==='failed':native?await this.client.isNativePromptFinal(scope):true;
                         this.postPromptTaskStatus(scope,round?round.completionNotice||round.phase==='failed'?'attention':complete?'complete':'running':complete?'complete':'attention',complete);
-                        if(this.client.supportsIndependentBackgroundTasks)await this.backgroundRounds.track(scope,!complete,round);
+                        if(native)await this.backgroundRounds.track(scope,!complete,round);
                     }catch{this.postPromptTaskStatus(scope,'attention');}
                 }
             },

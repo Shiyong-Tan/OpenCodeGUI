@@ -109,7 +109,7 @@ export function applyBackgroundRound(snapshot:unknown,value:BackgroundRound,defe
                 backgroundReply:{anchorId:round.anchorId,rootId:round.rootId},parentID:round.parentId}}];
         }
     }
-    const rounds=[...old.filter(r=>backgroundKey(r)!==backgroundKey(round)),round].slice(-32);
+    const rounds=[...old.filter(r=>backgroundKey(r)!==backgroundKey(round)),round];
     return {...doc,sessionData:{...data,messages,meta:{...data.meta,timelineMessageIds:nextTimeline,backgroundRounds:rounds}}};
 }
 /** Normal stale exports cannot erase proven background observations or final backing records. */

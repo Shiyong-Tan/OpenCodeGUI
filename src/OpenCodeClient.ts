@@ -5658,9 +5658,7 @@ export class OpenCodeClient {
         const session=scopes[0]?.sessionId;
         const known=this.nativeAppendRootsBySession.get(session)||new Map<string,string>();
         for(const [id,root] of appendRoots)known.set(id,root);
-        while(known.size>256)known.delete(known.keys().next().value!);
         if(session)this.nativeAppendRootsBySession.set(session,known);
-        while(this.nativeAppendRootsBySession.size>32)this.nativeAppendRootsBySession.delete(this.nativeAppendRootsBySession.keys().next().value!);
         const revision=this.getWorkspaceMutationGate().revision;
         const result = await this.backgroundReader.read(binding.native, scopes,canonicalAnchors,known);
         if (binding !== this.protocolBinding || !binding.isCurrent()) throw new Error('Background service changed.');

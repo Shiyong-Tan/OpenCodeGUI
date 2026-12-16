@@ -8,7 +8,7 @@ export function backgroundReportBody(text:string,sessionId:string):string {
 /** Terminal child evidence remains distinct from a main-agent final. */
 export function appendBackgroundReports(container:HTMLElement,values:unknown,render:(body:HTMLElement,text:string)=>void):void {
     if(!Array.isArray(values))return;
-    for(const report of values.slice(0,128) as BackgroundReport[]){
+    for(const report of values as BackgroundReport[]){
         if(!report||typeof report.text!=='string'||typeof report.title!=='string')continue;
         const details=document.createElement('details'),summary=document.createElement('summary');
         details.className='background-report';

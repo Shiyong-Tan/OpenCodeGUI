@@ -17,7 +17,7 @@ export function discoverBackgroundScopes(sessionId:string,session:Session){
             session.messagesById.get(root)?.role!=='user'||!session.timeline.includes(root)||session.hiddenSet?.has(id)||session.hiddenSet?.has(root))continue;
         scopes.set(root,{sessionId,rootId:root,anchorId:m.id});
     }
-    return [...scopes.values()].slice(-32);
+    return [...scopes.values()];
 }
 function roundSnapshot(sessionId:string,session:Session,segments=[...(session.segmentsByNoticeKey?.values()||[])]){
     return {sessionId,sessionData:{messages:[...session.messagesById.values()],segments,meta:{timelineMessageIds:session.timeline,backgroundRounds:session.backgroundRounds||[]}}};
@@ -79,11 +79,11 @@ export function acceptBackgroundRound(sessionId:string,session:Session,value:unk
 }
 export function hydrateBackgroundRounds(sessionId:string,session:Session,values:unknown):void{
     if(!Array.isArray(values))return;
-    for(const value of values.slice(-32))try{
+    for(const value of values)try{
         const round=parseBackgroundRound(value);if(round.sessionId!==sessionId||!visible(session,round))continue;
         const previous=session.backgroundRounds?.find(r=>backgroundKey(r)===backgroundKey(round));
         if(!supersedesBackgroundRound(previous,round))continue;
-        session.backgroundRounds=[...(session.backgroundRounds||[]).filter(r=>backgroundKey(r)!==backgroundKey(round)),round].slice(-32);
+        session.backgroundRounds=[...(session.backgroundRounds||[]).filter(r=>backgroundKey(r)!==backgroundKey(round)),round];
     }catch{/* Unverified cached presentation cannot acquire another bubble. */}
 }
 export function projectBackgroundMessage(session:Session,message:Message):Message{

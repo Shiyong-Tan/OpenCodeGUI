@@ -35,7 +35,7 @@ export function applyBackgroundRootRepair(snapshot:unknown,proof:BackgroundRootR
     const claimed=data.messages.find(m=>m.id===proof.claimedReplyId);
     if(claimed?.role!=='assistant'||claimed.text!==proof.replyText)return snapshot;
     const ids=proof.orderedIds,rootPosition=ids.indexOf(proof.rootId),anchorPosition=ids.indexOf(proof.anchorId);
-    if(new Set(ids).size!==ids.length||ids.length>4096||ids.indexOf(proof.sourceRootId)<0||ids.indexOf(proof.sourceRootId)>=rootPosition||
+    if(new Set(ids).size!==ids.length||ids.indexOf(proof.sourceRootId)<0||ids.indexOf(proof.sourceRootId)>=rootPosition||
         rootPosition>=anchorPosition||anchorPosition>ids.indexOf(proof.claimedReplyId))return snapshot;
     const additions:SessionMessage[]=[{id:proof.rootId,role:'user',text:proof.rootText,meta:{timeCreated:proof.rootCreatedAt}},
         {id:proof.anchorId,role:'assistant',text:proof.anchorText,meta:{isThinking:false,parentID:proof.rootId,timeCreated:proof.anchorCreatedAt}}];
@@ -52,7 +52,7 @@ export function applyBackgroundRootRepair(snapshot:unknown,proof:BackgroundRootR
     messages=messages.map(m=>m===claimed?{...m,meta:{...m.meta,parentID:proof.parentId,backgroundReply:{rootId:proof.rootId,anchorId:proof.anchorId}}}:m);
     const repairs=Array.isArray(data.meta?.backgroundRootRepairs)?data.meta.backgroundRootRepairs as BackgroundRootRepair[]:[];
     const next={...doc,sessionData:{...data,messages,meta:{...data.meta,timelineMessageIds:nextTimeline,
-        backgroundRootRepairs:[...repairs.filter(p=>p.rootId!==proof.rootId),proof].slice(-8)}}};
+        backgroundRootRepairs:[...repairs.filter(p=>p.rootId!==proof.rootId),proof]}}};
     const result=applyBackgroundRound(applyBackgroundRound(next,source),recovered) as Snapshot;
     const accepted=result?.sessionData?.meta?.backgroundRounds as BackgroundRound[]|undefined;
     if(!accepted?.some(r=>r.anchorId===source.anchorId&&r.ownershipRevision===2&&r.replyId!==proof.claimedReplyId&&
@@ -64,7 +64,7 @@ export function applyBackgroundRootRepair(snapshot:unknown,proof:BackgroundRootR
 export function preserveBackgroundRootRepairs(previous:unknown,next:unknown):unknown {
     const data=(previous as Snapshot|null)?.sessionData,repairs=data?.meta?.backgroundRootRepairs;
     let result=next;if(!Array.isArray(repairs))return result;
-    for(const proof of repairs.slice(-8) as BackgroundRootRepair[])try{
+    for(const proof of repairs as BackgroundRootRepair[])try{
         const rounds=Array.isArray(data?.meta?.backgroundRounds)?data!.meta!.backgroundRounds as BackgroundRound[]:[];
         const source=rounds.find(r=>r.anchorId===proof.sourceAnchorId),recovered=rounds.find(r=>r.anchorId===proof.anchorId);
         if(source&&recovered&&data?.messages?.some(m=>m.id===proof.rootId&&m.role==='user'))result=applyBackgroundRootRepair(result,proof,source,recovered,true);

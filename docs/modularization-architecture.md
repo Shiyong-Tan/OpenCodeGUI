@@ -148,7 +148,7 @@ admission is uncertain, never a failed submission that encourages duplicate send
 Prompt task tags start only from verified pending background rounds after an early parent final; ordinary foreground turns never create tags. A persisted qualification flag filters old foreground tags while preserving unread completion and dismissal for qualifying tasks. Tags are a Webview-only projection keyed by session and original user
 message. They retain unread completion acknowledgements in merged Webview state,
 not canonical history, and reveal through the existing virtual-message navigator.
-Native foreground finalization and bounded background discovery supply verified
+Native foreground finalization and batched background discovery supply verified
 pending/final observations; a main-agent early final does not finish a tag while
 its background round remains pending. Historical completed rounds do not create
 new unread tags. Clicking an active tag only navigates; clicking a terminal tag
@@ -256,8 +256,12 @@ rotated by last poll. A delivered Append can be confirmed from its native
 user record when both the captured mapping and private task identity agree,
 even after a child notification takes over as the reply parent. Transcript
 reads serialize by session and prompt root, share simultaneous page requests,
-and refresh from a proven stable prefix for that root. A history limit defers
-only the affected checkpoint for five minutes and never implies completion.
+and refresh from a proven stable prefix for that root. History reads follow
+advancing cursors to the required evidence regardless of transcript length.
+Repeated cursors, duplicate identities and ancestry cycles invalidate a read.
+Reload and delivery retain every verified task, including earlier prompts
+outside the current display window. Concurrency controls schedule work without
+discarding a prompt, child, report or final reply.
 On reload, a matching terminal snapshot and collected change record can retire
 a stale checkpoint without re-collecting files. During foreground handoff the
 visible prompt retains its Append action. The host rechecks native ownership,

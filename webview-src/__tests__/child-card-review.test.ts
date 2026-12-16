@@ -53,10 +53,10 @@ test.each([['failed', 'failed'], ['interrupted', 'cancelled']])('confirmed %s ca
     expect(await x.read(['ses_done'])).toEqual([{ sessionId: 'ses_done', state, finishedAt: 1000 }]);
 });
 
-test('card review bounds and malformed identities fail closed', async () => {
+test('card review deduplicates large inputs and rejects malformed identities', async () => {
     const x = fixture();
     await expect(x.read(['../foreign'])).rejects.toThrow(/scope/);
-    await expect(x.read(Array(129).fill('ses_done'))).rejects.toThrow(/scope/);
+    await expect(x.read(Array(129).fill('ses_done'))).resolves.toEqual([expect.objectContaining({sessionId:'ses_done',state:'done'})]);
 });
 
 test('production response handler updates the owning old bubble while another session is visible', () => {

@@ -19,7 +19,7 @@ export class PromptReview {
         if(root.kind!=='user'||root.sessionId!==scope.sessionId||task?.taskId!==scope.rootId||task.sessionId!==scope.sessionId)return 'wait';
         const ids=[reviewId(scope,1),reviewId(scope,2)],inbox=await api.sessions.inbox(scope.sessionId);
         if(inbox.some(item=>ids.includes(item.id)))return 'wait';
-        const children=this.host.children(scope).slice(0,128);
+        const children=this.host.children(scope);
         for(const id of [scope.sessionId,...children]){
             if((await api.interactions.permissions(id)).length||(await api.interactions.forms(id)).some(f=>!f.state||f.state.status==='pending'))return 'wait';
         }

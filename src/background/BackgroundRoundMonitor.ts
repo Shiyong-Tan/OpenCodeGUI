@@ -17,7 +17,6 @@ export interface BackgroundMonitorHost {
 /** Delivery and file settlement have separate mailboxes. Neither owns the composer. */
 export class BackgroundRoundMonitor {
     private readonly entries=new Map<string,Checkpoint>();
-    private readonly retryAfter=new Map<string,number>();
     // Limit concurrent work, never the number of durable ownership records.
     private readonly deliveries=new Set<string>();
     private readonly lastPoll=new WeakMap<Checkpoint,number>();
@@ -59,7 +58,7 @@ export class BackgroundRoundMonitor {
             !['complete','failed'].includes(round.phase)||round.children.length||entry.version&&entry.version!==round.version)return;
         const waiting=entry.scope.waitingReplyId;
         if(waiting&&(round.orderedIds.indexOf(waiting)<0||round.orderedIds.indexOf(waiting)>=round.orderedIds.indexOf(round.replyId)))return;
-        this.entries.delete(key);this.retryAfter.delete(key);this.blocked.delete(key);this.errors.delete(key);
+        this.entries.delete(key);this.blocked.delete(key);this.errors.delete(key);
         await this.persist();
     }
     hasSession(sessionId:string){return [...this.entries.values()].some(e=>e.scope.sessionId===sessionId);}
@@ -76,12 +75,11 @@ export class BackgroundRoundMonitor {
             if(this.deliveries.size>=32)break;
             // Leave four slots available when slow historical reads overlap ticks.
             if(this.deliveries.size>=28&&!this.foreground.has(entry))continue;
-            if(this.deliveries.has(key)||(this.retryAfter.get(key)??0)>Date.now())continue;
+            if(this.deliveries.has(key))continue;
             this.lastPoll.set(entry,++this.pollSequence);
             this.deliveries.add(key);
             jobs.push(this.deliver(entry).then(round=>this.settleEntry(entry,round)).finally(()=>{
                 this.deliveries.delete(key);
-                if(!this.entries.has(key))this.retryAfter.delete(key);
                 if(this.entries.size)this.schedule();
             }));
         }
@@ -98,7 +96,6 @@ export class BackgroundRoundMonitor {
             const rounds=await this.host.read([entry.scope],anchors);
             if(this.disposed||this.entries.get(key)!==entry)return published;
             this.errors.delete(key);
-            this.retryAfter.delete(key);
             const round=rounds.find(r=>sameBackgroundScope(r,entry.scope));
             try{
                 if(!round){
@@ -126,9 +123,6 @@ export class BackgroundRoundMonitor {
             await this.persist();
         }catch(error){
             const value=String(error);
-            // Keep the checkpoint for recovery, without fetching thousands of
-            // records again on every 3-second tick.
-            if(/Background (transcript|retained proof) bound/.test(value))this.retryAfter.set(key,Date.now()+300_000);
             if(this.errors.get(key)!==value){
                 this.errors.set(key,value);
                 this.host.log(`EXT: background.read.failed | sessionId=${sessionId} | rootId=${rootId} | error=${value}`);

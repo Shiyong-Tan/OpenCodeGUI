@@ -5,7 +5,7 @@ export interface NotificationLookup {
 }
 
 /** Orders asynchronous trust checks within each owning session. No lifecycle state.
- * Capacity/errors fail closed for that session until this connection is reloaded.
+ * Identity lookup errors fail closed for that session until this connection is reloaded.
  */
 export class SupervisorNotificationIngress {
     private readonly lanes = new Map<string, { tail: Promise<void>; pending: number; failed: boolean }>();
@@ -17,12 +17,10 @@ export class SupervisorNotificationIngress {
         if (this.disposed) return;
         let lane = this.lanes.get(sessionId);
         if (!lane) {
-            if (this.lanes.size >= 128) { this.onBlocked(sessionId); return; }
             lane = { tail: Promise.resolve(), pending: 0, failed: false };
             this.lanes.set(sessionId, lane);
         }
         if (lane.failed) return;
-        if (lane.pending >= 512) { lane.failed = this.haltSessionOnFailure; this.onBlocked(sessionId); return; }
         lane.pending++;
         const current = lane;
         const next = current.tail.then(async () => {
@@ -39,7 +37,7 @@ export class SupervisorNotificationIngress {
             if (!identity) await forward();
         }).catch(() => {
             if (!this.disposed && !current.failed) { current.failed = this.haltSessionOnFailure; this.onBlocked(sessionId); }
-        }).finally(() => { current.pending--; });
+        }).finally(() => { if(--current.pending===0&&!current.failed&&this.lanes.get(sessionId)===current)this.lanes.delete(sessionId); });
         current.tail = next;
         await next;
     }

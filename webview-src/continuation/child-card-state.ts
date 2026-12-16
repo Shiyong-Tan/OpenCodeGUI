@@ -9,7 +9,7 @@ export function childCardIds(view: View): string[] {
     } };
     collect(view.activeSubagents);
     for (const message of view.messagesById?.values() ?? []) collect(message.meta?.subagents);
-    return [...ids].slice(-128);
+    return [...ids];
 }
 /** Ephemeral projection of backend terminal evidence; never edit stored history. */
 export function applyChildCardTerminals(view: View, facts: readonly ChildCardTerminal[] = []): boolean {
@@ -17,7 +17,6 @@ export function applyChildCardTerminals(view: View, facts: readonly ChildCardTer
     for (const fact of facts) if (/^ses_[\w-]+$/.test(fact.sessionId) && ['done', 'failed', 'cancelled'].includes(fact.state) && Number.isFinite(fact.finishedAt) && fact.finishedAt > 0) {
         if ((known.get(fact.sessionId)?.finishedAt ?? 0) <= fact.finishedAt) known.set(fact.sessionId, fact);
     }
-    while (known.size > 256) known.delete(known.keys().next().value!);
     let changed = false;
     const apply = (agents?: Agent[]) => { for (const agent of agents ?? []) {
         const fact = known.get(agent.agentSessionId || agent.sessionId || '');

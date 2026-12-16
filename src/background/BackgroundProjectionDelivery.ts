@@ -18,7 +18,6 @@ export class BackgroundProjectionDelivery {
         if(old&&!supersedesBackgroundRound(old.round,round))return;
         if(old?.timer)clearTimeout(old.timer);
         if(!['complete','failed'].includes(round.phase)){this.pending.delete(key);this.host.send(round);return;}
-        if(!old&&this.pending.size>=32){this.host.log(`EXT: background.projection.failed | sessionId=${round.sessionId} | anchorId=${round.anchorId} | reason=capacity`);return;}
         const delivery:Delivery={round,attempts:0,reason:'ack-timeout'};
         this.pending.set(key,delivery);this.send(key,delivery);
     }

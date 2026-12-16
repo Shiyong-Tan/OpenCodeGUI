@@ -36,7 +36,7 @@ export class V2TranscriptCache {
         const boundary = old.records.at(-1)!;
         const incoming: BackendMessage[] = [], ids = new Set<string>(), cursors = new Set<string>();
         let cursor: string | undefined, limit = 8, smallPages = 0;
-        for (let pages = 0; pages < 25600; pages++) {
+        for (;;) {
             let page;
             try { page = await this.page(session, { order: 'desc', limit, cursor }); }
             catch (error) {
@@ -47,7 +47,6 @@ export class V2TranscriptCache {
             for (const record of page.items) {
                 if (record.sessionId !== session || ids.has(record.id)) throw new BackendOperationError('invalid_response', 'V2 duplicate or foreign transcript identity');
                 ids.add(record.id); incoming.push(record);
-                if (incoming.length > 25600) throw new BackendOperationError('invalid_response', 'V2 transcript message bound');
                 if (record.id === boundary.id) {
                     if (JSON.stringify(record.native) !== JSON.stringify(boundary.native)) return { records: await this.full(session) };
                     const earlier = new Set(old.records.slice(0, -1).map(item => item.id));
@@ -58,13 +57,12 @@ export class V2TranscriptCache {
             // Missing boundary: this complete fresh transcript replaces the cache;
             // never retain an old prefix across a deleted/reverted native suffix.
             if (!page.next) return { records: incoming.reverse() };
-            if (cursors.has(page.next)) throw new BackendOperationError('invalid_response', 'V2 transcript pagination bound');
+            if (!page.items.length || cursors.has(page.next)) throw new BackendOperationError('invalid_response', 'V2 transcript pagination bound');
             cursors.add(page.next); cursor = page.next;
             const bytes = Buffer.byteLength(JSON.stringify(page.items.map(record => record.native)));
             if (bytes > 4 * 1024 * 1024) { limit = Math.max(1, Math.floor(page.items.length * 4 * 1024 * 1024 / bytes)); smallPages = 0; }
             else if (++smallPages >= 16) { limit = Math.min(200, limit * 2); smallPages = 0; }
         }
-        throw new BackendOperationError('invalid_response', 'V2 transcript pagination bound');
     }
     private remember(session: string, records: BackendMessage[], old?: Prefix): void {
         const end = stableTranscriptPrefixEnd(records);
