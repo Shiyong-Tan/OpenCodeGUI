@@ -723,7 +723,22 @@ test.each(['complete','missing-input','superseded','pending','queued','multiple'
     expect(client.handleClassifiedServerEvent.mock.calls.some(([,p]:any[])=>['msg_old','msg_foreign'].includes(p.info.id))).toBe(false);
 });
 
-test.each(['owned','foreign','empty'])('a background success can trigger proof-only reconciliation of an interleaved foreground reply: %s',async kind=>{
+test.each(['question-cleared','permission-cleared'])('resume native final checks before a final is marked after %s',reason=>{
+    const {client}=harness();
+    client.turnFinalWaitersBySession.set('ses_A',[jest.fn()]);
+    client.startRescueTimer=jest.fn();
+    client.reconcileNativeExecution=jest.fn(async()=>{});
+    client.pendingPermissionIdsBySession.set('ses_A',new Set(['pending']));
+    client.resumeRescueIfInteractiveCleared('ses_A',reason);
+    expect(client.reconcileNativeExecution).not.toHaveBeenCalled();
+    client.pendingPermissionIdsBySession.clear();
+    client.resumeRescueIfInteractiveCleared('ses_A',reason);
+    expect(client.startRescueTimer).toHaveBeenCalledWith('ses_A');
+    expect(client.reconcileNativeExecution).toHaveBeenCalledWith('ses_A',undefined,true);
+});
+
+test.each(['session.execution.succeeded','session.inbox.delivered'].flatMap(type=>
+    ['owned','foreign','empty'].map(kind=>({type,kind}))))('background $type checks only a proven foreground final: $kind',async ({type,kind})=>{
     const {client,native}=harness();
     client.turnStateBySession.set('ses_A',{turnMessageIds:new Set(),assistantMessageIds:new Set()});
     client.currentTurnUserMsgIdBySession.set('ses_A','msg_foreground');
@@ -732,7 +747,7 @@ test.each(['owned','foreign','empty'])('a background success can trigger proof-o
     ]});
     client.handleClassifiedServerEvent=jest.fn();client.markTurnFinal=jest.fn();client.resolveTurnFinal=jest.fn();
     client.backgroundRouter.accepts=async()=>false;
-    expect(await client.routeNativeEvent({sessionId:'ses_A',type:'session.execution.succeeded'})).toBe(false);
+    expect(await client.routeNativeEvent({sessionId:'ses_A',type})).toBe(false);
     expect(client.resolveTurnFinal).toHaveBeenCalledTimes(kind==='owned'?1:0);
     expect(client.turnStateBySession.get('ses_A').terminalError).toBeUndefined();
 });

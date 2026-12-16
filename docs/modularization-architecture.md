@@ -1213,6 +1213,14 @@ newly recovered results do. Active nested descendants keep a round pending, and 
 sealed placeholder observed while they run cannot later be mistaken for a final
 summary. Its native message ID is retained as a bounded checkpoint across reloads.
 
+An unrelated inbox delivery can wake a foreground completion check before
+session idle. The execution window includes the dispatch behind a trailing
+child report, even when the next assistant has yet to start. The check requires
+the foreground prompt's own terminal reply. Clearing the last interaction
+restarts a waiting native turn's watchdog and requests the same proof.
+Reused child previews exclude earlier text and tools at the dispatch and input
+boundaries. A follow-up joining an active child retains its original invocation.
+
 `background-presentation.ts` derives the original bubble's display before keyed
 fingerprinting and normal Markdown/card rendering. It preserves canonical text,
 message IDs, busy flags, active prompt, undo/changelist topology and unrelated

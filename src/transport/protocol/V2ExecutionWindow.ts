@@ -1,6 +1,8 @@
 import type { BackendMessage } from './BackendContract';
 import { projectHistory } from './V2HistoryProjection';
 import { backgroundPrefixProven } from '../../background/BackgroundInvocation';
+import { nativeInputRoots } from './V2InputOwnership';
+import { completedFinalBoundary } from './NativeFrameBoundary';
 
 export interface ExecutionWindow { rootId: string; assistantId?: string }
 /** A task-local suffix still needs real input ancestry, including reused-child evidence. */
@@ -9,6 +11,15 @@ export function executionWindowProven(session: string, records: readonly Backend
         record.kind === 'synthetic' && (record.native.metadata as Record<string, unknown> | undefined)?.source === 'goal'));
     if (start < 0 || scope.assistantId && !records.some(record => record.id === scope.assistantId && record.kind === 'assistant')) return false;
     if (!backgroundPrefixProven(records, start)) return false;
+    // A report can arrive immediately after a final without an idle event.
+    // Even when no later assistant exists yet, its dispatch must be in scope
+    // before the projection can distinguish a foreign report from a continuation.
+    const roots = nativeInputRoots(records);
+    for (let i = start + 1; i < records.length; i++) {
+        const item = records[i];
+        if (item.kind === 'synthetic' && (item.native.metadata as {source?:string} | undefined)?.source === 'subagent'
+            && !roots.has(item.id) && completedFinalBoundary(records[i-1]) !== undefined) return false;
+    }
     const projected = projectHistory(session, records, false).messages;
     const inputs = new Set(projected.filter(item => item.info.role === 'user').map(item => item.info.id));
     const suffix = new Set(records.slice(start).map(record => record.id));

@@ -15,7 +15,7 @@ import type { NativeReceipt } from '../supervisor/native-supervision-protocol';
 import type { PromptChangeProof } from './NativePromptChanges';
 const directoryKey=(s:unknown)=>typeof s==='string'?s.replace(/\\/g,'/').replace(/\/+$/,'').replace(/^([a-z]):/i,d=>d.toUpperCase()):'';
 const textOf=(r:BackendMessage)=>Array.isArray(r.native.content)?r.native.content.filter(p=>p?.type==='text'&&typeof p.text==='string').map(p=>stripReplyMetadata(p.text)).join('\n\n'):'';
-interface Invocation { childId:string; rootId:string; callId:string; reported:boolean; ambiguous:boolean; reused?:boolean; title?:string }
+interface Invocation { childId:string; rootId:string; callId:string; reported:boolean; ambiguous:boolean; reused?:boolean; title?:string; startedAt?:number }
 /** Read-only native continuation ownership. No prompts, model calls or foreground lifecycle writes. */
 export class BackgroundRoundReader {
     constructor(private readonly alertReceipt?:(session:string,id:string)=>Promise<Readonly<NativeReceipt>|undefined>){}
@@ -156,7 +156,8 @@ export class BackgroundRoundReader {
                     }
                     const ambiguous=!!old&&!old.reported&&old.rootId!==owner;
                     const description=((tool.native.state as Record<string,unknown>|undefined)?.input as Record<string,unknown>|undefined)?.description;
-                    const invocation={childId,rootId:owner,callId:key,reported:false,ambiguous,reused:explicitBackgroundFollowup(tool,childId),title:typeof description==='string'?description.slice(0,500):undefined};
+                    const invocation={childId,rootId:owner,callId:key,reported:false,ambiguous,reused:explicitBackgroundFollowup(tool,childId),
+                        startedAt:timing?.ran??record.createdAt,title:typeof description==='string'?description.slice(0,500):undefined};
                     if(group)group.forwarded=false;
                     calls.set(childId,invocation);invocations.set(key,invocation);group?.children.add(childId);
                 }
@@ -197,7 +198,9 @@ export class BackgroundRoundReader {
             const child=await backend.sessions.getSession(id);
             if(child.id!==id||child.parentId!==sessionId||directoryKey(child.location.directory)!==directoryKey(parent.location.directory))throw Error('Background child ancestry mismatch');
         }));
-        const runtime=await readSessionRuntime(backend,sessionId,'background');
+        const starts=new Map<string,number>();
+        for(const call of calls.values())if(call.reused&&call.startedAt!==undefined)starts.set(call.childId,call.startedAt);
+        const runtime=await readSessionRuntime(backend,sessionId,'background',starts);
         const descendantRoots=new Map<string,string>();
         for(let i=0;i<runtime.children.length;i+=4)await Promise.all(runtime.children.slice(i,i+4).map(async row=>{
             let id=row.sessionId;const seen=new Set<string>();

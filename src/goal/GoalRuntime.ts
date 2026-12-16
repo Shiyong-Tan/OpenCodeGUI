@@ -5,7 +5,7 @@ import type { BackendSession, BackendPage, BackendMessage } from '../transport/p
 import type { GoalActivity, GoalRuntime } from './GoalProtocol';
 const directoryKey = (value: unknown) => typeof value === 'string' ? value.replace(/\\/g, '/').replace(/\/+$/, '').replace(/^([a-z]):/i, drive => drive.toUpperCase()) : '';
 /** A read-only Goal view, independent of finalized chat turns. Never register or resume work. */
-export async function readSessionRuntime(backend: V2Backend, scope: string, goalId: string): Promise<GoalRuntime> {
+export async function readSessionRuntime(backend: V2Backend, scope: string, goalId: string, childStarts?: ReadonlyMap<string,number>): Promise<GoalRuntime> {
     const [root, active] = await Promise.all([backend.sessions.getSession(scope), backend.controls.active()]);
     const ids = Object.keys(active);
     if (ids.length > 128 || root.id !== scope || !directoryKey(root.location.directory) || directoryKey(root.location.directory) !== directoryKey(backend.transport.connection.directory)) throw new Error('Goal observation scope unavailable');
@@ -37,6 +37,13 @@ export async function readSessionRuntime(backend: V2Backend, scope: string, goal
                 if (!(error instanceof BackendOperationError) || error.operation !== 'V2 response bound' || limit === 1) throw error;
                 limit = Math.max(1, Math.floor(limit / 2));
             }
+        }
+        // A reused child can be active before its new input or first text is
+        // visible. Never borrow an earlier run's answer, tools or progress.
+        const start = childStarts?.get(value.id);
+        if (start !== undefined) {
+            const boundary = records.items.findIndex(row => row.createdAt < start || row.kind === 'idle' || row.kind === 'user');
+            if (boundary >= 0) records = { ...records, items: records.items.slice(0, boundary) };
         }
         const time = value.native.time as Record<string, unknown> | undefined;
         const stamps = [time?.updated, ...records.items.flatMap(record => {

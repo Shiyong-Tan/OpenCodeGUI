@@ -293,6 +293,25 @@ test('a read started before service invalidation cannot repopulate routing owner
     expect(reader.reportRoot('ses_parent','ses_childA')).toBeUndefined();expect(reader.messageRoot('ses_parent','msg_anchorA')).toBeUndefined();
 });
 
+test('a reused child waiting for fresh text never displays a previous answer or tools',async()=>{
+    const f=fixture(),tool=f.rows()[1].tools[0];
+    (tool.native.state as any).input={sessionID:'ses_childA',description:'New assignment'};
+    (tool.native as any).time={ran:200};
+    f.rows().unshift(f.record('msg_prior','user'),f.assistant('msg_priorDispatch','Prior work','ses_childA'),
+        f.report('msg_priorReport','ses_childA'),f.record('msg_priorIdle','idle',{outcome:'succeeded'}));
+    const old=f.assistant('msg_old','STATUS: COMPLETED','ses_stale');
+    const child=[old];
+    f.backend.sessions.messages=jest.fn(async(id:string,input:any)=>id==='ses_parent'?f.messages(id,input):{items:child});
+    const reader=new BackgroundRoundReader();
+    const card=async()=>(await reader.read(f.backend,[scope]))[0].children[0];
+    expect(await card()).toMatchObject({title:'New assignment',tools:[]});
+    expect((await card()).text).toBeUndefined();
+    child.unshift({...f.record('msg_newUser','user'),createdAt:201});
+    expect((await card()).text).toBeUndefined();
+    child.unshift({...f.assistant('msg_new','Current progress'),createdAt:202});
+    expect(await card()).toMatchObject({text:'Current progress',tools:[]});
+});
+
 test('a reused child card shows its current invocation title rather than the original session title',async()=>{
     const f=fixture();const tool=f.rows()[1].tools[0];
     (tool.native.state as any).input={description:'Enable fresh Linux verification'};

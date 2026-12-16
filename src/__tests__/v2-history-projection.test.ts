@@ -1,6 +1,7 @@
 import { nativeInputRoots } from '../transport/protocol/V2InputOwnership';
 import { message } from '../transport/protocol/V2Codec';
 import { projectHistory } from '../transport/protocol/V2HistoryProjection';
+import { executionWindowProven } from '../transport/protocol/V2ExecutionWindow';
 const native = (id: string, type: string, more = {}) => message({ id, type, time: { created: 1 }, ...more }, 'ses_A');
 const user = native('msg_user', 'user', { text: 'Fixture' });
 const assistant = native('msg_answer', 'assistant', { agent: 'reviewer', model: { providerID: 'provider', id: 'child-model', variant: 'high' },
@@ -9,6 +10,18 @@ const assistant = native('msg_answer', 'assistant', { agent: 'reviewer', model: 
 const dispatch = (child = 'ses_child') => native('msg_dispatch', 'assistant', { content: [{ type: 'tool', id: 'call_dispatch', name: 'supervisor_dispatch',
     state: { status: 'completed', content: [{ type: 'text', text: JSON.stringify({ childSessionId: child }) }] } }] });
 const report = native('msg_report', 'synthetic', { metadata: { source: 'subagent', childID: 'ses_child', state: 'completed' } });
+
+test('a trailing report needs dispatch ancestry even before the next assistant starts',()=>{
+    const other=native('msg_other','user',{text:'Other task'});
+    const final=native('msg_final','assistant',{finish:'stop',time:{created:2,completed:3},
+        content:[{type:'text',text:'Answer',native:{phase:'final_answer'}}]});
+    const suffix=[other,final,report],scope={rootId:other.id};
+    expect(executionWindowProven('ses_A',suffix,scope)).toBe(false);
+    const full=[user,dispatch(),...suffix];
+    expect(executionWindowProven('ses_A',full,scope)).toBe(true);
+    expect(projectHistory('ses_A',full,true).messages.at(-1)?.info).toMatchObject({parentID:other.id,finish:'stop'});
+    expect(projectHistory('ses_A',[other,dispatch(),final,report],true).messages.at(-1)?.info.finish).toBeUndefined();
+});
 
 test('a waited subagent report keeps its proven user root through final and idle', () => {
     const idle = native('msg_idle', 'idle', { outcome: 'succeeded' });

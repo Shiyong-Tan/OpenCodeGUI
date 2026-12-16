@@ -5879,9 +5879,9 @@ export class OpenCodeClient {
         const binding = this.protocolBinding, id = event.sessionId;
         const turn = id && this.turnStateBySession.get(id);
         const accepted = await this.backgroundRouter.accepts(event);
-        // A child report for A may interrupt B's tool frame. The session end
-        // is only a wake-up signal: require B's own terminal record to finish B.
-        if (!accepted && event.type === 'session.execution.succeeded' && id && turn &&
+        // A report for A may immediately follow B's answer without session idle.
+        // Either boundary can wake the check. Only B's own terminal record counts.
+        if (!accepted && (event.type === 'session.execution.succeeded' || event.type === 'session.inbox.delivered') && id && turn &&
             binding === this.protocolBinding && binding?.isCurrent() && turn === this.turnStateBySession.get(id) &&
             !this.subagentToParentSessionMap.has(id) && !this.turnFinalResolvedBySession.has(id)) {
             await this.reconcileNativeExecution(id, undefined, true);
@@ -5948,7 +5948,8 @@ export class OpenCodeClient {
         let acceptedTerminal = false;
         const latestAssistantId = [...messages].reverse().find(item => item.info.role === 'assistant')?.info.id;
         const owned = messages.filter(item => item.info.role === 'assistant' && this.shouldReplayResyncMessage(sessionId, item.info));
-        if (proofOnly && owned.at(-1)?.info.finish !== 'stop') return;
+        if (proofOnly && (this.turnFinalResolvedBySession.has(sessionId) || this.turnFinishedBySession.has(sessionId)
+            || owned.at(-1)?.info.finish !== 'stop')) return;
         for (const item of owned) {
             const info = item.info;
             this.handleClassifiedServerEvent('message.updated', { info: { ...info, finish: undefined, time: { created: (info.time as any)?.created } } }, 'sse', 0);
@@ -6836,6 +6837,14 @@ export class OpenCodeClient {
             this.armNonFinalResyncLoop(sessionId, `resume:${reason}`);
         }
         if (this.turnFinalResolvedBySession.has(sessionId)) return;
+        // The watchdog may have fired while a different prompt's interaction
+        // was blocking this session, before any terminal event was accepted.
+        if (this.nativeBackend && !this.turnFinalAtBySession.has(sessionId) && this.turnFinalWaitersBySession.has(sessionId)) {
+            this.startRescueTimer(sessionId);
+            void this.reconcileNativeExecution(sessionId, undefined, true).catch(error =>
+                this.logUiDebug(`EXT: native.resync.failed | sessionId=${sessionId} | error=${String(error)}`));
+            return;
+        }
         if (!this.turnFinalAtBySession.has(sessionId)) return;
         const now = Date.now();
         const last = this.rescueResumeAtBySession.get(sessionId) || 0;
